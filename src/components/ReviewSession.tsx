@@ -4,8 +4,9 @@
  * 状态以服务端（本地 SRS 存储）为准：评分同步落库，卡片队列只是本次会话的快照。
  * 因此刷新/退出后重新进入即可从「今日到期」继续，不需要额外的会话状态。
  */
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { gradeCard, intervalLabel } from "../lib/srs";
+import { emitAvatarEvent } from "../lib/avatarEvents";
 import type { Grade, StudyCard } from "../lib/srs";
 
 const GRADES: { grade: Grade; label: string; cls: string }[] = [
@@ -35,6 +36,11 @@ export function ReviewSession({
   const busy = useRef(false);
   const card = queue[0];
   const done = cards.length - queue.length;
+
+  // 进入复习：角色进入「陪着你复习」的状态（由订阅方决定具体表情）
+  useEffect(() => {
+    if (cards.length) emitAvatarEvent("review-start");
+  }, [cards.length]);
 
   if (!cards.length) {
     return <p className="text-[11px] text-fg-muted">还没有复习卡。</p>;
@@ -68,7 +74,19 @@ export function ReviewSession({
     }
     setError(null);
     setRevealed(false);
-    setQueue((q) => q.slice(1));
+    const rest = queue.slice(1);
+    setQueue(rest);
+    // 角色反馈由真实评分驱动：忘记→失落、记住/简单→开心、完成→平静
+    emitAvatarEvent(
+      g === "again"
+        ? "review-again"
+        : g === "hard"
+          ? "review-hard"
+          : g === "good"
+            ? "review-good"
+            : "review-easy",
+    );
+    if (!rest.length) emitAvatarEvent("review-done");
   };
 
   return (

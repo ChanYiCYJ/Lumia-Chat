@@ -191,6 +191,7 @@ import {
   stopSpeaking,
   subscribe,
 } from "../lib/live2dCore";
+import { subscribeAvatarEvents } from "../lib/avatarEvents";
 /** 浏览器内置语音兼底：后端 TTS 不可用（如 502 / 网络被拦）时仍能出声。 */
 function stopBrowserSpeak() {
   try {
@@ -1539,6 +1540,21 @@ export function AIChat({
   const applyL2dEmotion = useCallback((em: Emotion) => {
     applyL2dModelEmotion(em);
   }, []);
+  // 业务事件（复习评分等）→ 角色表情：状态由真实操作驱动，前端不随意切动画
+  useEffect(() => {
+    if (!l2dEnabled) return;
+    return subscribeAvatarEvents((e) => {
+      if (e === "review-start" || e === "review-hard") {
+        applyL2dEmotion("thinking");
+      } else if (e === "review-again") {
+        applyL2dEmotion("sad");
+      } else if (e === "review-good" || e === "review-easy") {
+        applyL2dEmotion("happy");
+      } else {
+        applyL2dEmotion("neutral");
+      }
+    });
+  }, [l2dEnabled, applyL2dEmotion]);
   const [agentInitUrl, setAgentInitUrl] = useState<string | undefined>(() => {
     try {
       const s = JSON.parse(
@@ -3223,6 +3239,8 @@ export function AIChat({
             // 学习类工具：卡片先以「生成中」出现，结束后原地填充
             const pendingCard = pendingCardForTool(info.toolName, info.args);
             if (pendingCard) pushStudyCard(pendingCard);
+            // 角色反馈：正在调用工具（思考态），回复结束会按最终内容重新表情
+            if (l2dEnabled) applyL2dEmotion("thinking");
           },
           onToolEnd: (info) => {
             setToolCalls((prev) =>
@@ -3314,6 +3332,8 @@ export function AIChat({
       }
     } catch (e: unknown) {
       if ((e as Error).name === "AbortError") return;
+      // 失败时角色先做一次失落的真实反馈（不打断错误文案展示）
+      if (l2dEnabled) applyL2dEmotion("sad");
       // 违规/敏感内容被模型或网关拒绝（400/403 内容策略）→ 友好兜底，不显示"错误：…"红字
       if (isContentBlocked(e)) {
         reply =
