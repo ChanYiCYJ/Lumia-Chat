@@ -328,14 +328,23 @@ export function AgentPanel({
   }, [lastAssistantContent, allowWebAutoDetect]);
 
   // 响应 AI 工具调用：切换 tab / 填入编辑内容（面板已挂载时也生效）
+  // 抽屉模式只展示「产物 / Live2D」；知识库/设置在侧边栏独立页面（fullscreen）中处理
   useEffect(() => {
     const t = normalizeTab(initTab);
-    if (t) setTab(t);
+    if (t && (fullscreen || t === "artifacts" || t === "live2d")) setTab(t);
     if (initEditContent != null) {
       setMdContent(initEditContent);
       setActiveEntry(null);
     }
-  }, [initTab, initEditContent]);
+  }, [initTab, initEditContent, fullscreen]);
+
+  // 抽屉模式兜底：历史持久值/旧调用可能停在知识库、编辑器或设置，回落到产物
+  useEffect(() => {
+    if (fullscreen) return;
+    if (tab === "kb" || tab === "edit" || tab === "settings") {
+      setTab("artifacts");
+    }
+  }, [fullscreen, tab]);
 
   // AI 创建/编辑知识库：AIChat 已通过 kb.ts 写入存储，这里仅展示到编辑器并刷新列表
   useEffect(() => {
@@ -350,10 +359,11 @@ export function AgentPanel({
         createdAt: entry.createdAt,
       });
       setMdContent(entry.content);
-      setTab("edit");
+      // 编辑态只在全屏知识库页内呈现，抽屉不再出现编辑器
+      if (fullscreen) setTab("edit");
     }
     onKbOpenConsumed?.();
-  }, [kbOpen]);
+  }, [kbOpen, fullscreen]);
 
   // Notion 自动同步：订阅同步状态（头部「同步中…/已连接」）+ 后台回填后刷新网格
   useEffect(() => subscribeKbSync(setSyncStatus), []);
@@ -1018,7 +1028,7 @@ export function AgentPanel({
         </div>
       )}
 
-      {/* Header：统一分段 tab（知识库/产物/Live2D/设置）；View 已合并进「产物」，不再单独占 tab */}
+      {/* Header：只保留「产物 / Live2D」两个页面级入口；知识库与设置在侧边栏独立页面打开 */}
       <div
         className={
           "shrink-0 items-center gap-1 px-2.5 py-2.5 " +
@@ -1026,31 +1036,6 @@ export function AgentPanel({
         }
       >
         <div className="flex min-w-0 flex-1 gap-0.5 whitespace-nowrap rounded-control bg-sunken p-0.5">
-          <button
-            onClick={() => setTab("kb")}
-            title="知识库"
-            className={
-              "hidden min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[9px] px-1.5 py-1.5 text-xs font-medium transition duration-200 sm:flex sm:px-2 " +
-              (tab === "kb"
-                ? "bg-surface text-fg shadow-soft animate-[kpop_0.18s_var(--ease-soft)]"
-                : "text-fg-muted hover:text-fg")
-            }
-          >
-            <svg
-              className="h-3.5 w-3.5 shrink-0"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M12 6.042A8.967 8.967 0 006 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 016 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 016-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0018 18a8.967 8.967 0 00-6 2.292m0-14.25v14.25"
-              />
-            </svg>
-            <span className="hidden sm:inline">知识库</span>
-          </button>
           {/* 产物：本会话生成的文章/文档/搜索/网页/知识条/图片/笔记（原 View 已合并到这里） */}
           <button
             onClick={() => setTab("artifacts")}
@@ -1107,37 +1092,6 @@ export function AgentPanel({
               />
             </svg>
             <span className="hidden sm:inline">Live2D</span>
-          </button>
-          {/* 设置 tab：并入统一分段，风格一致 */}
-          <button
-            onClick={() => setTab("settings")}
-            title="设置"
-            className={
-              "hidden min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[9px] px-1.5 py-1.5 text-xs font-medium transition duration-200 sm:flex sm:px-2 " +
-              (tab === "settings"
-                ? "bg-surface text-fg shadow-soft animate-[kpop_0.18s_var(--ease-soft)]"
-                : "text-fg-muted hover:text-fg")
-            }
-          >
-            <svg
-              className="h-3.5 w-3.5 shrink-0"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M9.594 3.94c.09-.542.56-.94 1.11-.94h2.593c.55 0 1.02.398 1.11.94l.213 1.281c.063.374.313.686.645.87.074.04.147.083.22.127.324.196.72.257 1.075.124l1.217-.456a1.125 1.125 0 011.37.49l1.296 2.247a1.125 1.125 0 01-.26 1.431l-1.003.827c-.293.24-.438.613-.431.992a6.759 6.759 0 010 .255c-.007.378.138.75.43.99l1.005.828c.424.35.534.954.26 1.43l-1.298 2.247a1.125 1.125 0 01-1.369.491l-1.217-.456c-.355-.133-.75-.072-1.076.124a6.57 6.57 0 01-.22.128c-.331.183-.581.495-.644.869l-.213 1.28c-.09.543-.56.941-1.11.941h-2.594c-.55 0-1.02-.398-1.11-.94l-.213-1.281c-.062-.374-.312-.686-.644-.87a6.52 6.52 0 01-.22-.127c-.325-.196-.72-.257-1.076-.124l-1.217.456a1.125 1.125 0 01-1.369-.49l-1.297-2.247a1.125 1.125 0 01.26-1.431l1.004-.827c.292-.24.437-.613.43-.992a6.932 6.932 0 010-.255c.007-.378-.138-.75-.43-.99l-1.004-.828a1.125 1.125 0 01-.26-1.43l1.297-2.247a1.125 1.125 0 011.37-.491l1.216.456c.356.133.751.072 1.076-.124.072-.044.146-.087.22-.128.332-.183.582-.495.644-.869l.214-1.281z"
-              />
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
-              />
-            </svg>
-            <span className="hidden sm:inline">设置</span>
           </button>
         </div>
       </div>

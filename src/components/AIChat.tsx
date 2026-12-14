@@ -1833,6 +1833,8 @@ export function AIChat({
     } catch {}
     return "live2d";
   });
+  /** 全屏知识库页内部停留位置：列表或编辑器（AI 写入知识库时直接打开编辑器） */
+  const [kbPaneTab, setKbPaneTab] = useState<"kb" | "edit">("kb");
   const [agentEditContent, setAgentEditContent] = useState<string | undefined>(
     () => {
       try {
@@ -3497,6 +3499,18 @@ export function AIChat({
             notionToken: hasNotionCfg() ? loadNotionCfg().token : undefined,
             notionDbId: loadNotionDbId() || undefined,
             openPanel: (tab, artifactId, force) => {
+              // 知识库/设置已从右侧面板移到侧边栏独立页面
+              if (tab === "settings") {
+                setMainView("settings");
+                setAgentOpen(false);
+                return;
+              }
+              if (tab === "kb" || tab === "edit") {
+                setKbPaneTab(tab === "edit" ? "edit" : "kb");
+                setMainView("kb");
+                setAgentOpen(false);
+                return;
+              }
               setAgentTab(tab);
               if (artifactId) setActiveArtifactId(artifactId);
               if (force || window.innerWidth >= 1024) {
@@ -4099,10 +4113,11 @@ export function AIChat({
       });
       const entry = res.entry;
       setAgentKbOpen({ nonce: Date.now(), entry });
-      setAgentTab("edit");
+      setKbPaneTab("edit");
+      setMainView("kb");
+      setAgentOpen(false);
       setAgentInitUrl(undefined);
       setAgentEditContent(kbSaveCmd.content);
-      autoOpenAgent();
       if (res.error) toast(res.error);
       upsertArtifact(pageId, {
         sessionId: activeId,
@@ -4131,10 +4146,11 @@ export function AIChat({
       });
       const entry = res.entry;
       setAgentKbOpen({ nonce: Date.now(), entry });
-      setAgentTab("edit");
+      setKbPaneTab("edit");
+      setMainView("kb");
+      setAgentOpen(false);
       setAgentInitUrl(undefined);
       setAgentEditContent(kbSaveIntent.content);
-      autoOpenAgent();
       if (res.error) toast(res.error);
       setToolCalls((prev) => [
         ...prev,
@@ -4180,10 +4196,11 @@ export function AIChat({
       // Fast：webTools 已关闭，[SEARCH:] 不生效（忽略，不联网）
       setAgentEditContent(undefined);
     } else if (editCmd && tagGate.edit) {
-      setAgentTab("edit");
+      setKbPaneTab("edit");
+      setMainView("kb");
+      setAgentOpen(false);
       setAgentInitUrl(undefined);
       setAgentEditContent(editCmd[1].trim());
-      autoOpenAgent();
       setToolCalls((prev) => [
         ...prev,
         {
@@ -4195,10 +4212,11 @@ export function AIChat({
         },
       ]);
     } else if (kbCmd) {
-      setAgentTab("kb");
+      setKbPaneTab("kb");
+      setMainView("kb");
+      setAgentOpen(false);
       setAgentInitUrl(undefined);
       setAgentEditContent(undefined);
-      autoOpenAgent();
       setToolCalls((prev) => [
         ...prev,
         {
@@ -4332,6 +4350,7 @@ export function AIChat({
       setMainView("chat");
     } else if (id === "kb" || id === "settings" || id === "study") {
       setMainView(id);
+      if (id === "kb") setKbPaneTab("kb");
       setAgentOpen(false);
       setAgentEditContent(undefined);
     }
@@ -5894,7 +5913,7 @@ export function AIChat({
                     fullscreen
                     onClose={() => setMainView("chat")}
                     initUrl={agentInitUrl}
-                    initTab={mainView}
+                    initTab={mainView === "kb" ? kbPaneTab : mainView}
                     searchNonce={agentSearchNonce}
                     initEditContent={agentEditContent}
                     lastAssistantContent={settledAssistant}
