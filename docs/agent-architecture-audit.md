@@ -302,7 +302,21 @@ ReviewLog（新增 key: kimo_srs_reviews_v1，追加写）
 - 来源追踪：`anki_add_cards` / `study_practice` 写入 `source = {type:"chat", sessionId}`。
 - 测试：795 用例（新增旧卡迁移、日志、并发重试、调度器替换）；构建/lint 通过。
 
-**尚未实施（3B/4/5）**：制卡草稿与确认、单卡编辑/删除、Deck 视图、独立复习页、导入导出、全局去重、Live2D 事件总线、KB 块级检索、Agent tab 单一持久化。
+**Phase 3B（commit `18f50d5` / `ca5755e` / `1fc7e70` / `2fcbde7` / `ab2eb86`）**
+- 制卡改为草稿：`anki_add_cards` 不写库，返回 `kind:"draft"`；对话卡可改题面/答案、单张移除、保存或丢弃；保存时才写 `source.sessionId`。草稿随消息存放，天然按会话隔离，刷新后按库内题干判断“已保存”。
+- 题干归一化 `frontKey`（忽略空白/标点/大小写）统一用于去重、草稿比对与 `anki_add_cards` 预检；`addCards` 去重范围从同知识点扩到同科目。
+- 卡片管理：`updateCard`（保留复习进度、重复题面拒改）、`removeCard`、`exportCards`、`parseCardsImport`；学习库知识点内可逐张改/删，科目级导出 JSON，知识点内导入（兼容 `[{front,back}]` 与 `[{question,answer}]`）。
+- 复习页：抽出 `ReviewSession`（对话卡片与独立页共用），学习库新增「数据 / 复习」切换，按牌组列出今日到期；队列是进入时快照，评分即时落库，退出重进从剩余到期卡继续。
+- Live2D：新增 `avatarEvents` 轻量总线，复习开始/四档评分/完成广播事件；AIChat 订阅映射为思考/开心/失落/平静；工具调用开始进入思考态，请求失败先给失落反馈。
+- Agent 能力：新增 `anki_stats`（总数/到期/新卡/长期卡、近 7 天四档分布与留存率、最容易忘的卡片），支撑「哪里薄弱、为什么总忘」类问题。
+- 测试：47 个文件 / 804 用例全绿；lint 0 error（53 warning 与基线一致）；构建通过。
+
+**尚未实施**
+- KB 块级检索与来源定位（当前仍是整条 `includes`）。
+- `srsStats` 单次遍历 + 学习页复用（卡片上千后的渲染开销）。
+- Agent tab 单一持久化（AIChat 与 AgentPanel 双写；两处同步写入，暂未观察到实际错乱）。
+- Deck 目前是「科目」的视图（`deckId` 默认等于 `subjectId`），未做独立牌组管理 UI。
+- Note/Card 未拆分（见上方偏离说明）。
 
 **迁移与回滚**
 - 迁移：只在读时补默认值，首次评分/修改时才写新字段；`kimo_study_cards_v1` 结构不变，旧版本可直接读取。
