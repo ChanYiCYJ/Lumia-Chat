@@ -169,6 +169,7 @@ import { toolUi } from "../lib/agent/piTools";
 import { getToolSupport, markToolSupport } from "../lib/agent/capability";
 import { createTagGate } from "../lib/agent/tagBridge";
 import { KbPicker } from "./KbPicker";
+import { ChatPreferences } from "./ChatPreferences";
 import {
   detectEmotion,
   detectReplyEmotion,
@@ -1692,22 +1693,25 @@ export function AIChat({
     }
   }, [agentOpen]);
   const [kbPickerOpen, setKbPickerOpen] = useState(false);
-  const [kbPickerSelected, setKbPickerSelected] = useState<string[]>([]);
+  const [chatPrefsOpen, setChatPrefsOpen] = useState(false);
   const [kbAttachments, setKbAttachments] = useState<
     { id: string; title: string; content: string }[]
   >([]);
-  /** 知识库弹窗：选中回调稳定化（配合 KbPicker 的 memo 行组件，弹窗期间父组件重渲染不导致全量重建） */
-  const onKbPickerToggle = useCallback((id: string) => {
-    setKbPickerSelected((p) =>
-      p.includes(id) ? p.filter((x: string) => x !== id) : [...p, id],
-    );
-  }, []);
-  const onKbPickerInsert = useCallback(
-    (notes: { id: string; title: string; content: string }[]) => {
-      setKbAttachments((prev) => [
-        ...prev,
-        ...notes.filter((n) => !prev.find((x) => x.id === n.id)),
-      ]);
+  /** 选中态直接由待发送附件派生：取消选择会移除附件，输入区附件标签删除也会同步到面板 */
+  const kbSelectedIds = useMemo(
+    () => kbAttachments.map((attachment) => attachment.id),
+    [kbAttachments],
+  );
+  const onKbPickerToggle = useCallback(
+    (note: { id: string; title: string; content: string }) => {
+      setKbAttachments((prev) =>
+        prev.some((attachment) => attachment.id === note.id)
+          ? prev.filter((attachment) => attachment.id !== note.id)
+          : [
+              ...prev,
+              { id: note.id, title: note.title, content: note.content },
+            ],
+      );
     },
     [],
   );
@@ -2221,6 +2225,8 @@ export function AIChat({
   const agentPanelRef = useRef<HTMLDivElement>(null);
   /** 「/」按钮 ref：知识库弹窗锚定在其上方 */
   const kbAnchorRef = useRef<HTMLButtonElement>(null);
+  /** 聊天偏好按钮 ref：推理模式 / Live2D 浮层锚点 */
+  const chatPrefsAnchorRef = useRef<HTMLButtonElement>(null);
   const active = sessions.find((s) => s.id === activeId) || sessions[0];
   const messages = active?.messages || [];
   /** 消息引用：供稳定反馈回调按索引读取最新消息（避免闭包捕获过期引用） */
@@ -5152,17 +5158,17 @@ export function AIChat({
             </div>
           )}
           <div className="flex items-end gap-1 rounded-sheet border border-line bg-surface-raised p-1.5 pl-2 shadow-soft transition duration-200 ease-out focus-within:border-accent/45 focus-within:shadow-card">
-            {/* / 按钮：知识库弹窗（锚定弹窗位置） */}
+            {/* 知识库入口：只负责条目搜索与多选 */}
             <div className="relative">
               <button
                 ref={kbAnchorRef}
                 onClick={() => {
                   setKbPickerOpen((v) => !v);
-                  setKbPickerSelected([]);
+                  setChatPrefsOpen(false);
                 }}
                 className={
                   "grid h-9 w-9 shrink-0 place-items-center rounded-full text-gray-400 transition hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-800 dark:hover:text-gray-300 " +
-                  (kbPickerOpen
+                  (kbPickerOpen || kbAttachments.length
                     ? "bg-gray-100 text-gray-600 dark:bg-gray-800"
                     : "")
                 }
@@ -5181,23 +5187,53 @@ export function AIChat({
                 </svg>
               </button>
               {kbPickerOpen && (
-                <>
-                  <div
-                    className="fixed inset-0 z-40"
-                    style={{ bottom: "80px" }}
-                    onClick={() => setKbPickerOpen(false)}
-                  />
-                  <KbPicker
-                    selected={kbPickerSelected}
-                    onToggle={onKbPickerToggle}
-                    onInsert={onKbPickerInsert}
-                    mode={searchMode}
-                    onModeChange={changeSearchMode}
-                    anchorRef={kbAnchorRef}
-                    live2dOn={live2dOn}
-                    onToggleLive2d={toggleLive2d}
-                  />
-                </>
+                <KbPicker
+                  selected={kbSelectedIds}
+                  onToggle={onKbPickerToggle}
+                  anchorRef={kbAnchorRef}
+                  onClose={() => setKbPickerOpen(false)}
+                />
+              )}
+            </div>
+            {/* 推理模式与 Live2D：独立入口，避免与知识库选择混成功能列表 */}
+            <div className="relative">
+              <button
+                ref={chatPrefsAnchorRef}
+                onClick={() => {
+                  setChatPrefsOpen((v) => !v);
+                  setKbPickerOpen(false);
+                }}
+                className={
+                  "grid h-9 w-9 shrink-0 place-items-center rounded-full text-gray-400 transition hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-800 dark:hover:text-gray-300 " +
+                  (chatPrefsOpen
+                    ? "bg-gray-100 text-gray-600 dark:bg-gray-800"
+                    : "")
+                }
+                title="推理模式与 Live2D"
+                aria-label="推理模式与 Live2D"
+              >
+                <svg
+                  className="h-[18px] w-[18px]"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                >
+                  <path d="M4 7h10M18 7h2M4 17h2M10 17h10" />
+                  <circle cx="16" cy="7" r="2" />
+                  <circle cx="8" cy="17" r="2" />
+                </svg>
+              </button>
+              {chatPrefsOpen && (
+                <ChatPreferences
+                  mode={searchMode}
+                  onModeChange={changeSearchMode}
+                  live2dOn={live2dOn}
+                  onToggleLive2d={toggleLive2d}
+                  anchorRef={chatPrefsAnchorRef}
+                  onClose={() => setChatPrefsOpen(false)}
+                />
               )}
             </div>
             <input

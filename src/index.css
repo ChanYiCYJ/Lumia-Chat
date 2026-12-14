@@ -393,6 +393,47 @@ html {
   }
 }
 
+/* 手机知识库 Bottom Sheet：进入、退出与轻量遮罩 */
+@keyframes kbSheetIn {
+  from {
+    opacity: 0.85;
+    transform: translateY(100%);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes kbSheetOut {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0.9;
+    transform: translateY(100%);
+  }
+}
+
+@keyframes kbOverlayIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes kbOverlayOut {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
 /* Live2D 加载占位呼吸（柔和缩放脉冲） */
 @keyframes kbreathe {
   0%,

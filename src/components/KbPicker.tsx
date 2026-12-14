@@ -1,9 +1,18 @@
-import { useState, useEffect, useRef, useMemo, useCallback, memo } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { createPortal } from "react-dom";
 import { NotionIcon } from "./ui";
 import { loadKbEntries, buildKbTreeRows } from "../lib/kb";
 
-interface KbNote {
+export interface KbNote {
   id: string;
   title: string;
   content: string;
@@ -12,13 +21,24 @@ interface KbNote {
   notionId?: string;
 }
 
-/** 展开列表默认渲染上限（超出用「展开全部」按需扩量，避免 100+ 条时全量渲染卡顿） */
+/** 条目较多时先渲染前 50 条，避免长列表一次性挂载造成卡顿 */
 const MAX_VISIBLE = 50;
 
-/**
- * 知识库条目行（memo：selected/过滤变化时未变行不重渲染）。
- * 命中状态用 Set 判定（O(1)），避免每次渲染对 selected 数组线性扫描。
- */
+function useMobileSheet(): boolean {
+  const [mobile, setMobile] = useState(() =>
+    typeof window === "undefined"
+      ? false
+      : window.matchMedia("(max-width: 767px)").matches,
+  );
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 767px)");
+    const update = () => setMobile(media.matches);
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+  return mobile;
+}
+
 const KbRow = memo(function KbRow({
   note,
   checked,
@@ -27,48 +47,51 @@ const KbRow = memo(function KbRow({
 }: {
   note: KbNote;
   checked: boolean;
-  onPick: (n: KbNote) => void;
-  /** 子页面缩进层级（0=顶层） */
+  onPick: (note: KbNote) => void;
   depth?: number;
 }) {
   return (
     <button
+      type="button"
+      aria-pressed={checked}
       onClick={() => onPick(note)}
-      style={{ paddingLeft: 8 + depth * 14 }}
-      className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition hover:bg-gray-50 active:scale-[0.99] dark:hover:bg-gray-800"
+      style={{ paddingLeft: 12 + depth * 16 }}
+      className={
+        "flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors duration-150 md:min-h-9 md:py-2 " +
+        (checked ? "bg-accent/8" : "hover:bg-sunken/70")
+      }
     >
       <span
         className={
-          "grid h-4 w-4 shrink-0 place-items-center rounded border transition " +
-          (checked ? "border-accent bg-accent" : "border-line-strong")
+          "grid h-[18px] w-[18px] shrink-0 place-items-center rounded-[5px] border transition " +
+          (checked
+            ? "border-accent bg-accent text-on-brand"
+            : "border-line-strong bg-transparent text-transparent")
         }
       >
-        {checked && (
-          <svg
-            className="h-3 w-3 text-white"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="3"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              d="M5 13l4 4L19 7"
-            />
-          </svg>
-        )}
+        <svg
+          className="h-3 w-3"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="3"
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            d="M5 13l4 4L19 7"
+          />
+        </svg>
       </span>
       {note.notionId && (
-        <NotionIcon className="h-3 w-3 shrink-0 text-gray-300 dark:text-gray-600" />
+        <NotionIcon className="h-3.5 w-3.5 shrink-0 text-fg-muted/60" />
       )}
       <span
         className={
-          "min-w-0 flex-1 truncate text-sm " +
-          (checked
-            ? "font-medium text-gray-900 dark:text-gray-100"
-            : "text-gray-600 dark:text-gray-300")
+          "min-w-0 flex-1 truncate text-[13.5px] md:text-[13px] " +
+          (checked ? "font-medium text-fg" : "text-fg-muted")
         }
+        title={note.title}
       >
         {note.title}
       </span>
@@ -77,103 +100,109 @@ const KbRow = memo(function KbRow({
 });
 
 /**
- * 「/」小窗弹窗。
- * 内容：网络模式（Auto/Search/View，说明文字已精简）+ Live2D 开关 + 知识库条目（可折叠）。
+ * 知识库条目选择器。
+ * 手机为底部 Bottom Sheet，桌面为锚定输入区按钮的轻量浮层。
+ * 只负责条目搜索与多选；推理模式、Live2D 等聊天偏好由独立入口管理。
  */
 export function KbPicker({
   selected,
   onToggle,
-  onInsert,
-  mode,
-  onModeChange,
   anchorRef,
-  live2dOn,
-  onToggleLive2d,
+  onClose,
 }: {
   selected: string[];
-  onToggle: (id: string) => void;
-  onInsert: (notes: KbNote[]) => void;
-  /** 搜索模式（与设置页「搜索模式」卡片共用同一单选，Fast/Auto/Deep 保持同步） */
-  mode: "fast" | "auto" | "deep";
-  onModeChange: (mode: "fast" | "auto" | "deep") => void;
-  /** 「/」按钮 ref：弹窗锚定在按钮上方，避免遮盖聊天框 */
+  /** 点击条目时回传完整条目，由 AIChat 同步维护选中态与待发送附件 */
+  onToggle: (note: KbNote) => void;
   anchorRef?: React.RefObject<HTMLButtonElement | null>;
-  /** Live2D 看板娘开关（默认开启，随对话换表情） */
-  live2dOn: boolean;
-  onToggleLive2d: () => void;
+  onClose: () => void;
 }) {
-  // 条目统一从 lib/kb 读取（与 Agent 面板同一数据源 + 一次性旧数据迁移）
+  const isMobile = useMobileSheet();
   const entries = useMemo(() => loadKbEntries(), []);
   const notes = useMemo<KbNote[]>(
     () =>
-      entries.map((e) => ({
-        id: e.id,
-        title: e.name,
-        content: e.content,
-        createdAt: e.createdAt,
-        notionId: e.notionId,
+      entries.map((entry) => ({
+        id: entry.id,
+        title: entry.name,
+        content: entry.content,
+        createdAt: entry.createdAt,
+        notionId: entry.notionId,
       })),
     [entries],
   );
-  const [listOpen, setListOpen] = useState(false);
-  /** 展开列表内的条目搜索关键词（本地过滤 title/content） */
   const [query, setQuery] = useState("");
-  /** 超出 MAX_VISIBLE 时是否展示全部条目 */
   const [showAll, setShowAll] = useState(false);
-  /** 命中集合：用 Set 判定选中态，O(1) 查询，替代对 selected 数组的线性扫描 */
+  const [closing, setClosing] = useState(false);
+  const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const selectedSet = useMemo(() => new Set(selected), [selected]);
-  /** 搜索结果（标题+内容模糊匹配，大小写不敏感）；100+ 条也只需一次 O(n) 过滤 */
+
+  const requestClose = useCallback(() => {
+    if (closing) return;
+    setClosing(true);
+    closeTimer.current = setTimeout(onClose, 190);
+  }, [closing, onClose]);
+  useEffect(
+    () => () => {
+      if (closeTimer.current) clearTimeout(closeTimer.current);
+    },
+    [],
+  );
+
   const filteredNotes = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return notes;
+    const keyword = query.trim().toLowerCase();
+    if (!keyword) return notes;
     return notes.filter(
-      (n) =>
-        n.title.toLowerCase().includes(q) ||
-        n.content.toLowerCase().includes(q),
+      (note) =>
+        note.title.toLowerCase().includes(keyword) ||
+        note.content.toLowerCase().includes(keyword),
     );
   }, [notes, query]);
-  /** 层级展示行：与 Agent 面板页面树共用 buildKbTreeRows（已同步/本地子页都能正确缩进） */
+
   const hierarchyRows = useMemo(() => {
-    const byId = new Map(notes.map((n) => [n.id, n]));
-    return buildKbTreeRows(entries).flatMap((r) => {
-      const note = byId.get(r.entry.id);
-      return note ? [{ note, depth: r.depth }] : [];
+    const byId = new Map(notes.map((note) => [note.id, note]));
+    return buildKbTreeRows(entries).flatMap((row) => {
+      const note = byId.get(row.entry.id);
+      return note ? [{ note, depth: row.depth }] : [];
     });
   }, [entries, notes]);
-  /** 展示行：有搜索词时平铺匹配结果，否则按层级 */
   const displayRows: { note: KbNote; depth: number }[] = query.trim()
-    ? filteredNotes.map((n) => ({ note: n, depth: 0 }))
+    ? filteredNotes.map((note) => ({ note, depth: 0 }))
     : hierarchyRows;
-  /** 弹窗固定定位（相对「/」按钮） */
-  const [pos, setPos] = useState<{
-    left: number;
-    bottom: number;
-    width: number;
-  } | null>(null);
-  const popupRef = useRef<HTMLDivElement>(null);
 
-  // 锚定到「/」按钮：弹窗底部紧贴按钮上方 10px，左对齐（超出右缘时收窄）
+  // 桌面浮层锚定「知识库」按钮；最大高度限制在按钮上方可视空间内。
+  const [desktopPos, setDesktopPos] = useState<{
+    left: number;
+    top?: number;
+    bottom?: number;
+    width: number;
+    maxHeight: number;
+  } | null>(null);
   useEffect(() => {
-    const el = anchorRef?.current;
-    if (!el) {
-      setPos(null);
-      return;
-    }
+    if (isMobile) return;
+    const anchor = anchorRef?.current;
+    if (!anchor) return;
     const update = () => {
-      const r = el.getBoundingClientRect();
-      // 缩小弹窗宽度（用户反馈偏大）
-      const W = Math.min(
-        340,
-        Math.max(260, Math.round(window.innerWidth * 0.56)),
+      const rect = anchor.getBoundingClientRect();
+      const width = Math.min(340, Math.max(280, window.innerWidth - 32));
+      const left = Math.max(
+        12,
+        Math.min(rect.left, window.innerWidth - width - 12),
       );
-      let left = r.left;
-      if (left + W > window.innerWidth - 12)
-        left = Math.max(12, window.innerWidth - W - 12);
-      setPos({
-        left,
-        bottom: Math.max(8, window.innerHeight - r.top + 10),
-        width: W,
-      });
+      const availableAbove = rect.top - 24;
+      const common = { left, width };
+      if (availableAbove >= 220) {
+        setDesktopPos({
+          ...common,
+          bottom: Math.max(8, window.innerHeight - rect.top + 10),
+          maxHeight: Math.min(520, availableAbove),
+        });
+      } else {
+        // 横屏等低高度视口：按钮上方不足时改到下方展开，避免浮层越出顶部。
+        setDesktopPos({
+          ...common,
+          top: rect.bottom + 10,
+          maxHeight: Math.max(120, window.innerHeight - rect.bottom - 22),
+        });
+      }
     };
     update();
     window.addEventListener("resize", update);
@@ -182,288 +211,284 @@ export function KbPicker({
       window.removeEventListener("resize", update);
       window.removeEventListener("scroll", update, true);
     };
-  }, [anchorRef]);
+  }, [anchorRef, isMobile]);
 
-  // 点条目 = 直接选中并插入（不再需要「插入选中」按钮）
-  // useCallback 稳定引用，配合 memo 行组件避免点选时全量重渲染
-  const handlePick = useCallback(
-    (n: KbNote) => {
-      onToggle(n.id);
-      onInsert([n]);
-    },
-    [onToggle, onInsert],
-  );
+  // 手机键盘/地址栏改变 visualViewport 时，同步抽屉底边与可用高度。
+  const [mobileViewport, setMobileViewport] = useState(() => ({
+    height: typeof window === "undefined" ? 800 : window.innerHeight,
+    bottom: 0,
+  }));
+  useEffect(() => {
+    if (!isMobile) return;
+    const viewport = window.visualViewport;
+    const update = () => {
+      const height = viewport?.height ?? window.innerHeight;
+      const bottom = viewport
+        ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)
+        : 0;
+      setMobileViewport({ height, bottom });
+    };
+    update();
+    viewport?.addEventListener("resize", update);
+    viewport?.addEventListener("scroll", update);
+    window.addEventListener("resize", update);
+    return () => {
+      viewport?.removeEventListener("resize", update);
+      viewport?.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+    };
+  }, [isMobile]);
 
-  // 搜索模式（与设置页「搜索模式」卡片同一组选项：Fast/Auto/Deep，desc 为按钮 tooltip）
-  const modes: {
-    value: "fast" | "auto" | "deep";
-    label: string;
-    desc: string;
-  }[] = [
-    { value: "fast", label: "Fast", desc: "本地快速：不联网、不生成文章" },
-    { value: "auto", label: "Auto", desc: "适当联网搜索快速回答，不生成文章" },
-    { value: "deep", label: "Deep", desc: "联网并生成完整文章（仅此模式）" },
-  ];
+  // 抽屉打开时锁定背景滚动，避免列表滚动穿透到聊天区。
+  useEffect(() => {
+    if (!isMobile) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previous;
+    };
+  }, [isMobile]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") requestClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [requestClose]);
+
+  // 仅顶部把手/标题区响应下拉关闭，列表仍保持原生纵向滚动。
+  const dragStart = useRef<{ y: number; time: number } | null>(null);
+  const [dragY, setDragY] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const onDragStart = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!isMobile) return;
+    dragStart.current = { y: event.clientY, time: performance.now() };
+    setDragging(true);
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const onDragMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!dragStart.current) return;
+    setDragY(Math.max(0, event.clientY - dragStart.current.y));
+  };
+  const onDragEnd = () => {
+    const start = dragStart.current;
+    dragStart.current = null;
+    setDragging(false);
+    if (!start) return;
+    const elapsed = Math.max(1, performance.now() - start.time);
+    if (dragY > 90 || dragY / elapsed > 0.55) requestClose();
+    else setDragY(0);
+  };
+
+  const sheetStyle: CSSProperties = isMobile
+    ? {
+        bottom: mobileViewport.bottom,
+        maxHeight: Math.max(
+          220,
+          Math.min(
+            Math.round(mobileViewport.height * 0.7),
+            Math.round(mobileViewport.height - 24),
+          ),
+        ),
+        transform: dragY ? `translateY(${dragY}px)` : undefined,
+        transition: dragging ? "none" : undefined,
+      }
+    : desktopPos
+      ? {
+          left: desktopPos.left,
+          top: desktopPos.top,
+          bottom: desktopPos.bottom,
+          width: desktopPos.width,
+          maxHeight: desktopPos.maxHeight,
+        }
+      : { display: "none" };
+
+  const visibleRows = showAll
+    ? displayRows
+    : displayRows.slice(0, MAX_VISIBLE);
 
   return createPortal(
-    <div
-      ref={popupRef}
-      className="fixed z-[100] animate-[kpop_0.22s_var(--ease-soft)] overflow-hidden rounded-card border border-line bg-surface shadow-float"
-      style={
-        pos
-          ? {
-              left: pos.left,
-              bottom: pos.bottom,
-              width: pos.width,
-              maxHeight: "calc(100vh - 130px)",
-            }
-          : { display: "none" }
-      }
-    >
-      <div className="max-h-[calc(100vh-180px)] overflow-y-auto px-3 pt-3 pb-5">
-        {/* 搜索模式：Fast / Auto / Deep 三段互斥切换（与设置页搜索模式卡片同步） */}
-        <div className="flex items-center gap-1 rounded-control bg-sunken p-1">
-          {modes.map((m) => (
-            <button
-              key={m.value}
-              onClick={() => onModeChange(m.value)}
-              title={m.desc}
-              className={
-                "flex flex-1 items-center justify-center gap-1.5 rounded-[9px] px-2 py-1.5 text-xs font-medium transition duration-200 ease-out " +
-                (mode === m.value
-                  ? "bg-surface text-fg shadow-soft"
-                  : "text-fg-muted hover:text-fg")
-              }
-            >
-              {m.label}
-            </button>
-          ))}
-        </div>
-        {/* Live2D 开关（AI 化身）：图标随开关变化 + 动画 */}
-        <div className="group mt-1.5 flex items-center justify-between rounded-xl px-2 py-1.5 transition hover:bg-gray-100 active:scale-[0.99] dark:hover:bg-gray-800">
-          <span className="flex items-center gap-2.5 text-sm font-medium text-gray-600 dark:text-gray-300">
-            <span className="relative grid h-7 w-7 place-items-center rounded-lg bg-gray-100 transition-colors duration-200 group-hover:scale-110 group-active:scale-95 dark:bg-gray-800">
-              {live2dOn ? (
-                /* 开启：深色加粗笑脸（去绿点，Kimo 中性黑） */
-                <svg
-                  key="l2d-on"
-                  className="h-4 w-4 animate-[kpop_0.25s_ease-out] text-gray-900 dark:text-gray-100"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.2"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M12 21a9 9 0 100-18 9 9 0 000 18z"
-                  />
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M9 10h.01M15 10h.01M9 14.5c.9.8 2.2 1.3 3 1.3s2.1-.5 3-1.3"
-                  />
-                </svg>
-              ) : (
-                /* 关闭：灰色笑脸 */
-                <svg
-                  key="l2d-off"
-                  className="h-4 w-4 animate-[kfade_0.2s_ease-out] text-gray-400 dark:text-gray-500"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M12 21a9 9 0 100-18 9 9 0 000 18z"
-                  />
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M9 10h.01M15 10h.01M9 14.5c.9.8 2.2 1.3 3 1.3s2.1-.5 3-1.3"
-                  />
-                </svg>
-              )}
-            </span>
-            Live2D
-          </span>
-          <button
-            role="switch"
-            aria-checked={live2dOn}
-            onClick={onToggleLive2d}
-            title={live2dOn ? "关闭" : "开启"}
-            className={
-              "relative h-5 w-9 shrink-0 rounded-full transition-colors duration-200 active:scale-90 " +
-              (live2dOn ? "bg-accent" : "bg-line-strong")
-            }
-          >
-            <span
-              className={
-                "absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all duration-200 " +
-                (live2dOn ? "left-[18px]" : "left-0.5")
-              }
-            />
-          </button>
-        </div>
-        {/* 知识库条目：点击即选中插入；标题可折叠（平滑动画） */}
-        <button
-          onClick={() => setListOpen(!listOpen)}
-          className="mt-1.5 flex w-full items-center justify-between rounded-xl px-2 py-1.5 transition hover:bg-gray-100 active:scale-[0.99] dark:hover:bg-gray-800"
-        >
-          <span className="flex items-center gap-2.5 text-sm font-medium text-gray-600 dark:text-gray-300">
-            <span className="grid h-7 w-7 place-items-center rounded-lg bg-gray-100 text-gray-400 transition-transform duration-200 group-hover:scale-110 dark:bg-gray-800 dark:text-gray-500">
-              {listOpen ? (
-                /* 展开：打开的书本图标 */
-                <svg
-                  key="kb-open"
-                  className="h-4 w-4 animate-[kpop_0.25s_ease-out]"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2zM22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"
-                  />
-                </svg>
-              ) : (
-                /* 收起：合上的书本图标 */
-                <svg
-                  key="kb-closed"
-                  className="h-4 w-4 animate-[kfade_0.2s_ease-out]"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M4 19.5A2.5 2.5 0 016.5 17H20V4H6.5A2.5 2.5 0 004 6.5v13zM4 19.5A2.5 2.5 0 006.5 17H20"
-                  />
-                </svg>
-              )}
-            </span>
-            知识库条目
-            <span className="rounded-full bg-gray-100 px-1.5 py-0.5 text-[10px] text-gray-500 dark:bg-gray-800 dark:text-gray-400">
-              {notes.length}
-            </span>
-          </span>
-          <svg
-            className={
-              "h-4 w-4 text-gray-400 transition-transform duration-200 " +
-              (listOpen ? "rotate-180" : "")
-            }
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-          >
-            <path strokeLinecap="round" d="M19 9l-7 7-7-7" />
-          </svg>
-        </button>
-        {/* 平滑折叠：grid-rows 0fr↔1fr + opacity 过渡（无需测量高度，比瞬间开关更顺滑） */}
+    <>
+      <div
+        aria-hidden="true"
+        onClick={requestClose}
+        className={
+          "fixed inset-0 z-[100] " +
+          (isMobile
+            ? "bg-black/20 backdrop-blur-[2px] " +
+              (closing
+                ? "animate-[kbOverlayOut_0.19s_ease-in_forwards]"
+                : "animate-[kbOverlayIn_0.22s_ease-out]")
+            : "")
+        }
+      />
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-label="选择知识库条目"
+        className={
+          "fixed z-[110] flex min-h-0 flex-col overflow-hidden " +
+          (isMobile
+            ? "inset-x-0 rounded-t-[24px] border-t border-line/60 bg-surface/95 shadow-float backdrop-blur-xl " +
+              (closing
+                ? "animate-[kbSheetOut_0.19s_ease-in_forwards]"
+                : "animate-[kbSheetIn_0.28s_var(--ease-soft)]")
+            : "rounded-[18px] border border-line/70 bg-surface shadow-float " +
+              (closing
+                ? "animate-[kbOverlayOut_0.19s_ease-in_forwards]"
+                : "animate-[kpop_0.2s_var(--ease-soft)]"))
+        }
+        style={sheetStyle}
+      >
+        {/* 顶部：手机可按住标题区下滑关闭 */}
         <div
-          className={
-            "grid transition-all duration-300 ease-out " +
-            (listOpen
-              ? "grid-rows-[1fr] opacity-100"
-              : "grid-rows-[0fr] opacity-0")
-          }
+          className="shrink-0 touch-none select-none px-4 pb-2 pt-2 md:px-3 md:pt-3"
+          onPointerDown={onDragStart}
+          onPointerMove={onDragMove}
+          onPointerUp={onDragEnd}
+          onPointerCancel={onDragEnd}
         >
-          <div className="overflow-hidden">
-            {notes.length === 0 ? (
-              <p className="py-6 text-center text-xs text-gray-400">
-                暂无条目，请在 Agent 编辑器中创建
-              </p>
-            ) : (
-              <>
-                {/* 搜索框：本地过滤标题/内容，输入即时筛（100+ 条也不卡） */}
-                <div className="mt-1.5 flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2 py-1.5 transition focus-within:border-gray-300 dark:border-gray-700 dark:bg-gray-800 dark:focus-within:border-gray-600">
-                  <svg
-                    className="h-3.5 w-3.5 shrink-0 text-gray-400"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                  >
-                    <circle cx="11" cy="11" r="7" />
-                    <path strokeLinecap="round" d="M20 20l-3.5-3.5" />
-                  </svg>
-                  <input
-                    value={query}
-                    onChange={(e) => {
-                      setQuery(e.target.value);
-                      setShowAll(false);
-                    }}
-                    placeholder="搜索条目…"
-                    className="min-w-0 flex-1 bg-transparent text-xs text-gray-700 outline-none placeholder:text-gray-400 dark:text-gray-200"
-                  />
-                  {query && (
-                    <button
-                      onClick={() => setQuery("")}
-                      aria-label="清除搜索"
-                      className="grid h-4 w-4 shrink-0 place-items-center rounded-full text-gray-400 transition hover:text-gray-600 dark:hover:text-gray-200"
-                    >
-                      <svg
-                        className="h-3 w-3"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2.5"
-                      >
-                        <path strokeLinecap="round" d="M6 18L18 6M6 6l12 12" />
-                      </svg>
-                    </button>
-                  )}
-                </div>
-                <div className="mt-1.5 max-h-52 space-y-0.5 overflow-y-auto">
-                  {displayRows.length === 0 ? (
-                    <p className="py-6 text-center text-xs text-gray-400">
-                      未找到匹配条目
-                    </p>
-                  ) : (
-                    (showAll
-                      ? displayRows
-                      : displayRows.slice(0, MAX_VISIBLE)
-                    ).map(({ note, depth }) => (
-                      <KbRow
-                        key={note.id}
-                        note={note}
-                        depth={depth}
-                        checked={selectedSet.has(note.id)}
-                        onPick={handlePick}
-                      />
-                    ))
-                  )}
-                </div>
-                {displayRows.length > MAX_VISIBLE && !showAll && (
-                  <button
-                    onClick={() => setShowAll(true)}
-                    className="mt-1 flex w-full items-center justify-center gap-1 rounded-lg py-1.5 text-[11px] text-gray-400 transition hover:bg-gray-50 hover:text-gray-600 dark:hover:bg-gray-800 dark:hover:text-gray-300"
-                  >
-                    展开全部条目（{displayRows.length} 条）
-                    <svg
-                      className="h-3 w-3"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                    >
-                      <path strokeLinecap="round" d="M19 9l-7 7-7-7" />
-                    </svg>
-                  </button>
-                )}
-              </>
+          {isMobile && (
+            <div className="mx-auto mb-2 h-1 w-9 rounded-full bg-line-strong/80" />
+          )}
+          <div className="flex h-9 items-center gap-2">
+            <h2 className="min-w-0 flex-1 text-[15px] font-semibold tracking-[-0.01em] text-fg">
+              知识库
+              <span className="ml-2 text-[12px] font-normal text-fg-muted">
+                已选 {selected.length}
+              </span>
+            </h2>
+            <button
+              type="button"
+              aria-label="关闭知识库选择"
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={requestClose}
+              className="grid h-8 w-8 shrink-0 cursor-pointer place-content-center rounded-full text-fg-muted transition hover:bg-sunken hover:text-fg"
+            >
+              <svg
+                className="h-4 w-4"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+              >
+                <path strokeLinecap="round" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        {/* 搜索固定在列表外，列表滚动时不会消失 */}
+        <div className="shrink-0 px-4 pb-2 md:px-3">
+          <div className="flex h-10 items-center gap-2 rounded-xl bg-sunken px-3 transition focus-within:ring-1 focus-within:ring-line-strong md:h-9">
+            <svg
+              className="h-4 w-4 shrink-0 text-fg-muted"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+            >
+              <circle cx="11" cy="11" r="7" />
+              <path strokeLinecap="round" d="M20 20l-3.5-3.5" />
+            </svg>
+            <input
+              value={query}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                setShowAll(false);
+              }}
+              placeholder="搜索条目"
+              aria-label="搜索知识库条目"
+              className="min-w-0 flex-1 bg-transparent text-[13px] text-fg outline-none placeholder:text-fg-muted/80"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery("")}
+                aria-label="清空搜索"
+                className="grid h-6 w-6 shrink-0 cursor-pointer place-content-center rounded-full text-fg-muted transition hover:bg-line/60 hover:text-fg"
+              >
+                <svg
+                  className="h-3.5 w-3.5"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                >
+                  <path strokeLinecap="round" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
             )}
           </div>
         </div>
-      </div>
-    </div>,
+
+        {/* 唯一滚动区域：固定头部/搜索/底部，列表独立滚动 */}
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-1 md:px-2">
+          {notes.length === 0 ? (
+            <div className="px-6 py-10 text-center">
+              <p className="text-[13px] text-fg">还没有知识库条目</p>
+              <p className="mt-1 text-[12px] leading-relaxed text-fg-muted">
+                可先在知识库页面创建内容
+              </p>
+            </div>
+          ) : displayRows.length === 0 ? (
+            <div className="px-6 py-10 text-center">
+              <p className="text-[13px] text-fg">没有找到相关条目</p>
+              <button
+                type="button"
+                onClick={() => setQuery("")}
+                className="mt-2 cursor-pointer text-[12px] text-accent"
+              >
+                清空搜索
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-0.5">
+              {visibleRows.map(({ note, depth }) => (
+                <KbRow
+                  key={note.id}
+                  note={note}
+                  depth={depth}
+                  checked={selectedSet.has(note.id)}
+                  onPick={onToggle}
+                />
+              ))}
+            </div>
+          )}
+          {displayRows.length > MAX_VISIBLE && !showAll && (
+            <button
+              type="button"
+              onClick={() => setShowAll(true)}
+              className="mt-1 w-full cursor-pointer rounded-xl py-2.5 text-[12px] text-fg-muted transition hover:bg-sunken hover:text-fg"
+            >
+              展开全部 {displayRows.length} 条
+            </button>
+          )}
+        </div>
+
+        {/* 底部操作固定；包含 iPhone Home Indicator 安全区 */}
+        <div
+          className="flex shrink-0 items-center gap-3 border-t border-line/50 px-4 pt-3 md:px-3"
+          style={{
+            paddingBottom: isMobile
+              ? "max(12px, env(safe-area-inset-bottom))"
+              : "12px",
+          }}
+        >
+          <span className="min-w-0 flex-1 truncate text-[12px] text-fg-muted">
+            {selected.length ? `已选择 ${selected.length} 个条目` : "尚未选择条目"}
+          </span>
+          <button
+            type="button"
+            onClick={requestClose}
+            className="h-9 shrink-0 cursor-pointer rounded-xl bg-brand px-5 text-[13px] font-medium text-on-brand transition hover:opacity-90 active:scale-[0.98]"
+          >
+            完成
+          </button>
+        </div>
+      </section>
+    </>,
     document.body,
   );
 }
