@@ -1,5 +1,7 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import {
+  artifactSnippet,
+  artifactSummary,
   clearSessionArtifacts,
   findArtifact,
   formatArtifactsBrief,
@@ -10,6 +12,7 @@ import {
   removeArtifact,
   upsertArtifact,
 } from "../artifacts";
+import type { Artifact } from "../artifacts";
 
 const PAGE = 7;
 
@@ -152,5 +155,77 @@ describe("artifacts 每会话产物", () => {
     expect(brief).toContain("标题");
     expect(brief).toContain(a.id);
     expect(formatArtifactsBrief([])).toBe("");
+  });
+});
+
+describe("artifactSnippet 列表摘要清洗", () => {
+  const make = (kind: Artifact["kind"], content: string, title = "测试"): Artifact => ({
+    id: "a1",
+    sessionId: "s1",
+    kind,
+    title,
+    content,
+    createdAt: 1,
+    updatedAt: 1,
+  });
+
+  it("去掉 Markdown 标记、行内代码与图片，保留正文", () => {
+    const text = artifactSnippet(
+      "# 项目总结\n\n> 引用一句\n\n- 用 `npm run build` 构建\n- 查看[文档](https://example.com)\n![封面](https://example.com/a.png)\n\n**结论**：整体正常。",
+    );
+    expect(text).toContain("项目总结");
+    expect(text).toContain("引用一句");
+    expect(text).toContain("文档");
+    expect(text).toContain("整体正常");
+    expect(text).not.toContain("npm run build");
+    expect(text).not.toContain("http");
+    expect(text).not.toContain("![");
+    expect(text).not.toContain("#");
+    expect(text).not.toContain("**");
+  });
+
+  it("丢弃代码块（含未闭合）与原始 JSON", () => {
+    expect(artifactSnippet("正文开头\n```json\n{\"a\":1}\n```\n正文结尾")).toBe(
+      "正文开头 正文结尾",
+    );
+    expect(artifactSnippet("```html\n<div>hi</div>\n")).toBe("");
+    expect(artifactSnippet('{"name":"Lumia","tags":["a"]}')).toBe("");
+  });
+
+  it("清理 file / data 链接", () => {
+    expect(
+      artifactSnippet("见 file:///tmp/a 和 data:image/png;base64,AAAA"),
+    ).toBe("见 和");
+  });
+
+  it("清理 HTML / SVG 标签与路径数据", () => {
+    expect(
+      artifactSnippet(
+        '<div class="wrap"><p>可读文字</p><svg viewBox="0 0 24 24"><path d="M12 2L2 7l10 5"/></svg></div>',
+      ),
+    ).toBe("可读文字");
+    expect(artifactSnippet('<svg><path d="M12 2L2 7"/></svg>')).toBe("");
+  });
+
+  it("无有效正文时由 artifactSummary 回退到类型描述", () => {
+    expect(artifactSummary(make("image", "![图](https://example.com/a.png)"))).toBe(
+      "图片内容",
+    );
+    expect(artifactSummary(make("note", "   \n\n"))).toBe("简短笔记");
+  });
+
+  it("摘要重复标题时去掉标题，并折叠空白", () => {
+    expect(
+      artifactSummary(make("note", "# 周会记录\n\n这周完成了重构。")),
+    ).toBe("周会记录 这周完成了重构。");
+    const withTitle = make("doc", "# 周会记录\n\n这周完成了重构。", "周会记录");
+    expect(artifactSummary(withTitle)).toBe("这周完成了重构。");
+  });
+
+  it("限制长度并追加省略号", () => {
+    const long = "这是一段很长的正文。".repeat(40);
+    const text = artifactSnippet(long, 30);
+    expect(text.length).toBeLessThanOrEqual(31);
+    expect(text.endsWith("…")).toBe(true);
   });
 });

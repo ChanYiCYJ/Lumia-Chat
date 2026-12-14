@@ -49,8 +49,8 @@ export function ArticleComposerModal({
 
   return createPortal(
     <div className="fixed inset-0 z-[95] flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/30" onClick={onClose} />
-      <div className="relative flex max-h-[88vh] w-full max-w-lg flex-col overflow-hidden rounded-sheet border border-line bg-surface shadow-[0_24px_64px_-24px_rgba(0,0,0,0.35)]">
+      <div className="absolute inset-0 bg-black/25 backdrop-blur-[1px] scrim-in" onClick={onClose} />
+      <div className="modal-in relative flex max-h-[88vh] w-full max-w-lg flex-col overflow-hidden rounded-sheet border border-line bg-surface shadow-float">
         <div className="flex shrink-0 items-center justify-between border-b border-gray-100 px-4 py-3 dark:border-gray-700">
           <h3 className="text-base font-semibold text-gray-900 dark:text-gray-100">
             写文章

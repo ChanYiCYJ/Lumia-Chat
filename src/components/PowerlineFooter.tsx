@@ -47,7 +47,7 @@ export function PowerlineFooter({
   return (
     <div
       className={
-        "flex min-w-0 items-center justify-center gap-1.5 overflow-hidden text-[10px] leading-4 text-fg-muted/80 " +
+        "flex min-w-0 items-center justify-center gap-1.5 overflow-hidden text-[10.5px] leading-4 text-fg-muted/80 " +
         className
       }
       title="模型 · 模式 · 上下文 token · 提示词缓存命中 · 待办"
@@ -55,7 +55,7 @@ export function PowerlineFooter({
       <span
         className={`h-1.5 w-1.5 shrink-0 rounded-full ${MODE_DOT[mode] || "bg-gray-400"}`}
       />
-      <span className="max-w-[26%] truncate">{model || "默认模型"}</span>
+      <span className="max-w-[9.5rem] truncate">{model || "默认模型"}</span>
       <span className="shrink-0 text-gray-300 dark:text-gray-600">·</span>
       <span className="shrink-0">{MODE_LABEL[mode] || mode}</span>
       {usage && usage.totalTokens > 0 && (

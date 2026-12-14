@@ -41,6 +41,7 @@ import { KbInsightPanel } from "./KbInsightPanel";
 import { NotionIcon } from "./ui";
 import { KbPageTree } from "./KbPageTree";
 import { ArtifactList } from "./ArtifactList";
+import type { ArtifactCategory } from "./ArtifactList";
 import { ArtifactDetail } from "./ArtifactDetail";
 import type { Artifact } from "../lib/artifacts";
 import type { BrowseArtifactInput } from "../lib/artifacts";
@@ -223,6 +224,12 @@ export function AgentPanel({
   const [searchOpen, setSearchOpen] = useState(false);
   /** 产物：列表 / 详情切换（窄面板下比上下堆叠更好用） */
   const [artifactOpen, setArtifactOpen] = useState(false);
+  /** 产物列表的分类 / 搜索 / 滚动位置：提升到面板层，切换 Live2D 或进出详情后可原样恢复 */
+  const [artifactCategory, setArtifactCategory] =
+    useState<ArtifactCategory>("all");
+  const [artifactQuery, setArtifactQuery] = useState("");
+  const [artifactSearchOpen, setArtifactSearchOpen] = useState(false);
+  const artifactScrollTop = useRef(0);
   /** 外部（聊天里的「在 Agent 中打开」）指定产物时，直接进入详情 */
   useEffect(() => {
     if (activeArtifactId) setArtifactOpen(true);
@@ -997,13 +1004,13 @@ export function AgentPanel({
         "relative flex min-w-0 flex-col overflow-hidden " +
         (fullscreen
           ? "h-full w-full bg-surface"
-          : "m-2 h-[calc(100%-1rem)] rounded-card border border-line bg-surface")
+          : "m-2 h-[calc(100%-1rem)] rounded-card border border-line bg-surface shadow-soft")
       }
     >
       {dragOver && (
-        <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/30 pointer-events-none">
-          <div className="rounded-card border border-line bg-surface p-6 text-center">
-            <p className="text-sm font-medium text-gray-700 dark:text-gray-200">
+        <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/25 backdrop-blur-[1px] pointer-events-none">
+          <div className="rounded-card border border-line bg-surface p-6 text-center shadow-float">
+            <p className="text-sm font-medium text-fg">
               释放文件到编辑器
             </p>
             <p className="mt-1 text-xs text-gray-400">.md / .txt</p>
@@ -1014,18 +1021,18 @@ export function AgentPanel({
       {/* Header：统一分段 tab（知识库/产物/Live2D/设置）；View 已合并进「产物」，不再单独占 tab */}
       <div
         className={
-          "shrink-0 items-center gap-1 border-b border-gray-100 px-2 py-2 dark:border-gray-800 " +
+          "shrink-0 items-center gap-1 px-2.5 py-2.5 " +
           (fullscreen ? "hidden" : "flex")
         }
       >
-        <div className="flex min-w-0 flex-1 gap-0.5 whitespace-nowrap rounded-control border border-line bg-sunken p-0.5">
+        <div className="flex min-w-0 flex-1 gap-0.5 whitespace-nowrap rounded-control bg-sunken p-0.5">
           <button
             onClick={() => setTab("kb")}
             title="知识库"
             className={
-              "hidden flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[8px] px-1.5 py-1.5 text-xs font-medium transition sm:px-2 " +
+              "hidden min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[9px] px-1.5 py-1.5 text-xs font-medium transition duration-200 sm:flex sm:px-2 " +
               (tab === "kb"
-                ? "bg-surface text-fg shadow-[0_1px_0_rgba(0,0,0,0.04)] animate-[kpop_0.18s_ease-out] dark:shadow-none"
+                ? "bg-surface text-fg shadow-soft animate-[kpop_0.18s_var(--ease-soft)]"
                 : "text-fg-muted hover:text-fg")
             }
           >
@@ -1049,9 +1056,9 @@ export function AgentPanel({
             onClick={() => setTab("artifacts")}
             title="产物（文章 / 搜索 / 网页 / 文档 / 知识条 / 图片 / 笔记）"
             className={
-              "flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[8px] px-1.5 py-1.5 text-xs font-medium transition sm:px-2 " +
+              "flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[9px] px-1.5 py-1.5 text-xs font-medium transition duration-200 sm:px-2 " +
               (tab === "artifacts"
-                ? "bg-surface text-fg shadow-[0_1px_0_rgba(0,0,0,0.04)] animate-[kpop_0.18s_ease-out] dark:shadow-none"
+                ? "bg-surface text-fg shadow-soft animate-[kpop_0.18s_var(--ease-soft)]"
                 : "text-fg-muted hover:text-fg")
             }
           >
@@ -1075,9 +1082,9 @@ export function AgentPanel({
             onClick={() => setTab("live2d")}
             title="Live2D"
             className={
-              "flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[8px] px-1.5 py-1.5 text-xs font-medium transition sm:px-2 " +
+              "flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[9px] px-1.5 py-1.5 text-xs font-medium transition duration-200 sm:px-2 " +
               (tab === "live2d"
-                ? "bg-surface text-fg shadow-[0_1px_0_rgba(0,0,0,0.04)] animate-[kpop_0.18s_ease-out] dark:shadow-none"
+                ? "bg-surface text-fg shadow-soft animate-[kpop_0.18s_var(--ease-soft)]"
                 : "text-fg-muted hover:text-fg")
             }
           >
@@ -1106,9 +1113,9 @@ export function AgentPanel({
             onClick={() => setTab("settings")}
             title="设置"
             className={
-              "hidden flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[8px] px-1.5 py-1.5 text-xs font-medium transition sm:px-2 " +
+              "hidden min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[9px] px-1.5 py-1.5 text-xs font-medium transition duration-200 sm:flex sm:px-2 " +
               (tab === "settings"
-                ? "bg-surface text-fg shadow-[0_1px_0_rgba(0,0,0,0.04)] animate-[kpop_0.18s_ease-out] dark:shadow-none"
+                ? "bg-surface text-fg shadow-soft animate-[kpop_0.18s_var(--ease-soft)]"
                 : "text-fg-muted hover:text-fg")
             }
           >
@@ -1138,7 +1145,7 @@ export function AgentPanel({
       {/* tab 内容切换动画：key 变化触发淡入（不遮盖其它关闭路径） */}
       <div
         key={tab}
-        className="flex min-h-0 flex-1 flex-col animate-[kfade_0.22s_ease-out]"
+        className="flex min-h-0 flex-1 flex-col animate-[kfade_0.22s_var(--ease-soft)]"
       >
         {/* TAB 1: 产物（原 View 的搜索/浏览/文章生成已合并到这里） */}
         {tab === "artifacts" && (
@@ -1188,6 +1195,13 @@ export function AgentPanel({
                         setArtifactOpen(true);
                       }}
                       onDelete={(id) => onDeleteArtifact?.(id)}
+                      category={artifactCategory}
+                      onCategoryChange={setArtifactCategory}
+                      query={artifactQuery}
+                      onQueryChange={setArtifactQuery}
+                      searchOpen={artifactSearchOpen}
+                      onSearchOpenChange={setArtifactSearchOpen}
+                      scrollTopRef={artifactScrollTop}
                     />
                   )}
                 </>

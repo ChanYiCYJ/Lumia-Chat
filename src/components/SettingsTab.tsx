@@ -13,6 +13,7 @@ import { loadSearchApiKey, saveSearchApiKey } from "../lib/chatSettings";
 import { LocalApiForm } from "./LocalApiForm";
 import { NotionForm } from "./NotionForm";
 import { McpSettings } from "./McpSettings";
+import { PluginsPanel } from "./PluginsPage";
 import { NotionIcon, SegmentedControl, btnSoft, inputCls } from "./ui";
 import type { KnowledgeStoreMode } from "../lib/kbStore";
 
@@ -52,6 +53,8 @@ export interface AgentSettingsProps {
   /** 知识库保存目标（auto/本地/Notion） */
   kbStoreMode?: KnowledgeStoreMode;
   onSetKbStoreMode?: (m: KnowledgeStoreMode) => void;
+  /** 插件与集成：添加插件时回聊天页交给 Agent 创建 */
+  onAsk?: (text: string) => void;
 }
 
 /** 分区图标（统一线性图标，颜色跟随文字） */
@@ -115,6 +118,20 @@ const SECTION_ICON: Record<string, ReactNode> = {
       <path d="M20 20l-3.5-3.5" />
     </svg>
   ),
+  plugin: (
+    <svg
+      className="h-3.5 w-3.5"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M14.25 6.087c0-.355.186-.676.401-.959.221-.29.349-.634.349-1.003 0-1.036-1.007-1.875-2.25-1.875s-2.25.84-2.25 1.875c0 .369.128.713.349 1.003.215.283.401.604.401.959v0a.64.64 0 01-.657.643 48.39 48.39 0 01-4.163-.3c.186 1.613.293 3.25.315 4.907a.656.656 0 01-.658.663v0c-.355 0-.676-.186-.959-.401a1.647 1.647 0 00-1.003-.349c-1.036 0-1.875 1.007-1.875 2.25s.84 2.25 1.875 2.25c.369 0 .713-.128 1.003-.349.283-.215.604-.401.959-.401v0c.31 0 .609.271.623.58.04.945.1 1.88.179 2.804" />
+      <path d="M12 12h9m-9 0v9" />
+    </svg>
+  ),
   source: (
     <svg
       className="h-3.5 w-3.5"
@@ -171,12 +188,14 @@ function Section({
   children: ReactNode;
 }) {
   return (
-    <section className="border-b border-line/60 pb-4 last:border-0 last:pb-0">
-      <div className="mb-2 flex items-center gap-1.5 text-fg-muted">
-        {icon && <span className="shrink-0">{SECTION_ICON[icon]}</span>}
-        <h3 className="text-[12px] font-semibold text-fg">{title}</h3>
+    <section className="border-b border-line/60 pb-5 last:border-0 last:pb-0">
+      <div className="mb-2.5 flex items-center gap-1.5 text-fg-muted">
+        {icon && <span className="shrink-0 text-accent">{SECTION_ICON[icon]}</span>}
+        <h3 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-fg-muted">
+          {title}
+        </h3>
       </div>
-      <div className="space-y-2">{children}</div>
+      <div className="space-y-2.5">{children}</div>
     </section>
   );
 }
@@ -209,10 +228,10 @@ function Toggle({
         )}
       </span>
       <span
-        className={`relative h-5 w-9 shrink-0 rounded-full transition ${on ? "bg-accent" : "bg-line-strong"}`}
+        className={`relative h-5 w-9 shrink-0 rounded-full transition-colors duration-200 ease-out ${on ? "bg-accent" : "bg-line-strong"}`}
       >
         <span
-          className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-all ${on ? "left-[18px]" : "left-0.5"}`}
+          className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-[left] duration-200 ease-out ${on ? "left-[18px]" : "left-0.5"}`}
         />
       </span>
     </button>
@@ -241,6 +260,7 @@ export function SettingsTab({
   ttsSource = "backend",
   onSetTtsSource,
   onTestTts,
+  onAsk,
 }: AgentSettingsProps) {
   // 自定义模型开关：由 AIChat 统一管理（props 驱动，关闭后不再识别为自定义）；
   // 未传 props 时回退本地逻辑（兼容旧用法）
@@ -291,8 +311,8 @@ export function SettingsTab({
         : "适当联网搜索：需要时自动联网搜索快速回答，不生成完整文章";
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 pb-safe sm:p-5">
-      <div className="mx-auto w-full max-w-3xl space-y-4">
+    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 pb-safe sm:p-8">
+      <div className="mx-auto w-full max-w-3xl space-y-6">
         {/* 模型 API：置顶，直接展示（不再折叠/不再叫「高级设置」） */}
         <Section title="模型 API" icon="api">
           <div className="space-y-2">
@@ -484,6 +504,11 @@ export function SettingsTab({
         {/* MCP：外部工具服务（墨墨背单词 / 微信读书 / Microsoft To Do 预设） */}
         <Section title="MCP 服务" icon="mcp">
           <McpSettings />
+        </Section>
+
+        {/* 插件与集成：内置插件启停 / 连接状态 / 自定义插件管理 */}
+        <Section title="插件与集成" icon="plugin">
+          <PluginsPanel compact onAsk={onAsk} />
         </Section>
 
         {/* 音频 TTS：朗读开关与来源 tab 合并；开启后展示音色/试听 */}

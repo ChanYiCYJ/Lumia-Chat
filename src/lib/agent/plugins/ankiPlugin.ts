@@ -1,10 +1,12 @@
 /**
  * Anki 式复习插件
  * ------------------------------------------------------------------
- * 到期队列与建卡。复习本身发生在对话卡片里（StudyChatCard 的评分按钮），
- * 卡片评分直接写入 srs.ts 的调度，Agent 只负责「查」与「加」，不冒充复习。
+ * 到期队列、建卡，以及学习会话的编排工具：
+ *   - 数据与调度仍然只由 srs.ts 负责（评分映射、间隔计算都在那里）
+ *   - anki_start_session / anki_review_action 只操作用户可见的学习会话
+ *   - Agent 不自行计算复习时间，普通聊天也不会自动评分
  */
-import type { AgentPlugin } from "./types";
+import type { AgentPlugin, ToolContext } from "./types";
 import { fail, ok } from "./shared";
 import {
   cardsForNode,
@@ -16,6 +18,17 @@ import {
   srsStats,
 } from "../../srs";
 import { resolveNode, resolveSubject } from "../../study";
+import {
+  currentLearningCard,
+  endLearning,
+  FEEDBACK_TEXT,
+  learningBrief,
+  pauseLearning,
+  rateCurrent,
+  revealAnswer,
+  skipCurrent,
+  startLearning,
+} from "../../learning/session";
 
 function requireSubject(key: string) {
   const s = resolveSubject(key);
@@ -32,6 +45,8 @@ const plugin: AgentPlugin = {
     anki_due: { type: "复习" },
     anki_add_cards: { type: "复习" },
     anki_stats: { type: "复习" },
+    anki_start_session: { type: "复习" },
+    anki_review_action: { type: "复习" },
   },
 
   promptLines: () =>
@@ -39,10 +54,15 @@ const plugin: AgentPlugin = {
 - 用户问「学得怎么样 / 哪里薄弱 / 为什么总忘」：anki_stats，用它的留存率与最容易忘的卡片来解释，不要凭空猜。
 - 普通练习优先 study_practice；只有用户明确要求补卡/整理记忆卡时才用 anki_add_cards：front 是具体问题（≤60 字），back 是可判断的答案（≤80 字），一次最多 10 张。
 - anki_add_cards 只生成**草稿**，不会写库：草稿在对话卡片里由用户确认保存。说“已生成草稿，确认后进复习队列”，不要说“已添加”。
-- 不要凭空说“已经复习 / 已经记住”：真实评分只发生在卡片里，你只报告到期数量与结果。
+- 【背诵】用户说「陪我背这组 / 开始背诵」：先 anki_due 了解数量，再 anki_start_session（可带 subject/node），界面会进入专注背诵并弹出卡片。之后用户说「显示答案」→ anki_review_action(action=reveal)；说「忘了/模糊/认识/记住了/熟练」→ again/hard/good/easy；「下一张」→ next；「先不背了」→ pause；「结束」→ end。
+- 只有在学习会话进行中、且用户明确表达评价时才能评分；解释单词、举例句时绝对不要调用评分，也不要自行计算复习时间。
+- 不要凭空说“已经复习 / 已经记住”：真实评分只发生在 anki_review_action 或卡片按钮里，工具结果会返回当前进度。
 `,
 
-  tools: () => [
+  tools: (ctx: ToolContext) => {
+    // 背诵会话严格绑定触发它的聊天会话：后台任务写回原会话，不污染当前页面
+    const conversationId = ctx?.sessionId;
+    return [
     {
       name: "anki_due",
       label: "查看待复习",
@@ -229,7 +249,143 @@ const plugin: AgentPlugin = {
         );
       },
     },
-  ],
+    {
+      name: "anki_start_session",
+      label: "开始背诵",
+      description:
+        "用户明确要开始背诵/复习卡片时调用：按科目或知识点创建学习会话并进入专注背诵。之后才能用 anki_review_action。",
+      parameters: {
+        type: "object",
+        properties: {
+          subject: { type: "string", description: "科目名或 id（可选）" },
+          node: { type: "string", description: "知识点标题或 id（可选）" },
+          limit: { type: "number", description: "本轮最多几张，默认 10" },
+        },
+        additionalProperties: false,
+      },
+      execute: async (_id, raw) => {
+        const p = raw as { subject?: string; node?: string; limit?: number };
+        const subject = p.subject
+          ? requireSubject(String(p.subject))
+          : undefined;
+        const node =
+          subject && p.node ? resolveNode(subject, String(p.node)) : undefined;
+        if (p.node && !node)
+          fail(`「${subject?.name || ""}」里没有知识点：${p.node}`);
+        const pool = node ? cardsForNode(node.id) : dueCards(subject?.id);
+        if (!pool.length) {
+          fail(
+            node
+              ? `「${node.title}」还没有复习卡，先 study_practice 出题`
+              : "今天没有到期卡片，可以先用 study_practice 出题",
+          );
+        }
+        const limit = Math.min(
+          20,
+          Math.max(1, Math.round(Number(p.limit) || 10)),
+        );
+        const cards = pool.slice(0, limit);
+        const title = subject
+          ? `${subject.name}${node ? ` · ${node.title}` : ""}`
+          : "全部到期卡片";
+        if (
+          !startLearning({
+            cards,
+            title,
+            subjectId: subject?.id,
+            nodeId: node?.id,
+            conversationId,
+          })
+        )
+          fail("没有可背诵的卡片");
+        return ok(
+          `开始背诵「${title}」，共 ${cards.length} 张。第 1 张：${cards[0].front}\n请用户先回忆，需要时再显示答案。`,
+          { count: cards.length, subjectId: subject?.id, nodeId: node?.id },
+        );
+      },
+    },
+    {
+      name: "anki_review_action",
+      label: "背诵操作",
+      description:
+        "学习会话进行中：reveal 显示答案；again/hard/good/easy 提交评价；next 跳过；pause 暂停；end 结束。只能在背诵会话中使用，普通聊天禁止评分。",
+      parameters: {
+        type: "object",
+        properties: {
+          action: {
+            type: "string",
+            enum: [
+              "reveal",
+              "again",
+              "hard",
+              "good",
+              "easy",
+              "next",
+              "pause",
+              "end",
+            ],
+            description: "要执行的学习动作",
+          },
+        },
+        required: ["action"],
+        additionalProperties: false,
+      },
+      execute: async (_id, raw) => {
+        const p = raw as { action?: string };
+        const action = String(p.action || "");
+        if (
+          ![
+            "reveal",
+            "again",
+            "hard",
+            "good",
+            "easy",
+            "next",
+            "pause",
+            "end",
+          ].includes(action)
+        )
+          fail(`未知的学习动作：${action || "(空)"}`);
+        if (action === "reveal") {
+          if (!revealAnswer(conversationId)) fail("当前没有可显示答案的卡片");
+          const c = currentLearningCard(conversationId);
+          return ok(`答案：${c?.back || ""}\n${learningBrief(conversationId)}`, {
+            revealed: true,
+          });
+        }
+        if (action === "next") {
+          const r = skipCurrent(conversationId);
+          if (!r.ok) fail(r.error || "无法切换下一张");
+          return ok(
+            r.completed
+              ? `本轮已完成。${learningBrief(conversationId)}`
+              : `下一张：${r.next?.front || ""}\n${learningBrief(conversationId)}`,
+            { completed: !!r.completed },
+          );
+        }
+        if (action === "pause") {
+          pauseLearning(conversationId);
+          return ok(`已暂停，进度保留。${learningBrief(conversationId)}`, {
+            paused: true,
+          });
+        }
+        if (action === "end") {
+          endLearning(conversationId);
+          return ok("已结束本轮学习，复习记录已保存。", { ended: true });
+        }
+        const grade = action as "again" | "hard" | "good" | "easy";
+        const r = rateCurrent(grade, conversationId);
+        if (!r.ok) fail(r.error || "评分失败");
+        return ok(
+          `${FEEDBACK_TEXT[grade]}${
+            r.completed ? "本轮已完成。" : `下一张：${r.next?.front || ""}`
+          }\n${learningBrief(conversationId)}`,
+          { grade, completed: !!r.completed },
+        );
+      },
+    },
+    ];
+  },
 };
 
 export default plugin;

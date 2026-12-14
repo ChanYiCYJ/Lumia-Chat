@@ -1,16 +1,25 @@
 /**
- * 插件全屏页（对标 pi 的插件设置页）
+ * 插件与集成
  * ------------------------------------------------------------------
- * 结构：标题 + 说明 + 刷新/添加 → 内置插件（开关）→ 自定义插件（使用说明/删除）
- * 开关状态存 localStorage，立即影响工具与提示词（registry 过滤）。
+ * 全屏插件页 + 设置页内嵌面板共用同一套实现：
+ *   - 内置插件：启用/停用开关（localStorage，立即影响工具与提示词）
+ *   - 连接状态：Notion 等需要外部凭据的插件显示配置状态
+ *   - 自定义插件：查看使用说明 / 删除
+ * 不重新实现插件执行逻辑，全部复用 lib/agent/plugins 注册表。
  */
 import { useState } from "react";
-import { allPlugins, listPlugins } from "../lib/agent/plugins";
+import {
+  allPlugins,
+  isPluginEnabled,
+  listPlugins,
+  setPluginEnabled,
+} from "../lib/agent/plugins";
 import {
   listForgeSpecs,
   pluginReadme,
   removeForgeSpec,
 } from "../lib/agent/plugins/forge";
+import { hasNotionCfg } from "../lib/notion";
 import { useToast } from "../lib/toast";
 
 const DESC: Record<string, string> = {
@@ -42,11 +51,15 @@ const TONE: Record<string, string> = {
     "bg-purple-100 text-purple-600 dark:bg-purple-900/40 dark:text-purple-300",
 };
 
-export function PluginsPage({
+/** 插件列表与开关（设置页内嵌 / 旧全屏页共用） */
+export function PluginsPanel({
   onAsk,
+  compact = false,
 }: {
   /** 添加插件：回聊天里让 AI 创建 */
-  onAsk: (text: string) => void;
+  onAsk?: (text: string) => void;
+  /** 设置页内嵌：隐藏大标题，压缩行高 */
+  compact?: boolean;
 }) {
   const { toast, success } = useToast();
   const [, setTick] = useState(0);
@@ -60,53 +73,63 @@ export function PluginsPage({
   const plugins = allPlugins();
   const specs = listForgeSpecs();
   const enabledCount = listPlugins().length;
+  const notionReady = hasNotionCfg();
+
+  const toggle = (id: string) => {
+    setPluginEnabled(id, !isPluginEnabled(id));
+    setTick((t) => t + 1);
+  };
 
   return (
-    <div className="h-full overflow-y-auto bg-surface">
-      <div className="mx-auto max-w-3xl px-6 py-6">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h1 className="text-xl font-semibold text-fg">插件</h1>
-            <p className="mt-1 text-xs text-fg-muted">
-              安装、启用和配置插件 · 共 {plugins.length} 个，已启用{" "}
-              {enabledCount} 个
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              className="cursor-pointer rounded-control border border-line bg-surface px-3 py-1.5 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg"
-              onClick={() => {
-                setTick((t) => t + 1);
-                toast("已刷新");
-              }}
-            >
-              刷新
-            </button>
-            <button
-              className="cursor-pointer rounded-control bg-fg px-3 py-1.5 text-xs font-medium text-surface transition hover:opacity-90"
-              onClick={() =>
-                onAsk(
-                  "帮我创建一个自定义插件：先看看现有工具缺什么，再用 plugin_forge_create 建一个能重复使用的小能力。",
-                )
-              }
-            >
-              + 添加插件
-            </button>
-          </div>
+    <div>
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-[11px] text-fg-muted">
+          共 {plugins.length} 个 · 已启用 {enabledCount} 个
+        </p>
+        <div className="flex items-center gap-1.5">
+          <button
+            className="cursor-pointer rounded-control border border-line bg-surface px-2.5 py-1 text-[11px] text-fg-muted transition hover:bg-sunken hover:text-fg"
+            onClick={() => {
+              setTick((t) => t + 1);
+              toast("已刷新");
+            }}
+          >
+            刷新
+          </button>
+          <button
+            disabled={!onAsk}
+            className="cursor-pointer rounded-control bg-fg px-2.5 py-1 text-[11px] font-medium text-surface transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+            onClick={() =>
+              onAsk?.(
+                "帮我创建一个自定义插件：先看看现有工具缺什么，再用 plugin_forge_create 建一个能重复使用的小能力。",
+              )
+            }
+          >
+            + 添加插件
+          </button>
         </div>
+      </div>
 
-        <h2 className="mt-7 text-xs font-semibold text-fg-muted">
-          内置插件配置
-        </h2>
-        <div className="mt-2 space-y-1">
-          {plugins.map((p) => (
+      <div className="mt-1.5 divide-y divide-line/60">
+        {plugins.map((p) => {
+          const enabled = isPluginEnabled(p.id);
+          const connected = p.id === "notion" ? notionReady : enabled;
+          const status =
+            p.id === "notion"
+              ? notionReady
+                ? "已连接"
+                : "未配置"
+              : enabled
+                ? "已启用"
+                : "已停用";
+          return (
             <div
               key={p.id}
-              className="flex items-center gap-3 rounded-control px-2 py-2.5 transition hover:bg-sunken"
+              className={`flex items-center gap-2.5 ${compact ? "py-1.5" : "py-2"}`}
             >
               <span
                 className={
-                  "grid h-9 w-9 shrink-0 place-items-center rounded-xl text-sm font-semibold " +
+                  "grid h-8 w-8 shrink-0 place-items-center rounded-xl text-[13px] font-semibold " +
                   (TONE[p.id] || "bg-gray-100 text-gray-600 dark:bg-gray-800")
                 }
               >
@@ -114,74 +137,93 @@ export function PluginsPage({
               </span>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5">
-                  <span className="truncate text-sm font-medium text-fg">
+                  <span className="truncate text-[12.5px] font-medium text-fg">
                     {p.name}
                   </span>
-                  <span className="shrink-0 text-[10px] text-fg-muted">
+                  <span className="shrink-0 text-[9.5px] text-fg-muted/70">
                     {p.id}
                   </span>
                 </div>
-                <p className="mt-0.5 truncate text-[11px] text-fg-muted">
+                <p className="mt-0.5 truncate text-[10.5px] text-fg-muted">
                   {DESC[p.id] || `${Object.keys(p.ui || {}).length} 个工具`}
                 </p>
               </div>
-              <span className="shrink-0 text-[10px] text-fg-muted">
-                {Object.keys(p.ui || {}).length} 个工具
+              <span
+                className={`flex shrink-0 items-center gap-1 text-[9.5px] ${connected ? "text-emerald-600 dark:text-emerald-400" : "text-fg-muted/60"}`}
+                title={p.id === "notion" ? "Notion Token 配置状态" : status}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${connected ? "bg-emerald-500" : "bg-fg-muted/35"}`}
+                />
+                {status}
               </span>
+              <button
+                role="switch"
+                aria-checked={enabled}
+                aria-label={`${enabled ? "停用" : "启用"}${p.name}`}
+                onClick={() => toggle(p.id)}
+                className={`relative h-5 w-9 shrink-0 cursor-pointer rounded-full transition-colors duration-200 ease-out ${enabled ? "bg-accent" : "bg-line-strong"}`}
+              >
+                <span
+                  className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-200 ease-out ${enabled ? "translate-x-[18px]" : "translate-x-0.5"}`}
+                />
+              </button>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="mt-3 flex items-center justify-between">
+        <h4 className="text-[11px] font-semibold text-fg-muted">自定义插件</h4>
+        <span className="text-[9.5px] tabular-nums text-fg-muted/50">
+          {specs.length}
+        </span>
+      </div>
+      {specs.length === 0 ? (
+        <div className="mt-1.5 rounded-control border border-dashed border-line px-3 py-4 text-center">
+          <p className="text-[10.5px] leading-relaxed text-fg-muted">
+            还没有自定义插件。点「添加插件」，AI 会用声明式 JSON 创建一个
+            （不执行任意代码）。
+          </p>
+        </div>
+      ) : (
+        <div className="mt-1 divide-y divide-line/60">
+          {specs.map((spec) => (
+            <div key={spec.id} className="flex items-center gap-2.5 py-2">
+              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-gray-100 text-[13px] font-semibold text-gray-600 dark:bg-gray-800 dark:text-gray-300">
+                {spec.name.slice(0, 1)}
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5">
+                  <span className="truncate text-[12.5px] font-medium text-fg">
+                    {spec.name}
+                  </span>
+                  <span className="shrink-0 text-[9.5px] text-fg-muted/70">
+                    {spec.id}
+                  </span>
+                </div>
+                <p className="mt-0.5 truncate text-[10.5px] text-fg-muted">
+                  {spec.description || `${spec.tools.length} 个工具`}
+                </p>
+              </div>
+              <button
+                className="shrink-0 cursor-pointer rounded-[8px] px-2 py-1 text-[10.5px] text-fg-muted transition hover:bg-sunken hover:text-fg"
+                onClick={() =>
+                  setReadme({ name: spec.name, text: pluginReadme(spec) })
+                }
+              >
+                使用说明
+              </button>
+              <button
+                className="shrink-0 cursor-pointer rounded-[8px] px-2 py-1 text-[10.5px] text-danger transition hover:bg-danger/10"
+                onClick={() => setConfirm({ id: spec.id, name: spec.name })}
+              >
+                删除
+              </button>
             </div>
           ))}
         </div>
-
-        <h2 className="mt-7 text-xs font-semibold text-fg-muted">自定义插件</h2>
-        {specs.length === 0 ? (
-          <div className="mt-2 rounded-control border border-dashed border-line px-4 py-6 text-center">
-            <p className="text-xs text-fg-muted">
-              还没有自定义插件。点右上角「添加插件」，AI 会用声明式 JSON
-              创建一个（不执行任意代码）。
-            </p>
-          </div>
-        ) : (
-          <div className="mt-2 space-y-1">
-            {specs.map((spec) => (
-              <div
-                key={spec.id}
-                className="flex items-center gap-3 rounded-control px-2 py-2.5 transition hover:bg-sunken"
-              >
-                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-gray-100 text-sm font-semibold text-gray-600 dark:bg-gray-800 dark:text-gray-300">
-                  {spec.name.slice(0, 1)}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
-                    <span className="truncate text-sm font-medium text-fg">
-                      {spec.name}
-                    </span>
-                    <span className="shrink-0 text-[10px] text-fg-muted">
-                      {spec.id}
-                    </span>
-                  </div>
-                  <p className="mt-0.5 truncate text-[11px] text-fg-muted">
-                    {spec.description || `${spec.tools.length} 个工具`}
-                  </p>
-                </div>
-                <button
-                  className="shrink-0 cursor-pointer rounded-[8px] px-2 py-1 text-[11px] text-fg-muted transition hover:bg-surface hover:text-fg"
-                  onClick={() =>
-                    setReadme({ name: spec.name, text: pluginReadme(spec) })
-                  }
-                >
-                  使用说明
-                </button>
-                <button
-                  className="shrink-0 cursor-pointer rounded-[8px] px-2 py-1 text-[11px] text-danger transition hover:bg-danger/10"
-                  onClick={() => setConfirm({ id: spec.id, name: spec.name })}
-                >
-                  删除
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
+      )}
 
       {readme && (
         <div className="fixed inset-0 z-[97] flex items-center justify-center p-4">
@@ -245,6 +287,23 @@ export function PluginsPage({
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** 独立全屏插件页（保留兼容；侧边栏已不再挂一级入口） */
+export function PluginsPage({ onAsk }: { onAsk: (text: string) => void }) {
+  return (
+    <div className="h-full overflow-y-auto bg-surface">
+      <div className="mx-auto max-w-3xl px-6 py-6">
+        <h1 className="text-xl font-semibold text-fg">插件</h1>
+        <p className="mt-1 text-xs text-fg-muted">
+          安装、启用和配置插件 · 设置 → 插件与集成
+        </p>
+        <div className="mt-6">
+          <PluginsPanel onAsk={onAsk} />
+        </div>
+      </div>
     </div>
   );
 }

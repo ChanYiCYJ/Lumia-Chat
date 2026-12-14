@@ -15,104 +15,121 @@ import {
   fetchProviderModels,
   formatLatency,
   type TestConnectionResult,
-  type FetchModelsResult,
 } from "../lib/providerTest";
 import { btnPrimary, btnSoft, inputCls } from "./ui";
 
-/**
- * 本地模型 API 配置表单（共享组件）。
- * LocalApiModal 与 Agent 面板「设置」tab 的模型 API 区块共用，
- * 消除此前两处重复的 getLocalCfg/saveLocalCfg/clearLocalCfg 逻辑。
- *
- * 新增 DeepSeek / Kimi / OpenAI 一键预设：点击自动填充接口地址与推荐模型，
- * 并在已填入时按 endpoint/model 识别当前服务商。
- */
+export type LocalApiVariant = "inline" | "modal" | "page";
+
 export interface LocalApiFormProps {
   pageId: number;
   /** 保存/清除后回调（modal 在此负责关闭，inline 在此刷新外层状态） */
   onSaved: () => void;
-  /** 渲染风格：modal=带 label 的完整表单；inline=紧凑占位符表单 */
-  variant?: "modal" | "inline";
+  /** 渲染风格：page/modal=完整配置页；inline=设置页内的紧凑形态 */
+  variant?: LocalApiVariant;
   /** inline 模式下显示“自定义 API 已启用（限制已解除）”提示 */
   showEnabledHint?: boolean;
 }
 
+/** 密钥脱敏：只露首尾少量字符，保存后展示用 */
+function maskApiKey(key: string): string {
+  const s = (key || "").trim();
+  if (!s) return "";
+  if (s.length <= 8) return "••••••••";
+  return `${s.slice(0, 3)}••••${s.slice(-4)}`;
+}
+
+/** 把连接测试的失败原因翻译成可执行的下一步 */
+function suggestionFor(r: TestConnectionResult): string {
+  if (r.ok) return "";
+  const m = r.message;
+  if (/401|403|认证|密钥/.test(m))
+    return "确认密钥完整、未过期，并与所选服务商匹配；部分服务商需要单独开通模型权限。";
+  if (/404|不存在/.test(m))
+    return "检查 Base URL 是否包含 /v1，以及模型名称是否拼写正确。";
+  if (/429|频繁|额度/.test(m))
+    return "稍后再试，或到服务商控制台确认余额与速率限制。";
+  if (/网络|fetch|Failed/.test(m))
+    return "检查网络连接与 Base URL 是否可访问；如在国内访问境外服务，可能需要代理。";
+  if (/响应格式/.test(m))
+    return "确认接口为 OpenAI 兼容格式（/v1/chat/completions），而不是网页或其他 API。";
+  if (/服务端|500/.test(m)) return "服务商暂时异常，稍后重试或换一个模型。";
+  return "核对接口地址、密钥与模型名称后重试。";
+}
+
+/**
+ * 模型接入表单（LocalApiModal / 独立配置页 / 设置页共用）。
+ *
+ * 交互取向：
+ * - 服务商是轻量列表，不做宣传卡片；选中只改变背景与勾选标记
+ * - 默认只展示完成接入必需的 API Key 与模型；Base URL / 提示词收进高级设置
+ * - 已保存的密钥不回填到输入框，只显示脱敏结果；留空保存则保持原密钥
+ * - 连接测试与保存分开：测试失败时给出真实原因和建议，不泄露密钥
+ */
 export function LocalApiForm({
   pageId,
   onSaved,
   variant = "inline",
   showEnabledHint = false,
 }: LocalApiFormProps) {
-  const [cfg, setCfg] = useState<LocalAIConfig>(() => getLocalCfg(pageId));
+  const isInline = variant === "inline";
+  const [saved, setSaved] = useState<LocalAIConfig>(() => getLocalCfg(pageId));
+  const hasSaved = !!(saved.endpoint && saved.apiKey && saved.model);
+  const [editing, setEditing] = useState(!isInline || !hasSaved);
+  const [cfg, setCfg] = useState<LocalAIConfig>(() => ({
+    endpoint: saved.endpoint,
+    apiKey: "",
+    model: saved.model,
+    prompt: saved.prompt || "",
+  }));
+  const [selected, setSelected] = useState<AiProvider | null>(() => {
+    if (!saved.endpoint && !saved.model) return null;
+    return detectProvider(saved.endpoint, saved.model);
+  });
+  const [advanced, setAdvanced] = useState(false);
   const [showKey, setShowKey] = useState(false);
-  const [testState, setTestState] = useState<"idle" | "loading" | "done">(
-    "idle",
-  );
-  const [testResult, setTestResult] = useState<TestConnectionResult | null>(
-    null,
-  );
-  // 自动搜索模型：从 {endpoint}/models 拉取可用列表
-  const [modelFetchState, setModelFetchState] = useState<
-    "idle" | "loading" | "done"
-  >("idle");
-  const [fetchedModels, setFetchedModels] = useState<string[]>([]);
-  const [fetchResult, setFetchResult] = useState<FetchModelsResult | null>(
-    null,
-  );
-  const isModal = variant === "modal";
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<TestConnectionResult | null>(null);
+  const [fetching, setFetching] = useState(false);
+  const [fetched, setFetched] = useState<string[]>([]);
+  const [fetchMsg, setFetchMsg] = useState("");
+  const [formError, setFormError] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
-  const provider = detectProvider(cfg.endpoint, cfg.model);
-  const preset = PROVIDER_PRESETS.find((p) => p.id === provider);
+  const preset = useMemo(
+    () => PROVIDER_PRESETS.find((p) => p.id === selected),
+    [selected],
+  );
 
-  /** 模型下拉候选 = 预设列表 + 自动搜索到的模型（去重，最新优先） */
+  /** 模型候选 = 预设推荐 + 自动拉取（去重） */
   const modelOptions = useMemo(() => {
     const set = new Set<string>();
     preset?.models.forEach((m) => set.add(m));
-    fetchedModels.forEach((m) => set.add(m));
+    fetched.forEach((m) => set.add(m));
     return Array.from(set);
-  }, [preset, fetchedModels]);
+  }, [preset, fetched]);
 
-  /** 自动搜索模型：读取 {endpoint}/models 并填入候选列表 */
-  const fetchModels = async () => {
-    if (modelFetchState === "loading") return;
-    setModelFetchState("loading");
-    setFetchResult(null);
-    const r = await fetchProviderModels({
-      endpoint: cfg.endpoint,
-      apiKey: cfg.apiKey,
-    });
-    setFetchedModels(r.models);
-    setFetchResult(r);
-    setModelFetchState("done");
-  };
+  /** 实际要提交的配置：输入框留空时沿用已保存值（密钥不回填也能测试/保存） */
+  const target = () => ({
+    endpoint: cfg.endpoint.trim() || saved.endpoint,
+    apiKey: cfg.apiKey.trim() || saved.apiKey,
+    model: cfg.model.trim() || saved.model,
+    prompt: (cfg.prompt || "").trim(),
+  });
 
-  /** 测试并保存：先保存配置，再自动发起连接测试（校验 接口/密钥/模型 是否可用） */
-  const saveAndTest = async () => {
-    const target = {
-      endpoint: cfg.endpoint.trim(),
-      apiKey: cfg.apiKey.trim(),
-      model: cfg.model.trim(),
-    };
-    saveLocalCfg(pageId, {
-      ...target,
-      prompt: cfg.prompt,
-    });
-    onSaved();
-    setTestState("loading");
-    setTestResult(null);
-    const r = await testModelConnection(target);
-    setTestResult(r);
-    setTestState("done");
-  };
-
-  /** 一键填充服务商预设（接口地址 + 推荐模型；不覆盖用户已填的 API Key / 提示词） */
   const applyPreset = (id: AiProvider) => {
+    setSelected(id);
+    setFormError("");
+    setTestResult(null);
+    if (id === "other") {
+      setAdvanced(true);
+      return;
+    }
     const p = PROVIDER_PRESETS.find((x) => x.id === id);
     if (!p) return;
     setCfg((prev) => ({
       ...prev,
       endpoint: p.endpoint,
-      // 模型为空或当前非该服务商时填入推荐模型（避免覆盖已选好的同类模型）
+      // 当前模型为空、或不属于该服务商时才换成推荐模型，避免覆盖用户已选的同类模型
       model:
         !prev.model.trim() || detectProvider(prev.endpoint, prev.model) !== id
           ? p.model
@@ -120,28 +137,189 @@ export function LocalApiForm({
     }));
   };
 
-  const clear = () => {
-    clearLocalCfg(pageId);
-    setCfg({ endpoint: "", apiKey: "", model: "", prompt: "" });
+  const runTest = async () => {
+    if (testing) return;
+    const t = target();
+    setFormError("");
+    if (!t.endpoint) {
+      setFormError("请先选择服务商或填写接口地址");
+      return;
+    }
+    setTesting(true);
+    setTestResult(null);
+    const r = await testModelConnection(t);
+    setTestResult(r);
+    setTesting(false);
+  };
+
+  const save = () => {
+    const t = target();
+    if (!t.endpoint) {
+      setFormError("请先选择服务商或填写接口地址");
+      return;
+    }
+    if (!t.apiKey) {
+      setFormError("请填写 API Key");
+      return;
+    }
+    if (!t.model) {
+      setFormError("请填写或选择模型名称");
+      return;
+    }
+    const next: LocalAIConfig = {
+      endpoint: t.endpoint,
+      apiKey: t.apiKey,
+      model: t.model,
+      prompt: t.prompt,
+    };
+    saveLocalCfg(pageId, next);
+    setSaved(next);
+    // 保存后不回填真实密钥，只保留脱敏展示
+    setCfg((prev) => ({ ...prev, apiKey: "" }));
+    setFormError("");
+    setEditing(false);
     onSaved();
   };
 
-  return (
-    <>
-      {/* 一键预设：常用直连服务商与模型聚合服务 */}
-      <div className={isModal ? "space-y-2" : "space-y-1"}>
-        {isModal && (
-          <div className="flex items-center justify-between">
-            <label className="text-xs font-semibold text-fg">选择服务商</label>
+  const fetchModels = async () => {
+    if (fetching) return;
+    const t = target();
+    if (!t.endpoint || !t.apiKey) {
+      setFetchMsg("先在高级设置上方填写接口地址与 API Key");
+      return;
+    }
+    setFetching(true);
+    setFetchMsg("");
+    const r = await fetchProviderModels({
+      endpoint: t.endpoint,
+      apiKey: t.apiKey,
+    });
+    setFetched(r.models);
+    setFetchMsg(r.message);
+    setFetching(false);
+  };
+
+  const remove = () => {
+    clearLocalCfg(pageId);
+    const empty: LocalAIConfig = {
+      endpoint: "",
+      apiKey: "",
+      model: "",
+      prompt: "",
+    };
+    setSaved(empty);
+    setCfg(empty);
+    setSelected(null);
+    setConfirmDelete(false);
+    setTestResult(null);
+    setFetchMsg("");
+    setFetched([]);
+    onSaved();
+    if (isInline) setEditing(true);
+  };
+
+  /* ---------- 设置页内的已保存状态：只展示脱敏结果 ---------- */
+  if (isInline && !editing && hasSaved) {
+    const p = detectProvider(saved.endpoint, saved.model);
+    const name = PROVIDER_PRESETS.find((x) => x.id === p)?.name || "自定义";
+    return (
+      <div className="rounded-control bg-sunken/70 px-3 py-2.5">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <p className="truncate text-[13px] font-medium text-fg">
+              {name} · {saved.model}
+            </p>
+            <p className="mt-0.5 truncate text-[11px] text-fg-muted">
+              {maskApiKey(saved.apiKey)} · 仅保存在本机
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center gap-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                setEditing(true);
+                setTestResult(null);
+                setFormError("");
+              }}
+              className="rounded-md px-2 py-1 text-[11px] text-fg-muted transition hover:bg-surface hover:text-fg"
+            >
+              编辑
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmDelete(true)}
+              className="rounded-md px-2 py-1 text-[11px] text-fg-muted transition hover:bg-surface hover:text-danger"
+            >
+              删除
+            </button>
+          </div>
+        </div>
+        {confirmDelete && (
+          <div className="mt-2 flex items-center justify-between gap-2 rounded-md bg-surface px-2.5 py-2">
             <span className="text-[11px] text-fg-muted">
-              自动填入接口与推荐模型
+              删除本机保存的密钥与配置？
+            </span>
+            <span className="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(false)}
+                className="rounded-md px-2 py-1 text-[11px] text-fg-muted transition hover:text-fg"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={remove}
+                className="rounded-md bg-danger/10 px-2 py-1 text-[11px] font-medium text-danger transition hover:bg-danger/15"
+              >
+                删除
+              </button>
             </span>
           </div>
         )}
-        {isModal ? (
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        {showEnabledHint && (
+          <p className="mt-1.5 text-[11px] text-accent">
+            自定义 API 已启用（次数/冷却限制已解除）
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className={isInline ? "space-y-3" : "space-y-5"}>
+      {/* 1. 服务商：轻量列表 / 设置页内收成下拉 */}
+      <section>
+        <div className="mb-1.5 flex items-baseline justify-between gap-2">
+          <label className="text-[12px] font-medium text-fg-muted">
+            模型服务商
+          </label>
+          <span className="text-[11px] text-fg-muted/70">
+            选择后自动填入接口与推荐模型
+          </span>
+        </div>
+        {isInline ? (
+          <select
+            value={selected ?? ""}
+            onChange={(e) =>
+              e.target.value &&
+              applyPreset(e.target.value as AiProvider)
+            }
+            className={inputCls}
+            aria-label="模型服务商"
+          >
+            <option value="">选择服务商…</option>
+            {PROVIDER_PRESETS.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name} · {p.model}
+              </option>
+            ))}
+            <option value="other">自定义 / 其他</option>
+          </select>
+        ) : (
+          <div className="grid grid-cols-2 gap-1.5">
             {PROVIDER_PRESETS.map((p) => {
-              const active = provider === p.id;
+              const active = selected === p.id;
               return (
                 <button
                   key={p.id}
@@ -149,90 +327,77 @@ export function LocalApiForm({
                   onClick={() => applyPreset(p.id)}
                   title={p.desc}
                   aria-pressed={active}
-                  className={`flex min-h-[58px] min-w-0 items-center justify-between gap-2 rounded-control border px-3 py-2 text-left transition active:scale-[0.98] ${
-                    active
-                      ? "border-accent/40 bg-accent/10 text-accent ring-2 ring-accent/10"
-                      : "border-line bg-surface text-fg-muted hover:border-line-strong hover:text-fg"
-                  }`}
+                  className={
+                    "flex min-h-10 items-center justify-between gap-2 rounded-control border px-3 py-2 text-left transition duration-150 " +
+                    (active
+                      ? "border-accent/25 bg-accent-soft text-fg"
+                      : "border-transparent text-fg-muted hover:bg-sunken hover:text-fg")
+                  }
                 >
-                  <span className="min-w-0">
-                    <span className="block truncate text-xs font-semibold">
-                      {p.name}
-                    </span>
-                    <span className="mt-1 block truncate text-[10px] font-normal opacity-65">
-                      {p.model}
-                    </span>
+                  <span className="truncate text-[13px] font-medium">
+                    {p.name}
                   </span>
                   {active && (
                     <svg
-                      className="h-4 w-4 shrink-0"
+                      className="h-3.5 w-3.5 shrink-0 text-accent"
                       viewBox="0 0 20 20"
-                      fill="currentColor"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
                       aria-hidden="true"
                     >
-                      <path
-                        fillRule="evenodd"
-                        d="M16.704 5.29a1 1 0 0 1 .006 1.414l-7.07 7.13a1 1 0 0 1-1.42.006l-3.93-3.87a1 1 0 1 1 1.404-1.426l3.22 3.17 6.376-6.43a1 1 0 0 1 1.414.006Z"
-                        clipRule="evenodd"
-                      />
+                      <path d="M4.5 10.5l3.5 3.5 7.5-7.5" />
                     </svg>
                   )}
                 </button>
               );
             })}
+            <button
+              type="button"
+              onClick={() => applyPreset("other")}
+              aria-pressed={selected === "other"}
+              className={
+                "flex min-h-10 items-center justify-between gap-2 rounded-control border px-3 py-2 text-left transition duration-150 " +
+                (selected === "other"
+                  ? "border-accent/25 bg-accent-soft text-fg"
+                  : "border-transparent text-fg-muted hover:bg-sunken hover:text-fg")
+              }
+            >
+              <span className="truncate text-[13px] font-medium">
+                自定义 / 其他
+              </span>
+              {selected === "other" && (
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
+              )}
+            </button>
           </div>
-        ) : (
-          /* 设置页内嵌：收成一个下拉，避免一排厂商胶囊刷屏 */
-          <select
-            value={provider || ""}
-            onChange={(e) =>
-              e.target.value &&
-              applyPreset(e.target.value as Parameters<typeof applyPreset>[0])
-            }
-            className={inputCls}
-            aria-label="预设厂商"
-          >
-            <option value="">选择预设厂商（可选）…</option>
-            {PROVIDER_PRESETS.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} · {p.model}
-              </option>
-            ))}
-          </select>
         )}
-      </div>
+      </section>
 
-      <div className="space-y-2">
+      {/* 2. 必需字段 */}
+      <section className="space-y-3">
         <div>
-          {isModal && (
-            <label className="mb-1 block text-xs font-medium text-fg-muted">
-              接口地址（留空使用默认）
-            </label>
-          )}
-          <input
-            value={cfg.endpoint}
-            onChange={(e) => setCfg({ ...cfg, endpoint: e.target.value })}
-            placeholder={
-              isModal ? "https://api.openai.com/v1" : "接口地址（留空用默认）"
-            }
-            className={inputCls}
-          />
-        </div>
-        <div>
-          {isModal && (
-            <label className="mb-1 block text-xs font-medium text-fg-muted">
-              API Key（留空使用默认）
-            </label>
-          )}
+          <label className="mb-1 block text-[12px] font-medium text-fg-muted">
+            API Key
+          </label>
           <div className="relative">
             <input
               value={cfg.apiKey}
               onChange={(e) => setCfg({ ...cfg, apiKey: e.target.value })}
               type={showKey ? "text" : "password"}
-              placeholder={isModal ? "sk-..." : "API Key（留空用默认）"}
-              className={inputCls}
+              autoComplete="off"
+              spellCheck={false}
+              placeholder={
+                hasSaved
+                  ? `已保存 ${maskApiKey(saved.apiKey)}，留空保持不变`
+                  : "sk-..."
+              }
+              className={`${inputCls} pr-10`}
             />
             <button
+              type="button"
               onClick={() => setShowKey((v) => !v)}
               className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-control p-1.5 text-fg-muted transition hover:bg-sunken hover:text-fg"
               aria-label={showKey ? "隐藏密钥" : "显示密钥"}
@@ -245,6 +410,7 @@ export function LocalApiForm({
                   fill="none"
                   stroke="currentColor"
                   strokeWidth="1.8"
+                  aria-hidden="true"
                 >
                   <path
                     strokeLinecap="round"
@@ -259,6 +425,7 @@ export function LocalApiForm({
                   fill="none"
                   stroke="currentColor"
                   strokeWidth="1.8"
+                  aria-hidden="true"
                 >
                   <path
                     strokeLinecap="round"
@@ -274,76 +441,33 @@ export function LocalApiForm({
               )}
             </button>
           </div>
+          <p className="mt-1 text-[11px] leading-4 text-fg-muted/80">
+            密钥仅保存在本机浏览器，发起对话时才会发送给你选择的服务商。
+          </p>
         </div>
+
         <div>
-          {isModal && (
-            <label className="mb-1 block text-xs font-medium text-fg-muted">
-              模型（留空使用默认）
-            </label>
-          )}
-          <div className="flex flex-col gap-1.5 sm:flex-row">
-            <input
-              value={cfg.model}
-              onChange={(e) => setCfg({ ...cfg, model: e.target.value })}
-              list="kimo-ai-model-list"
-              placeholder={isModal ? "gpt-4o-mini" : "模型（留空用默认）"}
-              className={inputCls}
-            />
-            <button
-              type="button"
-              onClick={fetchModels}
-              disabled={modelFetchState === "loading"}
-              title="调用 /models 接口自动拉取该服务商可用模型"
-              className={`${btnSoft} min-h-9 shrink-0 px-3 py-2 text-xs`}
-            >
-              {modelFetchState === "loading" ? (
-                <svg
-                  className="h-4 w-4 animate-spin"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                >
-                  <circle
-                    className="opacity-25"
-                    cx="12"
-                    cy="12"
-                    r="10"
-                    stroke="currentColor"
-                    strokeWidth="4"
-                  />
-                  <path
-                    className="opacity-75"
-                    fill="currentColor"
-                    d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
-                  />
-                </svg>
-              ) : (
-                "自动搜索"
-              )}
-            </button>
-          </div>
-          {/* 模型候选：预设 + 自动搜索合并（datalist，不强制） */}
+          <label className="mb-1 block text-[12px] font-medium text-fg-muted">
+            模型名称
+          </label>
+          <input
+            value={cfg.model}
+            onChange={(e) => setCfg({ ...cfg, model: e.target.value })}
+            list="lumia-model-options"
+            placeholder="例如 deepseek-v4-flash"
+            autoComplete="off"
+            spellCheck={false}
+            className={inputCls}
+          />
           {modelOptions.length > 0 && (
-            <datalist id="kimo-ai-model-list">
-              {modelOptions.map((m) => (
-                <option key={m} value={m} />
-              ))}
-            </datalist>
-          )}
-          {/* 自动搜索结果 */}
-          {fetchResult && (
-            <p
-              className={`mt-1 flex items-center gap-1.5 text-[11px] leading-relaxed ${
-                fetchResult.ok ? "text-accent" : "text-danger"
-              }`}
-            >
-              {fetchResult.ok ? "✓" : "✗"}
-              <span className="min-w-0 flex-1">{fetchResult.message}</span>
-            </p>
-          )}
-          {fetchedModels.length > 0 && (
-            <div className="mt-1.5 max-h-40 overflow-y-auto overscroll-contain pr-1">
-              <div className="flex flex-wrap gap-1">
-                {fetchedModels.map((m) => {
+            <>
+              <datalist id="lumia-model-options">
+                {modelOptions.map((m) => (
+                  <option key={m} value={m} />
+                ))}
+              </datalist>
+              <div className="mt-1.5 flex flex-wrap gap-1">
+                {modelOptions.slice(0, isInline ? 4 : 8).map((m) => {
                   const chosen = cfg.model === m;
                   return (
                     <button
@@ -351,117 +475,238 @@ export function LocalApiForm({
                       type="button"
                       onClick={() => setCfg({ ...cfg, model: m })}
                       title={m}
-                      className={`max-w-full cursor-pointer truncate rounded-full border px-2.5 py-1 text-[11px] transition active:scale-[0.98] ${
-                        chosen
-                          ? "border-accent/40 bg-accent/10 text-accent"
-                          : "border-line bg-surface text-fg-muted hover:border-line-strong hover:text-fg"
-                      }`}
+                      className={
+                        "max-w-full truncate rounded-full border px-2.5 py-1 text-[11px] transition " +
+                        (chosen
+                          ? "border-accent/30 bg-accent-soft text-accent"
+                          : "border-line bg-surface text-fg-muted hover:border-line-strong hover:text-fg")
+                      }
                     >
                       {m}
                     </button>
                   );
                 })}
               </div>
+            </>
+          )}
+        </div>
+      </section>
+
+      {/* 3. 自定义接口地址（选中「自定义」时直接可见） */}
+      {(selected === "other" || advanced) && (
+        <div>
+          <label className="mb-1 block text-[12px] font-medium text-fg-muted">
+            Base URL
+          </label>
+          <input
+            value={cfg.endpoint}
+            onChange={(e) => setCfg({ ...cfg, endpoint: e.target.value })}
+            placeholder="https://api.example.com/v1"
+            autoComplete="off"
+            spellCheck={false}
+            className={inputCls}
+          />
+        </div>
+      )}
+
+      {/* 4. 高级设置（默认折叠） */}
+      {!isInline && (
+        <div className="border-t border-line pt-1">
+          <button
+            type="button"
+            onClick={() => setAdvanced((v) => !v)}
+            aria-expanded={advanced}
+            className="flex w-full items-center justify-between py-1.5 text-[12px] font-medium text-fg-muted transition hover:text-fg"
+          >
+            <span>高级设置</span>
+            <svg
+              className={
+                "h-3 w-3 transition-transform duration-300 " +
+                (advanced ? "rotate-180" : "")
+              }
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              aria-hidden="true"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M19.5 8.25l-7.5 7.5-7.5-7.5"
+              />
+            </svg>
+          </button>
+          {advanced && (
+            <div className="space-y-3 pb-1 pt-1 animate-[kfade_0.2s_ease-out]">
+              <div>
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <label className="text-[12px] font-medium text-fg-muted">
+                    可用模型
+                  </label>
+                  <button
+                    type="button"
+                    onClick={fetchModels}
+                    disabled={fetching}
+                    className="text-[11px] text-fg-muted underline-offset-2 transition hover:text-fg hover:underline disabled:opacity-50"
+                  >
+                    {fetching ? "正在获取…" : "从接口获取模型列表"}
+                  </button>
+                </div>
+                {fetchMsg && (
+                  <p className="text-[11px] leading-4 text-fg-muted">
+                    {fetchMsg}
+                  </p>
+                )}
+              </div>
+              <div>
+                <label className="mb-1 block text-[12px] font-medium text-fg-muted">
+                  自定义提示词（可选）
+                </label>
+                <textarea
+                  value={cfg.prompt}
+                  onChange={(e) => setCfg({ ...cfg, prompt: e.target.value })}
+                  rows={3}
+                  placeholder="覆盖默认人设，仅影响当前机器人、当前浏览器"
+                  className={`${inputCls} resize-none leading-relaxed`}
+                />
+              </div>
+              {hasSaved && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(true)}
+                  className="text-[11px] text-fg-muted transition hover:text-danger"
+                >
+                  清除本机保存的配置
+                </button>
+              )}
+              {confirmDelete && (
+                <div className="flex items-center justify-between gap-2 rounded-control bg-sunken px-2.5 py-2">
+                  <span className="text-[11px] text-fg-muted">
+                    确定删除本机保存的密钥与配置？
+                  </span>
+                  <span className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDelete(false)}
+                      className="rounded-md px-2 py-1 text-[11px] text-fg-muted transition hover:text-fg"
+                    >
+                      取消
+                    </button>
+                    <button
+                      type="button"
+                      onClick={remove}
+                      className="rounded-md bg-danger/10 px-2 py-1 text-[11px] font-medium text-danger transition hover:bg-danger/15"
+                    >
+                      删除
+                    </button>
+                  </span>
+                </div>
+              )}
             </div>
           )}
         </div>
-      </div>
+      )}
 
-      {/* 测试结果（保存后自动测试） */}
-      {testResult && (
-        <p
-          className={`flex items-center gap-1.5 text-[11px] leading-relaxed ${
-            testResult.ok ? "text-accent" : "text-danger"
-          }`}
-        >
-          {testResult.ok ? "✓" : "✗"}
-          <span className="min-w-0 flex-1">
-            {testResult.message}
-            {testResult.latencyMs != null &&
-              ` · ${formatLatency(testResult.latencyMs)}`}
-          </span>
+      {/* 5. 校验 / 测试反馈 */}
+      {formError && (
+        <p role="alert" className="text-[12px] leading-5 text-danger">
+          {formError}
         </p>
       )}
-
-      {isModal ? (
-        <div className="flex items-center justify-between gap-2 border-t border-line px-4 py-3">
-          <button onClick={clear} className={btnSoft}>
-            清除本地配置
-          </button>
-          <button
-            onClick={saveAndTest}
-            disabled={testState === "loading"}
-            className={btnPrimary}
-          >
-            {testState === "loading" ? (
-              <span className="inline-flex items-center gap-1.5">
-                <svg
-                  className="h-3.5 w-3.5 animate-spin"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                >
-                  <circle
-                    className="opacity-25"
-                    cx="12"
-                    cy="12"
-                    r="10"
-                    stroke="currentColor"
-                    strokeWidth="4"
-                  />
-                  <path
-                    className="opacity-75"
-                    fill="currentColor"
-                    d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
-                  />
-                </svg>
-                测试中…
+      {testResult && (
+        <div
+          role="status"
+          className={
+            "rounded-control px-3 py-2.5 text-[12px] leading-5 " +
+            (testResult.ok
+              ? "bg-accent-soft/70 text-fg"
+              : "bg-danger/[0.07] text-fg")
+          }
+        >
+          <p className="flex items-center gap-1.5 font-medium">
+            <span
+              className={
+                testResult.ok ? "text-accent" : "text-danger"
+              }
+              aria-hidden="true"
+            >
+              {testResult.ok ? "✓" : "!"}
+            </span>
+            <span className="min-w-0 flex-1">{testResult.message}</span>
+            {testResult.latencyMs != null && (
+              <span className="shrink-0 text-[11px] text-fg-muted">
+                {formatLatency(testResult.latencyMs)}
               </span>
-            ) : (
-              "测试并保存"
             )}
-          </button>
-        </div>
-      ) : (
-        <>
-          <button
-            onClick={saveAndTest}
-            disabled={testState === "loading"}
-            className={`w-full ${btnPrimary}`}
-          >
-            {testState === "loading" ? (
-              <span className="inline-flex items-center gap-1.5">
-                <svg
-                  className="h-3.5 w-3.5 animate-spin"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                >
-                  <circle
-                    className="opacity-25"
-                    cx="12"
-                    cy="12"
-                    r="10"
-                    stroke="currentColor"
-                    strokeWidth="4"
-                  />
-                  <path
-                    className="opacity-75"
-                    fill="currentColor"
-                    d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
-                  />
-                </svg>
-                测试中…
-              </span>
-            ) : (
-              "测试并保存"
-            )}
-          </button>
-          {showEnabledHint && (
-            <p className="text-[11px] text-accent">
-              自定义 API 已启用（次数/冷却限制已解除）
+          </p>
+          {!testResult.ok && (
+            <p className="mt-1 pl-4 text-[11.5px] leading-5 text-fg-muted">
+              {suggestionFor(testResult)}
             </p>
           )}
-        </>
+        </div>
       )}
-    </>
+
+      {/* 6. 操作 */}
+      <div
+        className={
+          isInline
+            ? "space-y-2"
+            : "flex items-center gap-2 border-t border-line pt-3"
+        }
+      >
+        <button
+          type="button"
+          onClick={runTest}
+          disabled={testing}
+          className={
+            isInline ? `w-full ${btnSoft}` : `shrink-0 ${btnSoft}`
+          }
+        >
+          {testing ? (
+            <span className="inline-flex items-center gap-1.5">
+              <svg
+                className="h-3.5 w-3.5 animate-spin"
+                viewBox="0 0 24 24"
+                fill="none"
+                aria-hidden="true"
+              >
+                <circle
+                  className="opacity-25"
+                  cx="12"
+                  cy="12"
+                  r="10"
+                  stroke="currentColor"
+                  strokeWidth="4"
+                />
+                <path
+                  className="opacity-75"
+                  fill="currentColor"
+                  d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
+                />
+              </svg>
+              测试中…
+            </span>
+          ) : (
+            "测试连接"
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={save}
+          className={
+            isInline ? `w-full ${btnPrimary}` : `flex-1 ${btnPrimary}`
+          }
+        >
+          保存并使用
+        </button>
+      </div>
+      {isInline && showEnabledHint && (
+        <p className="text-[11px] text-accent">
+          自定义 API 已启用（次数/冷却限制已解除）
+        </p>
+      )}
+    </div>
   );
 }

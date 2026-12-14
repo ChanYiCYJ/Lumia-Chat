@@ -266,7 +266,7 @@ export function Live2DStage({ enabled = true }: { enabled?: boolean }) {
       {/* 角色卡片框：圆角 + 渐变底 + 边框，容纳半身 Live2D（下半无腿也不突兀） */}
       <div
         ref={containerRef}
-        className="relative m-2 min-h-0 min-w-0 flex-1 overflow-hidden rounded-2xl border border-gray-200/60 bg-gradient-to-b from-gray-50 via-gray-100 to-gray-200/60 dark:border-gray-700/60 dark:from-gray-800 dark:via-gray-900 dark:to-gray-950"
+        className="relative m-2 min-h-0 min-w-0 flex-1 overflow-hidden rounded-card border border-line/60 bg-gradient-to-b from-surface via-sunken to-sunken"
       >
         {core.status === "loading" && (
           <Live2DLoading

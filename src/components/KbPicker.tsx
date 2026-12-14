@@ -208,7 +208,7 @@ export function KbPicker({
   return createPortal(
     <div
       ref={popupRef}
-      className="fixed z-[100] animate-[kslideUp_0.25s_ease-out] overflow-hidden rounded-card border border-line bg-surface shadow-[0_24px_64px_-24px_rgba(0,0,0,0.35)]"
+      className="fixed z-[100] animate-[kpop_0.22s_var(--ease-soft)] overflow-hidden rounded-card border border-line bg-surface shadow-float"
       style={
         pos
           ? {
@@ -222,17 +222,17 @@ export function KbPicker({
     >
       <div className="max-h-[calc(100vh-180px)] overflow-y-auto px-3 pt-3 pb-5">
         {/* 搜索模式：Fast / Auto / Deep 三段互斥切换（与设置页搜索模式卡片同步） */}
-        <div className="flex items-center gap-1 rounded-xl bg-gray-100 p-1 dark:bg-gray-800">
+        <div className="flex items-center gap-1 rounded-control bg-sunken p-1">
           {modes.map((m) => (
             <button
               key={m.value}
               onClick={() => onModeChange(m.value)}
               title={m.desc}
               className={
-                "flex flex-1 items-center justify-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium transition " +
+                "flex flex-1 items-center justify-center gap-1.5 rounded-[9px] px-2 py-1.5 text-xs font-medium transition duration-200 ease-out " +
                 (mode === m.value
-                  ? "bg-white text-gray-900 shadow-sm dark:bg-gray-700 dark:text-gray-100"
-                  : "text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200")
+                  ? "bg-surface text-fg shadow-soft"
+                  : "text-fg-muted hover:text-fg")
               }
             >
               {m.label}

@@ -321,7 +321,7 @@ function LessonBody({
   }
   return (
     <div>
-      <div className="chat-md max-h-[340px] overflow-y-auto pr-1 text-[13px] leading-6">
+      <div className="chat-md text-[13px] leading-6">
         <FusionMarkdown content={node.content} />
       </div>
       <button

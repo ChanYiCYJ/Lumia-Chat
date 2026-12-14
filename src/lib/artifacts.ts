@@ -91,6 +91,99 @@ export function artifactKindLabel(kind: ArtifactKind): string {
   return KIND_LABEL[kind] ?? "产物";
 }
 
+/** 无有效正文时的类型描述（列表摘要兜底，避免暴露底层代码） */
+const KIND_FALLBACK: Record<ArtifactKind, string> = {
+  article: "完整文章内容",
+  search: "搜索结果与来源",
+  web: "网页正文",
+  doc: "结构化文档",
+  kb: "知识库条目",
+  image: "图片内容",
+  note: "简短笔记",
+};
+
+/**
+ * 从原始内容中提取可读摘要（不修改原数据）。
+ * 过滤代码块、HTML/SVG 标签与路径、链接、Markdown 标记、JSON 等，
+ * 只保留自然语言；清洗后无内容时返回空串，由调用方回退到类型描述。
+ */
+export function artifactSnippet(content: string, max = 96): string {
+  let text = content || "";
+  if (!text.trim()) return "";
+
+  // 代码块整体丢弃（含未闭合）：JSON / SVG / HTML 等原始代码不应出现在摘要里
+  text = text.replace(/```[\s\S]*?(?:```|$)/g, " ");
+  text = text.replace(/~~~[\s\S]*?(?:~~~|$)/g, " ");
+  // 注释、脚本、样式与 SVG（含 path 数据）整体丢弃
+  text = text.replace(/<!--[\s\S]*?-->/g, " ");
+  text = text.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, " ");
+  text = text.replace(/<svg\b[\s\S]*?(?:<\/svg>|$)/gi, " ");
+  // 其余 HTML/XML 标签只去掉标签本身，保留其中文字
+  text = text.replace(/<\/?[a-zA-Z][^>]*>/g, " ");
+  // 图片 Markdown 丢弃；链接保留可读文字
+  text = text.replace(/!\[[^\]]*\]\([^)]*\)/g, " ");
+  text = text.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1");
+  // 裸链接、data URI 与行内代码
+  text = text.replace(/\b(?:https?|ftp|file):\/\/[^\s<>"')\]]+/gi, " ");
+  text = text.replace(/data:[^\s<>"')\]]+/gi, " ");
+  text = text.replace(/`[^`\n]*`/g, " ");
+  // HTML 实体
+  text = text.replace(/&[a-zA-Z#0-9]+;/g, " ");
+  // Markdown 行首标记（标题 / 引用 / 列表 / 分割线）与强调符号、表格竖线
+  text = text
+    .replace(/^\s{0,3}(?:#{1,6}|>|[-*+]\s|\d+[.)]\s)\s*/gm, " ")
+    .replace(/^\s{0,3}(?:-{3,}|\*{3,}|_{3,})\s*$/gm, " ")
+    .replace(/[*_~|]/g, " ")
+    .replace(/\\/g, " ")
+    .replace(/[ \t]+/g, " ");
+
+  // 逐行过滤代码/JSON/符号行，避免结构化片段混入自然语言摘要
+  const readable = text
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .filter((line) => {
+      if (!line) return false;
+      if (!/[\p{L}\p{N}]/u.test(line)) return false;
+      if (/^[[\]{}<>(),;:'"]+$/.test(line)) return false;
+      if (/["'\w$-]+\s*[:=]\s*[{["']/.test(line)) return false;
+      if (/\b(?:function|const|let|var|import|export|return|class)\b/.test(line))
+        return false;
+      if (/=>|<\/?[a-z]|\\n|;\s*$/i.test(line)) return false;
+      if (/^[MmLlHhVvCcSsQqTtAaZz][\d\s.,+-]*$/.test(line)) return false;
+      if (/^[\w-]+\s*=\s*["'][^"']*["']\s*$/.test(line)) return false;
+      const letters = (line.match(/[\p{L}\p{N}]/gu) || []).length;
+      return letters / line.length >= 0.4;
+    });
+
+  text = readable.join(" ").replace(/\s+/g, " ").trim();
+  if (!text) return "";
+  if (text.length <= max) return text;
+
+  const cut = text.slice(0, max);
+  const soft = Math.max(
+    cut.lastIndexOf(" "),
+    cut.lastIndexOf("，"),
+    cut.lastIndexOf("。"),
+    cut.lastIndexOf("、"),
+  );
+  return (soft > max * 0.6 ? cut.slice(0, soft) : cut).trimEnd() + "…";
+}
+
+/** 列表用摘要：优先正文可读文本；正文重复标题时去掉；无正文回退类型描述 */
+export function artifactSummary(artifact: Artifact, max = 96): string {
+  let text = artifactSnippet(artifact.content, max + 40);
+  const title = (artifact.title || "").replace(/\s+/g, " ").trim();
+  if (text && title && text.toLowerCase().startsWith(title.toLowerCase())) {
+    text = text
+      .slice(title.length)
+      .replace(/^[\s:：·,，.-]+/, "")
+      .trim();
+  }
+  if (!text) return KIND_FALLBACK[artifact.kind] ?? "暂无摘要";
+  if (text.length <= max) return text;
+  return text.slice(0, max).trimEnd() + "…";
+}
+
 /** 产物对应可打开的网页地址：网页产物优先 url，其次首个来源 */
 export function artifactUrl(artifact: Artifact): string {
   if (artifact.url) return artifact.url;

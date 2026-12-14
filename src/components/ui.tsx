@@ -7,13 +7,13 @@ type BadgeTone = "violet" | "gray" | "blue" | "green" | "amber" | "red";
  * `violet` 是为了兼容旧调用保留的 key，视觉上已收敛为中性墨色（去掉 AI 紫）。
  */
 const TONES: Record<BadgeTone, string> = {
-  violet: "bg-sunken text-fg border-line",
+  violet: "bg-lavender/60 text-fg border-line",
   gray: "bg-sunken text-fg-muted border-line",
-  blue: "bg-accent/8 text-accent border-accent/25",
-  green: "bg-accent/8 text-accent border-accent/25",
+  blue: "bg-accent-soft text-accent border-accent/20",
+  green: "bg-accent-soft text-accent border-accent/20",
   amber:
     "bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-400/10 dark:text-amber-300 dark:border-amber-400/25",
-  red: "bg-danger/8 text-danger border-danger/25",
+  red: "bg-danger/10 text-danger border-danger/25",
 };
 
 export function Badge({
@@ -72,43 +72,43 @@ export function Skeleton({ className = "" }: { className?: string }) {
 /* ===== 后台/通用共享设计 token（对齐 AI 前端精修风） ===== */
 
 /**
- * 主按钮（中性描边：白底 + 深灰字 + hairline）。
- * 不使用实心黑 —— 用户明确 dislikes「满屏黑按钮」；主次区分靠描边深浅与文字色阶。
+ * 主按钮：深林绿实心 + 暖白字。
+ * 只在真正的主要操作上使用（新建/发送/保存），普通操作请用 btnSoft。
  */
 export const btnPrimary =
-  "flex cursor-pointer items-center justify-center gap-1.5 rounded-control border border-line-strong bg-surface px-4 py-2 text-sm font-medium text-fg transition hover:bg-sunken active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50";
+  "flex cursor-pointer items-center justify-center gap-1.5 rounded-control bg-brand px-4 py-2 text-sm font-medium text-on-brand shadow-soft transition duration-200 ease-out hover:opacity-90 active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-40";
 
-/** 幽灵按钮（hairline 描边 + 中性文字） */
+/** 幽灵按钮（hairline 描边 + 中性文字，hover 只做很轻的底色变化） */
 export const ghostBtn =
-  "flex cursor-pointer items-center justify-center gap-1.5 rounded-control border border-line bg-surface px-3 py-2 text-sm text-fg-muted transition hover:bg-sunken hover:text-fg disabled:cursor-not-allowed disabled:opacity-50";
+  "flex cursor-pointer items-center justify-center gap-1.5 rounded-control border border-line bg-transparent px-3 py-2 text-sm text-fg-muted transition duration-200 ease-out hover:border-line-strong hover:bg-sunken hover:text-fg disabled:cursor-not-allowed disabled:opacity-40";
 
 /** 次要按钮（ghostBtn 的语义别名，供表单/弹窗底栏使用） */
 export const btnSoft = ghostBtn;
 
 /** 可点击胶囊基础样式（预设、筛选、标签），最小 32px 命中区 */
 export const chipCls =
-  "inline-flex cursor-pointer items-center justify-center rounded-full border px-3 py-1.5 text-xs font-medium transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex cursor-pointer items-center justify-center rounded-full border px-3 py-1.5 text-xs font-medium transition duration-200 ease-out active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50";
 
 /** 胶囊未选中态 */
 export const chipOff =
-  "border-line bg-surface text-fg-muted hover:border-line-strong hover:text-fg";
+  "border-line bg-transparent text-fg-muted hover:border-line-strong hover:bg-sunken hover:text-fg";
 
-/** 胶囊选中态（用凹陷浅灰代替实心黑） */
-export const chipOn = "border-line-strong bg-sunken text-fg";
+/** 胶囊选中态（柔和灰绿底，不用实心黑） */
+export const chipOn = "border-transparent bg-accent-soft text-accent";
 
 /** 输入框统一样式 */
 export const inputCls =
-  "w-full rounded-control border border-line bg-surface px-3 py-2 text-sm text-fg outline-none transition placeholder:text-fg-muted/70 focus:border-accent focus:ring-2 focus:ring-accent/15";
+  "w-full rounded-control border border-line bg-surface px-3 py-2 text-sm text-fg outline-none transition duration-200 placeholder:text-fg-muted/70 hover:border-line-strong focus:border-accent/60 focus:ring-2 focus:ring-accent/15";
 
 /** 列表操作小按钮（文字按钮） */
 export const rowBtn =
-  "cursor-pointer rounded-[8px] px-2.5 py-1 text-xs font-medium transition";
+  "cursor-pointer rounded-[8px] px-2.5 py-1 text-xs font-medium transition duration-150";
 
 /** 列表操作带边框按钮 */
 export const rowBtnBorder =
-  "cursor-pointer rounded-[8px] border border-line bg-surface px-2.5 py-1 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg";
+  "cursor-pointer rounded-[8px] border border-line bg-transparent px-2.5 py-1 text-xs text-fg-muted transition duration-150 hover:bg-sunken hover:text-fg";
 
-/** 卡片容器（surface + hairline，无阴影） */
+/** 卡片容器（surface + hairline，静置无阴影，hover 轻微提升） */
 export const cardCls = "rounded-card border border-line bg-surface";
 
 /** 表单字段：标签 + 控件 + 可选说明 */
@@ -127,7 +127,7 @@ export function Field({
     <div className="space-y-1.5">
       <label
         htmlFor={htmlFor}
-        className="block text-xs font-medium text-fg-muted"
+        className="block text-[11px] font-semibold uppercase tracking-[0.06em] text-fg-muted"
       >
         {label}
       </label>
@@ -166,9 +166,9 @@ export function SegmentedControl<T extends string>({
             role="radio"
             aria-checked={active}
             onClick={() => onChange(o.value)}
-            className={`flex min-h-9 flex-1 cursor-pointer items-center justify-center rounded-[8px] px-3 py-1.5 text-[13px] font-medium transition ${
+            className={`flex min-h-9 flex-1 cursor-pointer items-center justify-center rounded-[9px] px-3 py-1.5 text-[13px] font-medium transition duration-200 ease-out ${
               active
-                ? "bg-surface text-fg shadow-[0_1px_0_rgba(0,0,0,0.04)] dark:shadow-none"
+                ? "bg-surface text-fg shadow-soft"
                 : "text-fg-muted hover:text-fg"
             }`}
           >
@@ -204,9 +204,9 @@ export function IconButton({
       aria-label={label}
       title={label}
       aria-pressed={active || undefined}
-      className={`grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-control border transition active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40 ${
+      className={`grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-control border transition duration-200 ease-out active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40 ${
         active
-          ? "border-line-strong bg-sunken text-fg"
+          ? "border-transparent bg-accent-soft text-accent"
           : "border-transparent text-fg-muted hover:bg-sunken hover:text-fg"
       } ${className}`}
     >
@@ -246,11 +246,11 @@ export function PageHeader({
   return (
     <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div>
-        <h2 className="text-base font-semibold text-gray-800 dark:text-gray-100">
+        <h2 className="text-lg font-semibold tracking-[-0.01em] text-fg">
           {title}
         </h2>
         {desc && (
-          <p className="mt-0.5 text-sm text-gray-500 dark:text-gray-400">
+          <p className="mt-1 text-[13px] leading-relaxed text-fg-muted">
             {desc}
           </p>
         )}
@@ -323,12 +323,12 @@ export function Switch({
         </span>
       )}
       <span
-        className={`relative h-5 w-9 shrink-0 rounded-full transition ${
+        className={`relative h-5 w-9 shrink-0 rounded-full transition-colors duration-200 ease-out ${
           on ? "bg-accent" : "bg-line-strong"
         }`}
       >
         <span
-          className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-all ${
+          className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-[left] duration-200 ease-out ${
             on ? "left-[18px]" : "left-0.5"
           }`}
         />

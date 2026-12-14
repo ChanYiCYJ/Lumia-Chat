@@ -261,6 +261,13 @@ function fitModel(): void {
     } catch {}
   }
   let s = Math.min(w / mw, h / mh) * 0.88;
+  if (centerVertically) {
+    // 手机沉浸：Live2D 作为整页背景，尽量铺满屏幕（宽度接近占满，高度略超出底部，
+    // 腿部会被消息/卡片遮挡，头部完整保留）。
+    const fit = Math.min(w / mw, h / mh);
+    const zoom = 1.12;
+    s = Math.max(fit, Math.min((w * 1.04) / mw, fit * zoom));
+  }
   if (!Number.isFinite(s) || s <= 0) s = 1;
   // 只保留上限钳制（防极小容器比例爆炸）；不要设下限——大纹理模型在窄面板下计算出的
   // 合理缩放会 <0.2，强行抬到 0.2 会让角色超出容器被裁（电脑版"生硬/有极限"根因）
@@ -268,10 +275,15 @@ function fitModel(): void {
   model.scale.set(s, s);
   // 水平居中
   model.x = w / 2;
+  const displayH = mh * s;
   if (centerVertically) {
-    // 手机沉浸全屏：角色主体略偏上居中——底部空间留给浮空对话卡片，
-    // 长回复限高滚动时不再遮挡角色脸部/上半身（底部腿部可被卡片覆盖）
-    model.y = h * 0.42 - baseTopOffset * s;
+    if (displayH < h * 0.78) {
+      // 宽幅模型：整体居中，避免全部挤在顶部
+      model.y = h * 0.5 - baseTopOffset * s;
+    } else {
+      // 高模型：顶部留 2% 余量，底部自然裁切（腿部可超出展示区）
+      model.y = h * 0.02 + displayH / 2 - baseTopOffset * s;
+    }
   } else {
     // 默认：让角色可见区顶部留 ~5% 边距（Live2D 角色头部常贴近画布顶，
     // 垂直居中会在小窗如手机 dock 裁头——故 dock/面板用顶部对齐）
