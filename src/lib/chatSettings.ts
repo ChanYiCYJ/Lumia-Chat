@@ -1,5 +1,6 @@
 import type { AIChatConfig } from "./types";
 import type { LocalAIConfig } from "./localCfg";
+import { notifyStorageError } from "./storageGuard";
 
 /**
  * AI Chat 用户设置统一存储层
@@ -46,7 +47,7 @@ export function lsSet(key: string, value: string): void {
   try {
     localStorage.setItem(key, value);
   } catch {
-    /* 忽略（隐私模式/配额满） */
+    notifyStorageError(key);
   }
 }
 export function lsRemove(key: string): void {

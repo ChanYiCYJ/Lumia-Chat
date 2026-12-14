@@ -14,6 +14,8 @@
  * 本模块提供 `migrateArtifactsFromSearchCache` 幂等回填历史 View 文章。
  */
 
+import { notifyStorageError } from "./storageGuard";
+
 export type ArtifactKind =
   | "article"
   | "doc"
@@ -113,7 +115,7 @@ function writeJson(key: string, value: unknown): void {
   try {
     localStorage.setItem(key, JSON.stringify(value));
   } catch {
-    /* 配额满 / 隐私模式：静默降级 */
+    notifyStorageError(key);
   }
 }
 

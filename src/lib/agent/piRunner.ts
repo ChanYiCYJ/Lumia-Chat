@@ -109,8 +109,8 @@ function toAgentMessages(history: AgentHistoryMessage[]): AgentMessage[] {
     })) as AgentMessage[];
 }
 
-/** 写操作类工具：只读权限下统一拦截 */
-const WRITE_TOOLS = new Set([
+/** 写操作类工具：只读权限下统一拦截（名字必须与插件注册表一致） */
+export const WRITE_TOOLS = new Set([
   "kb_save",
   "kb_delete",
   "write_artifact",
@@ -119,9 +119,6 @@ const WRITE_TOOLS = new Set([
   "todo_done",
   "todo_remove",
   "todo_clear",
-  "anki_add",
-  "anki_grade",
-  "anki_reset",
   "anki_add_cards",
   "study_add_subject",
   "study_add_nodes",

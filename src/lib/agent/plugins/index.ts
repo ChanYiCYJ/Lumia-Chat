@@ -117,10 +117,15 @@ function ensureToolIndex(): Map<string, AgentPlugin> {
   return index;
 }
 
-/** 聚合所有插件的工具（顺序 = 插件 priority + 插件内声明顺序） */
+/** 聚合所有插件的工具（顺序 = 插件 priority + 插件内声明顺序）
+ *  不可用的联网工具直接不下发：少付 schema token，也不诱导模型无效调用；
+ *  guardTool 仍在执行期兜底（测试/直接调用 execute 的场景）。 */
 export function createAgentTools(ctx: ToolContext): AgentTool[] {
   ensureToolIndex(); // 顺便做一次重名校验（插件作者的常见错误，尽早报错）
-  return listPlugins().flatMap((plugin) => plugin.tools(ctx));
+  const webOff = !ctx.webEnabled || ctx.mode === "fast";
+  return listPlugins().flatMap((plugin) =>
+    plugin.web && webOff ? [] : plugin.tools(ctx),
+  );
 }
 
 /** 本轮是否允许联网工具（runner 的 beforeToolCall 复用） */

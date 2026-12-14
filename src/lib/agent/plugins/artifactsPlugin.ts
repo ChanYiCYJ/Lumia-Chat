@@ -11,7 +11,7 @@ import {
   removeArtifact,
 } from "../../artifacts";
 import type { ArtifactKind } from "../../artifacts";
-import { fail, ok, saveArtifact } from "./shared";
+import { fail, ok, requireConfirm, saveArtifact } from "./shared";
 
 const plugin: AgentPlugin = {
   id: "artifacts",
@@ -155,11 +155,19 @@ const plugin: AgentPlugin = {
         properties: {
           id: { type: "string", description: "产物 id" },
           title: { type: "string", description: "产物标题（模糊匹配）" },
+          confirm: {
+            type: "boolean",
+            description: "删除前已征得用户同意；未带 true 会被拒绝",
+          },
         },
         additionalProperties: false,
       },
       execute: async (_id, raw) => {
-        const params = raw as { id?: string; title?: string };
+        const params = raw as { id?: string; title?: string; confirm?: boolean };
+        requireConfirm(
+          params.confirm,
+          `删除产物「${params.title || params.id || ""}」`,
+        );
         const list = listArtifacts(ctx.pageId, ctx.sessionId);
         const t = (params.title || "").trim().toLowerCase();
         const target = params.id

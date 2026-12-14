@@ -117,7 +117,10 @@ describe("forge 引擎", () => {
     expect(createAgentTools(ctx).some((t) => t.name === "u_notes_list")).toBe(
       true,
     );
-    await tool("plugin_forge_delete").execute("d1", { id: "notes" });
+    await tool("plugin_forge_delete").execute("d1", {
+      id: "notes",
+      confirm: true,
+    });
     expect(createAgentTools(ctx).some((t) => t.name === "u_notes_list")).toBe(
       false,
     );

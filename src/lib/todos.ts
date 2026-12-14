@@ -5,6 +5,8 @@
  * 工具层见 agent/plugins/todoPlugin.ts；UI 只在 powerline 状态栏显示未完成数。
  */
 
+import { notifyStorageError } from "./storageGuard";
+
 export interface Todo {
   id: string;
   text: string;
@@ -41,7 +43,7 @@ export function saveTodos(list: Todo[]): void {
   try {
     localStorage.setItem(TODOS_KEY, JSON.stringify(list));
   } catch {
-    /* 忽略配额错误 */
+    notifyStorageError(TODOS_KEY);
   }
 }
 

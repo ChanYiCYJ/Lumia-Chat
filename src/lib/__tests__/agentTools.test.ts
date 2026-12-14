@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { createAgentTools } from "../agent/piTools";
+import { WRITE_TOOLS } from "../agent/piRunner";
 import { createTagGate, shouldRunTag } from "../agent/tagBridge";
 import {
   getToolSupport,
@@ -56,14 +57,13 @@ describe("原生工具注册", () => {
     }
   });
 
-  it("open_webpage 在联网关闭时被拒绝", async () => {
-    const tool = findTool(
-      createAgentTools(ctx({ webEnabled: false })),
-      "open_webpage",
+  it("联网关闭时不下发联网工具（省 token，也避免无效调用）", () => {
+    const names = createAgentTools(ctx({ webEnabled: false })).map(
+      (t) => t.name,
     );
-    await expect(
-      tool.execute("c0", { url: "https://example.com" }),
-    ).rejects.toThrow(/未开启联网/);
+    expect(names).not.toContain("open_webpage");
+    expect(names).not.toContain("web_search");
+    expect(names).toContain("kb_save");
   });
 
   it("open_panel 触发面板切换", async () => {
@@ -91,29 +91,47 @@ describe("原生工具注册", () => {
     });
     await findTool(tools, "delete_artifact").execute("c12", {
       title: "待删",
+      confirm: true,
     });
     expect(listArtifacts(3, "s1")).toHaveLength(0);
     expect(onArtifactRemoved).toHaveBeenCalledTimes(1);
   });
 
-  it("联网工具在关闭联网时被拒绝", async () => {
-    const tool = findTool(
-      createAgentTools(ctx({ webEnabled: false })),
-      "web_search",
+  it("联网关闭时不注入联网工具", () => {
+    const names = createAgentTools(ctx({ webEnabled: false })).map(
+      (t) => t.name,
     );
-    await expect(tool.execute("c1", { query: "今天新闻" })).rejects.toThrow(
-      /未开启联网/,
-    );
+    expect(names).not.toContain("web_search");
   });
 
-  it("Fast 模式禁止联网工具", async () => {
-    const tool = findTool(
-      createAgentTools(ctx({ mode: "fast" })),
-      "generate_article",
-    );
-    await expect(tool.execute("c2", { topic: "新番" })).rejects.toThrow(
-      /Fast 模式/,
-    );
+  it("Fast 模式不下发联网工具，只保留本地工具", () => {
+    const names = createAgentTools(ctx({ mode: "fast" })).map((t) => t.name);
+    expect(names).not.toContain("web_search");
+    expect(names).not.toContain("generate_article");
+    expect(names).toContain("kb_search");
+  });
+
+  it("删除类工具缺少 confirm:true 时拒绝执行", async () => {
+    const tools = createAgentTools(ctx());
+    await findTool(tools, "write_artifact").execute("c13", {
+      title: "保留产物",
+      content: "内容",
+    });
+    await expect(
+      findTool(tools, "delete_artifact").execute("c14", { title: "保留产物" }),
+    ).rejects.toThrow(/需要用户确认/);
+    await findTool(tools, "delete_artifact").execute("c15", {
+      title: "保留产物",
+      confirm: true,
+    });
+    expect(listArtifacts(3, "s1")).toHaveLength(0);
+  });
+
+  it("WRITE_TOOLS 中的名字都真实存在于注册表", () => {
+    const names = new Set(createAgentTools(ctx()).map((t) => t.name));
+    for (const name of WRITE_TOOLS) {
+      expect(names.has(name), `未注册的写工具：${name}`).toBe(true);
+    }
   });
 
   it("write_artifact 写入产物并可被 list/read 读回", async () => {

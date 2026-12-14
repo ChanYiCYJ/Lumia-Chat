@@ -18,7 +18,7 @@
  */
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { invalidateRegistry } from "./index";
-import { fail, ok } from "./shared";
+import { fail, ok, requireConfirm } from "./shared";
 import type { ToolUi } from "./types";
 
 export const FORGE_KEY = "kimo_ai_forge_plugins_v1";
@@ -584,12 +584,20 @@ export function buildForgeTools(): AgentTool[] {
         "删除某个自建插件（其工具立即消失）。仅在用户明确要求时调用。",
       parameters: {
         type: "object",
-        properties: { id: { type: "string", description: "插件 id" } },
+        properties: {
+          id: { type: "string", description: "插件 id" },
+          confirm: {
+            type: "boolean",
+            description: "删除前已征得用户同意；未带 true 会被拒绝",
+          },
+        },
         required: ["id"],
         additionalProperties: false,
       },
       execute: async (_id, raw) => {
-        const id = String((raw as { id?: string }).id || "").trim();
+        const p = raw as { id?: string; confirm?: boolean };
+        const id = String(p.id || "").trim();
+        requireConfirm(p.confirm, `删除自建插件「${id}」`);
         const specs = listForgeSpecs();
         const next = specs.filter((s) => s.id !== id);
         if (next.length === specs.length) fail(`没有自建插件：${id}`);

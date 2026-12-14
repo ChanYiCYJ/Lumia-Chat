@@ -11,7 +11,7 @@ import {
   toggleTodo,
   removeTodo,
 } from "../../todos";
-import { fail, ok } from "./shared";
+import { fail, ok, requireConfirm } from "./shared";
 
 const plugin: AgentPlugin = {
   id: "todo",
@@ -110,12 +110,20 @@ const plugin: AgentPlugin = {
       description: "按 id 删除一条待办。",
       parameters: {
         type: "object",
-        properties: { id: { type: "string" } },
+        properties: {
+          id: { type: "string" },
+          confirm: {
+            type: "boolean",
+            description: "删除前已征得用户同意；未带 true 会被拒绝",
+          },
+        },
         required: ["id"],
         additionalProperties: false,
       },
       execute: async (_id, raw) => {
-        const id = String((raw as { id?: string }).id || "");
+        const p = raw as { id?: string; confirm?: boolean };
+        requireConfirm(p.confirm, `删除待办 ${p.id || ""}`);
+        const id = String(p.id || "");
         if (!removeTodo(id)) fail("没有找到该待办");
         return ok("已删除待办", { id });
       },
@@ -126,10 +134,19 @@ const plugin: AgentPlugin = {
       description: "清除所有已完成的待办。",
       parameters: {
         type: "object",
-        properties: {},
+        properties: {
+          confirm: {
+            type: "boolean",
+            description: "清理前已征得用户同意；未带 true 会被拒绝",
+          },
+        },
         additionalProperties: false,
       },
-      execute: async () => {
+      execute: async (_id, raw) => {
+        requireConfirm(
+          (raw as { confirm?: boolean }).confirm,
+          "清理所有已完成的待办",
+        );
         const n = clearDone();
         return ok(n ? `已清理 ${n} 条已完成待办` : "没有已完成的待办", {
           removed: n,

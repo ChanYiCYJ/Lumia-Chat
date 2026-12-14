@@ -4,7 +4,7 @@
 import type { AgentPlugin } from "./types";
 import { formatKbEntriesForContext, loadKbEntries } from "../../kb";
 import { deleteKbEntrySmart, saveKbEntrySmart } from "../../kbStore";
-import { fail, ok, saveArtifact } from "./shared";
+import { fail, ok, requireConfirm, saveArtifact } from "./shared";
 
 const plugin: AgentPlugin = {
   id: "kb",
@@ -133,12 +133,17 @@ const plugin: AgentPlugin = {
             type: "string",
             description: "要删除的条目标题（需精确匹配）",
           },
+          confirm: {
+            type: "boolean",
+            description: "删除前已征得用户同意；未带 true 会被拒绝",
+          },
         },
         required: ["title"],
         additionalProperties: false,
       },
       execute: async (_id, raw) => {
-        const params = raw as { title?: string };
+        const params = raw as { title?: string; confirm?: boolean };
+        requireConfirm(params.confirm, `删除知识条目「${params.title || ""}」`);
         const title = (params.title || "").trim().toLowerCase();
         if (!title) fail("title 不能为空");
         const entry = loadKbEntries().find(

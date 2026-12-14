@@ -52,6 +52,18 @@ export function requireWeb(ctx: ToolContext, tool: string): void {
   if (ctx.mode === "fast") fail(`${tool} 不可用：Fast 模式不允许联网`);
 }
 
+/** 破坏性操作（删除/清空）必须带 confirm:true；缺省拒绝，让模型先向用户确认 */
+export function requireConfirm(
+  confirm: unknown,
+  action: string,
+): void {
+  if (confirm !== true) {
+    fail(
+      `需要用户确认：请先说明将${action}，取得同意后带 confirm:true 重新调用。`,
+    );
+  }
+}
+
 /** 从抓取到的正文推导网页标题（首行有效文本，失败则用域名） */
 export function derivePageTitle(text: string, url: string): string {
   const first = text
