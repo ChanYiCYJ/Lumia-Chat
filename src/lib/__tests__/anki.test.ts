@@ -94,6 +94,26 @@ describe("Anki 式复习插件", () => {
     expect(loadSubjects()[0].nodes[0].status).toBe("todo");
   });
 
+  it("复习统计：留存率与最容易忘的卡片来自真实记录", async () => {
+    const s = createSubject("线性代数", "", [{ title: "向量" }])!;
+    addCards(s.id, s.nodes[0].id, [
+      { front: "什么是向量", back: "带方向的量" },
+      { front: "什么是矩阵", back: "数的阵列" },
+    ]);
+    const [a, b] = loadCards();
+    gradeCard(a.id, "again");
+    gradeCard(a.id, "again");
+    gradeCard(b.id, "good");
+
+    const res = await tool("anki_stats").execute("1", { subject: "线性代数" });
+    const t = text(res);
+    expect(t).toContain("共 2 张");
+    expect(t).toContain("复习 3 次");
+    expect(t).toContain("留存率 33%");
+    expect(t).toContain("最容易忘");
+    expect(t).toContain("什么是向量");
+  });
+
   it("科目/知识点不存在时明确报错", async () => {
     await expect(
       tool("anki_add_cards").execute("1", {

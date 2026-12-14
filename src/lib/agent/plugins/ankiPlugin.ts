@@ -8,8 +8,11 @@ import type { AgentPlugin } from "./types";
 import { fail, ok } from "./shared";
 import {
   cardsForNode,
+  cardsForSubject,
   dueCards,
   frontKey,
+  loadCards,
+  reviewLogs,
   srsStats,
 } from "../../srs";
 import { resolveNode, resolveSubject } from "../../study";
@@ -28,10 +31,12 @@ const plugin: AgentPlugin = {
   ui: {
     anki_due: { type: "复习" },
     anki_add_cards: { type: "复习" },
+    anki_stats: { type: "复习" },
   },
 
   promptLines: () =>
     `- 【复习】用户问「今天要复习什么」：anki_due。到期卡片会直接在对话里显示，用户点评分即可完成复习。
+- 用户问「学得怎么样 / 哪里薄弱 / 为什么总忘」：anki_stats，用它的留存率与最容易忘的卡片来解释，不要凭空猜。
 - 普通练习优先 study_practice；只有用户明确要求补卡/整理记忆卡时才用 anki_add_cards：front 是具体问题（≤60 字），back 是可判断的答案（≤80 字），一次最多 10 张。
 - anki_add_cards 只生成**草稿**，不会写库：草稿在对话卡片里由用户确认保存。说“已生成草稿，确认后进复习队列”，不要说“已添加”。
 - 不要凭空说“已经复习 / 已经记住”：真实评分只发生在卡片里，你只报告到期数量与结果。
@@ -70,6 +75,74 @@ const plugin: AgentPlugin = {
           }`,
           { total: stats.total, due: stats.due, card: { kind: "review", subjectId: sid } },
         );
+      },
+    },
+    {
+      name: "anki_stats",
+      label: "复习统计",
+      description:
+        "统计卡片总数/到期/新卡/长期卡，最近 7 天四档评分分布与留存率，并列出最容易忘的卡片。用于解释学习进度与薄弱点，可按科目过滤。",
+      parameters: {
+        type: "object",
+        properties: {
+          subject: { type: "string", description: "科目名或 id（可选）" },
+        },
+        additionalProperties: false,
+      },
+      execute: async (_id, raw) => {
+        const p = raw as { subject?: string };
+        let sid: string | undefined;
+        if (p.subject) sid = requireSubject(String(p.subject)).id;
+        const stats = srsStats(sid);
+        if (!stats.total) {
+          return ok("还没有复习卡，暂时没有可统计的复习记录。");
+        }
+        const cards = sid ? cardsForSubject(sid) : loadCards();
+        const ids = new Set(cards.map((c) => c.id));
+        const weekAgo = Date.now() - 7 * 86_400_000;
+        const logs = reviewLogs().filter(
+          (l) => l.at >= weekAgo && ids.has(l.cardId),
+        );
+        const count: Record<string, number> = {
+          again: 0,
+          hard: 0,
+          good: 0,
+          easy: 0,
+        };
+        logs.forEach((l) => {
+          count[l.grade] = (count[l.grade] || 0) + 1;
+        });
+        const graded = logs.length;
+        const retention = graded
+          ? Math.round(((count.good + count.easy) / graded) * 100)
+          : 0;
+        const weak = [...cards]
+          .filter(
+            (c) => c.reps > 0 && (c.lapses > 0 || c.state === "relearning"),
+          )
+          .sort(
+            (a, b) =>
+              b.lapses - a.lapses ||
+              (b.difficulty ?? 0) - (a.difficulty ?? 0),
+          )
+          .slice(0, 5);
+        const lines = [
+          `共 ${stats.total} 张：${stats.due} 张到期、${stats.fresh} 张新卡、${stats.mature} 张长期卡。`,
+          graded
+            ? `最近 7 天复习 ${graded} 次：忘记 ${count.again} / 模糊 ${count.hard} / 记住 ${count.good} / 简单 ${count.easy}，留存率 ${retention}%。`
+            : "最近 7 天还没有复习记录。",
+        ];
+        if (weak.length) {
+          lines.push(
+            `最容易忘：\n${weak
+              .map(
+                (c) =>
+                  `- ${c.front}（遗忘 ${c.lapses} 次，难度 ${(c.difficulty ?? 0).toFixed(1)}）`,
+              )
+              .join("\n")}`,
+          );
+        }
+        return ok(lines.join("\n"), { total: stats.total, due: stats.due });
       },
     },
     {
