@@ -100,9 +100,26 @@ sequenceDiagram
 | `open_webpage` / `generate_article`          | ✅ 用户明确要看/要长文 |
 | `write_artifact`                             | ✅ 显式写入            |
 | `kb_save`                                    | ✅（知识库条目）       |
-| `anki_add_cards` / 搜索重答                  | ❌                     |
+| `anki_add_cards`                             | ❌（只返回草稿，用户在卡片里确认后才落库） |
+| 搜索重答                                     | ❌                     |
 
-工具调用卡片**不再在消息内通用渲染**（运行态由底部 powerline 状态栏展示：模型 / 模式 / token / 缓存命中 / 待办）。例外是学习类工具：它们用 `details.card` 声明，在回复里生成**学习卡片**（路线 / 课件 / 练习 / 复习）；卡片只存引用，内容实时读学习库。
+工具调用卡片**不再在消息内通用渲染**（运行态由底部 powerline 状态栏展示：模型 / 模式 / token / 缓存命中 / 待办）。例外是学习类工具：它们用 `details.card` 声明，在回复里生成**学习卡片**（路线 / 课件 / 练习 / 复习 / 待确认草稿）；卡片只存引用与草稿内容，其余内容实时读学习库。
+
+### 6.1 卡片生命周期（Agent 与复习共用一套）
+
+```text
+知识来源（对话 / 课件 / 手动） → anki_add_cards 生成草稿（不写库，先按 frontKey 与已有卡片比对）
+  → 对话卡片可编辑 / 单张移除 / 丢弃（草稿随消息，只属于当前会话）
+  → 用户保存 → addCards 写入 kimo_study_cards_v1（带 source.sessionId）
+  → 复习评分（Grade）→ gradeCard：FSRS-5 简化调度 + 追加 kimo_srs_reviews_v1
+  → 到期队列（dueCards）→ 复习页 / 对话复习卡继续下一张
+```
+
+约束：
+
+- 草稿不进全局存储，切换会话不串卡；刷新后按库内题干判断「已保存」，不重复提示。
+- 调度只由 `srs.ts` 负责，前端不自行计算到期时间；评分按钮展示的间隔也来自同一个调度函数。
+- `anki_stats` 读取复习日志给出留存率与最容易忘的卡片；模型不能凭空断言「你已经记住了」。
 
 ## 7. 缓存与用量（pi-deepseek-cache 的落地方式）
 
@@ -115,15 +132,31 @@ sequenceDiagram
 ## 8. 安全边界
 
 - 自建插件：声明式 DSL（http/kv/text），**无 eval**；仅 https、禁内网、15s 超时、结果截断 6k。
-- 联网工具：`web:true` 插件在 fast/未联网时由 `guardTool` 统一拒绝。
+- 工具可用性：`createAgentTools` 在声明期就按联网 / Fast 模式过滤 `web:true` 插件，不把用不了的工具塞给模型；`guardTool` 仍在执行期兜底。
+- 删除类工具（`kb_delete` / `delete_artifact` / `todo_remove` / `todo_clear` / `plugin_forge_delete`）必须显式带 `confirm:true`，否则直接失败并提示先向用户确认——不依赖 system prompt 自觉。
 - 工具名全局唯一，冲突在 `createAgentTools()` 直接抛错。
 - 提示词注入：外部内容仅作为工具结果文本，不进入 system。
+
+## 8.1 角色反馈（Live2D）
+
+`lib/avatarEvents.ts` 是一条无依赖的轻量总线，只广播「发生了什么」：
+
+| 事件 | 触发点 | AIChat 映射 |
+| ---- | ------ | ----------- |
+| `review-start` | 进入复习会话 | thinking |
+| `review-again` | 评分“忘记” | sad |
+| `review-hard` | 评分“模糊” | thinking |
+| `review-good` / `review-easy` | 评分“记住/简单” | happy |
+| `review-done` | 本轮队列清空 | neutral |
+
+工具调用开始进入 thinking、请求失败先给一次 sad；Live2D 关闭时不订阅，零成本。业务组件（如 `ReviewSession`）因此不需要直接依赖 `live2dCore`（后者会拉起 PIXI）。
 
 ## 9. 扩展检查清单
 
 - [ ] 新能力写成 `xxxPlugin.ts`，声明 `ui` 与 `promptLines`
 - [ ] `execute` 失败一律 `throw`（用 `fail`）
 - [ ] 需要联网标 `web: true`
+- [ ] 删除/覆盖类工具加 `confirm: boolean` 参数，缺省失败并要求模型先征得同意
 - [ ] 不要在 `tools(ctx)` 声明期读 ctx
 - [ ] 新增上下文类型才动 `skills/`，否则用 `systemSection`
 - [ ] 跑 `npm run test`（含插件契约测试）+ `npm run build`

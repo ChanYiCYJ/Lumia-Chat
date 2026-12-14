@@ -142,11 +142,13 @@ export default {
 
 - 路线卡（`study_add_subject` / `study_add_nodes`）：科目、目标、进度与知识点路线
 - 课件卡（`study_teach`）：Markdown 课件 + 出题入口；已有课件时直接复用
-- 练习卡（`study_practice` / `anki_add_cards`）：逐张看答案 → 四档评分，直接写入 `srs.ts`
-- 复习卡（`anki_due`）：跨科目到期队列；没有到期时提示下一张的时间
+- 练习卡（`study_practice`）：逐张看答案 → 四档评分，直接写入 `srs.ts`
+- 待确认草稿卡（`anki_add_cards`）：只生成草稿不写库，可改题面/答案、删单张、保存或丢弃；
+  保存时才带上 `source.sessionId` 落库。草稿随消息存在当前会话，天然隔离
+- 复习卡（`anki_due` / `anki_stats`）：到期队列与复习统计（留存率、最容易忘的卡片）
 
-`components/StudyWorkspace.tsx` 已降级为「学习库」：只展示与删除后台数据，
-不再生成课件/出题/跑复习，避免两套流程相互打架。
+`components/StudyWorkspace.tsx` 是「学习库」：数据页负责卡片增删改、导入导出与
+科目/知识点维护；顶部「复习」页负责按牌组连刷到期卡片（复用 `ReviewSession`）。
 
 ## 运行时动态挂载
 
@@ -162,7 +164,7 @@ unregisterPlugin("weather"); // 移除，回落内置实现
 - `src/lib/__tests__/agentPlugins.test.ts`：自动发现、工具名唯一、UI 声明、
   联网/自定义守卫、提示词开关跟随、动态注册与注销、重名报错、TAG 清洗、system 段注入。
 - `src/lib/__tests__/agentTools.test.ts`：每个工具的行为（execute 层）。
-- `src/lib/__tests__/anki.test.ts`：建卡去重、到期查询、评分后不再到期。
-- `src/lib/__tests__/srs.test.ts`：调度间隔、易度变化、卡片存储与题目解析。
+- `src/lib/__tests__/anki.test.ts`：草稿不落库、确认保存、去重（含跨知识点）、到期查询、复习统计。
+- `src/lib/__tests__/srs.test.ts`：调度间隔、易度变化、卡片编辑/删除、导入解析、并发写。
 - `src/lib/__tests__/forge.test.ts`：规格校验、模板渲染、创建/更新/删除、
   kv 持久化、https/内网限制、失败步骤定位。
