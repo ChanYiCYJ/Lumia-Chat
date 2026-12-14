@@ -224,7 +224,7 @@ export function frontKey(text: string): string {
     .replace(/[，。、；：？！,.;:?!"'“”‘’()（）[\]【】<>《》—\-_/\\|]/g, "");
 }
 
-/** 给节点追加卡片；同节点同题干自动去重 */
+/** 给节点追加卡片；同科目内题干自动去重（跨知识点也算重复） */
 export function addCards(
   subjectId: string,
   nodeId: string,
@@ -236,7 +236,7 @@ export function addCards(
   const out = mutateCards((cards) => {
     added = 0;
     const seen = new Set(
-      cards.filter((c) => c.nodeId === nodeId).map((c) => frontKey(c.front)),
+      cards.filter((c) => c.subjectId === subjectId).map((c) => frontKey(c.front)),
     );
     for (const p of pairs) {
       const front = (p.front || "").trim();
@@ -276,6 +276,102 @@ export function cardsForNode(nodeId: string): StudyCard[] {
 
 export function cardsForSubject(subjectId: string): StudyCard[] {
   return loadCards().filter((c) => c.subjectId === subjectId);
+}
+
+/**
+ * 修改单张卡片的题面/答案。
+ * 保留复习进度（due/interval/stability 不动），只更新文案；
+ * 题干与同科目其他卡片重复时返回 null，由调用方提示。
+ */
+export function updateCard(
+  id: string,
+  patch: { front?: string; back?: string },
+): StudyCard | null {
+  const result = mutateCards((cards) => {
+    const i = cards.findIndex((c) => c.id === id);
+    if (i < 0) return null;
+    const cur = cards[i];
+    const front = (patch.front ?? cur.front).trim();
+    const back = (patch.back ?? cur.back).trim();
+    if (front.length < 2 || !back) return null;
+    const key = frontKey(front);
+    const dup = cards.some(
+      (c) =>
+        c.id !== id &&
+        c.subjectId === cur.subjectId &&
+        frontKey(c.front) === key,
+    );
+    if (dup) return null;
+    cards[i] = {
+      ...cur,
+      front: front.slice(0, 300),
+      back: back.slice(0, 300),
+      updatedAt: Date.now(),
+    };
+    return cards;
+  });
+  return result?.find((c) => c.id === id) || null;
+}
+
+export function removeCard(id: string): boolean {
+  const out = mutateCards((cards) => {
+    const next = cards.filter((c) => c.id !== id);
+    return next.length === cards.length ? null : next;
+  });
+  return out !== null;
+}
+
+export interface CardsExport {
+  app: "lumia-chat";
+  version: 1;
+  exportedAt: number;
+  cards: { front: string; back: string; subjectId: string; nodeId: string }[];
+}
+
+/** 导出为 JSON（默认整个题库，传 subjectId 只导该科目） */
+export function exportCards(subjectId?: string): CardsExport {
+  return {
+    app: "lumia-chat",
+    version: 1,
+    exportedAt: Date.now(),
+    cards: (subjectId ? cardsForSubject(subjectId) : loadCards()).map((c) => ({
+      front: c.front,
+      back: c.back,
+      subjectId: c.subjectId,
+      nodeId: c.nodeId,
+    })),
+  };
+}
+
+/**
+ * 解析导入文本：兼容本应用的导出文件与常见的 [{front, back}] / [{question, answer}] 数组。
+ * 只取题面与答案——卡片 id 与调度状态不跨库迁移，导入后按新卡排队。
+ */
+export function parseCardsImport(
+  text: string,
+): { front: string; back: string }[] | null {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  const list = Array.isArray(raw)
+    ? raw
+    : Array.isArray((raw as { cards?: unknown } | null)?.cards)
+      ? (raw as { cards: unknown[] }).cards
+      : null;
+  if (!list) return null;
+  const out: { front: string; back: string }[] = [];
+  for (const item of list) {
+    if (!item || typeof item !== "object") continue;
+    const r = item as Record<string, unknown>;
+    const front = typeof r.front === "string" ? r.front.trim() : typeof r.question === "string" ? r.question.trim() : "";
+    const back = typeof r.back === "string" ? r.back.trim() : typeof r.answer === "string" ? r.answer.trim() : "";
+    if (front.length < 2 || !back) continue;
+    out.push({ front: front.slice(0, 300), back: back.slice(0, 300) });
+  }
+  return out;
 }
 
 /** 到期卡片（默认全库；传 subjectId 只看该科目） */

@@ -9,11 +9,15 @@ import {
   mutateCards,
   normalizeCard,
   parseCards,
+  parseCardsImport,
+  exportCards,
+  removeCard,
   removeCardsForNode,
   reviewLogs,
   schedule,
   setScheduler,
   srsStats,
+  updateCard,
   CARDS_KEY,
   CARDS_REV_KEY,
 } from "../srs";
@@ -137,6 +141,58 @@ describe("卡片存储", () => {
 
     removeCardsForNode("n1");
     expect(loadCards()).toHaveLength(0);
+  });
+
+  it("跨知识点题干重复也会跳过", () => {
+    expect(
+      addCards("s1", "n1", [{ front: "什么是梯度?", back: "最陡上升方向" }]),
+    ).toBe(1);
+    // 标点/大小写归一化后同一题干：换到同科目另一个知识点也不再新增
+    expect(
+      addCards("s1", "n2", [{ front: "什么是梯度？", back: "重复" }]),
+    ).toBe(0);
+    // 不同科目互不影响
+    expect(
+      addCards("s2", "n9", [{ front: "什么是梯度？", back: "另一门课" }]),
+    ).toBe(1);
+  });
+
+  it("单卡编辑保留复习进度，重复题面拒绝保存", () => {
+    addCards("s1", "n1", [
+      { front: "什么是向量", back: "带方向的量" },
+      { front: "什么是矩阵", back: "数的方阵" },
+    ]);
+    const [first, second] = loadCards();
+    gradeCard(first.id, "good");
+    const before = loadCards().find((c) => c.id === first.id)!;
+
+    const ok = updateCard(first.id, { front: "向量是什么", back: "带方向的量" });
+    expect(ok?.front).toBe("向量是什么");
+    const after = loadCards().find((c) => c.id === first.id)!;
+    expect(after.due).toBe(before.due);
+    expect(after.interval).toBe(before.interval);
+    expect(after.reps).toBe(before.reps);
+
+    expect(updateCard(second.id, { front: "向量是什么?" })).toBeNull();
+    expect(updateCard(second.id, { front: "" })).toBeNull();
+
+    expect(removeCard(first.id)).toBe(true);
+    expect(removeCard(first.id)).toBe(false);
+    expect(loadCards()).toHaveLength(1);
+  });
+
+  it("导出/导入 JSON：兼容导出文件与 question/answer 数组", () => {
+    addCards("s1", "n1", [{ front: "什么是向量", back: "带方向的量" }]);
+    const dumped = JSON.stringify(exportCards("s1"));
+    expect(parseCardsImport(dumped)).toEqual([
+      { front: "什么是向量", back: "带方向的量" },
+    ]);
+    expect(
+      parseCardsImport('[{"question":"同义","answer":"兼容"}]'),
+    ).toEqual([{ front: "同义", back: "兼容" }]);
+    expect(parseCardsImport("not json")).toBeNull();
+    expect(parseCardsImport('{"foo":1}')).toBeNull();
+    expect(parseCardsImport('[{"front":"","back":"空"}]')).toEqual([]);
   });
 
   it("旧卡读取时补齐新字段，评分后落库", () => {

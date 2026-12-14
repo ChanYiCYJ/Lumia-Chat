@@ -9,6 +9,7 @@
  * 这里不再生成课件、不再出题、不再跑复习：避免两套流程互相打架。
  */
 import { useMemo, useState } from "react";
+import type { ChangeEvent } from "react";
 import {
   NODE_TYPE_LABEL,
   loadSubjects,
@@ -16,14 +17,20 @@ import {
   removeSubject,
   subjectProgress,
 } from "../lib/study";
-import type { StudySubject } from "../lib/study";
+import type { StudyNode, StudySubject } from "../lib/study";
 import {
+  addCards,
   cardsForNode,
   dueCards,
+  exportCards,
+  parseCardsImport,
+  removeCard,
   removeCardsForNode,
   removeCardsForSubject,
   srsStats,
+  updateCard,
 } from "../lib/srs";
+import type { StudyCard } from "../lib/srs";
 import { useToast } from "../lib/toast";
 import { ConfirmDialog } from "./ConfirmDialog";
 
@@ -41,6 +48,176 @@ function TrashIcon({ className = "h-3.5 w-3.5" }: { className?: string }) {
     >
       <path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13M10 11v6M14 11v6" />
     </svg>
+  );
+}
+
+/** 知识点的卡片管理：查看、改题面/答案、删除、导入 JSON */
+function NodeCards({
+  subjectId,
+  node,
+  cards,
+  onChanged,
+}: {
+  subjectId: string;
+  node: StudyNode;
+  cards: StudyCard[];
+  onChanged: () => void;
+}) {
+  const { toast } = useToast();
+  const [editing, setEditing] = useState<{
+    id: string;
+    front: string;
+    back: string;
+  } | null>(null);
+  const [deleting, setDeleting] = useState<StudyCard | null>(null);
+
+  const onImport = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    const pairs = parseCardsImport(await file.text());
+    if (!pairs) {
+      toast("无法解析：不是卡片 JSON");
+      return;
+    }
+    if (!pairs.length) {
+      toast("文件里没有可导入的卡片");
+      return;
+    }
+    const added = addCards(subjectId, node.id, pairs, Date.now(), {
+      type: "manual",
+    });
+    toast(
+      added
+        ? `导入 ${added} 张${added < pairs.length ? `，跳过 ${pairs.length - added} 张重复` : ""}`
+        : "全部重复，没有新增",
+    );
+    onChanged();
+  };
+
+  const saveEdit = () => {
+    if (!editing) return;
+    const updated = updateCard(editing.id, {
+      front: editing.front,
+      back: editing.back,
+    });
+    if (!updated) {
+      toast("保存失败：题目为空或与已有卡片重复");
+      return;
+    }
+    setEditing(null);
+    onChanged();
+  };
+
+  return (
+    <div className="mt-2">
+      <div className="flex items-center justify-between gap-2 text-[10px] text-fg-muted">
+        <span className="tabular-nums">卡片 {cards.length} 张</span>
+        <label className="cursor-pointer underline-offset-2 transition hover:text-fg hover:underline">
+          导入 JSON
+          <input
+            type="file"
+            accept=".json,application/json"
+            onChange={onImport}
+            className="hidden"
+          />
+        </label>
+      </div>
+
+      {cards.length > 0 && (
+        <ul className="mt-1 space-y-1">
+          {cards.map((c) => (
+            <li
+              key={c.id}
+              className="rounded-[6px] border border-line/70 bg-surface px-2 py-1.5"
+            >
+              {editing?.id === c.id ? (
+                <div>
+                  <input
+                    value={editing.front}
+                    onChange={(e) =>
+                      setEditing({ ...editing, front: e.target.value })
+                    }
+                    className="w-full bg-transparent text-[11.5px] font-medium text-fg outline-none"
+                  />
+                  <textarea
+                    value={editing.back}
+                    onChange={(e) =>
+                      setEditing({ ...editing, back: e.target.value })
+                    }
+                    rows={2}
+                    className="mt-1 w-full resize-none bg-transparent text-[11px] leading-relaxed text-fg-muted outline-none"
+                  />
+                  <div className="mt-1 flex justify-end gap-2 text-[10px]">
+                    <button
+                      onClick={() => setEditing(null)}
+                      className="cursor-pointer text-fg-muted transition hover:text-fg"
+                    >
+                      取消
+                    </button>
+                    <button
+                      onClick={saveEdit}
+                      className="cursor-pointer rounded-control border border-line px-2 py-0.5 text-fg transition hover:bg-sunken"
+                    >
+                      保存
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-start gap-1.5">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[11.5px] leading-relaxed text-fg">
+                      {c.front}
+                    </p>
+                    <p className="line-clamp-2 text-[10.5px] leading-relaxed text-fg-muted">
+                      {c.back}
+                    </p>
+                    <p className="mt-0.5 text-[9px] tabular-nums text-fg-muted">
+                      复习 {c.reps} 次
+                      {c.lapses ? ` · 遗忘 ${c.lapses}` : ""} ·{" "}
+                      {c.due <= Date.now() ? "待复习" : "已排期"}
+                    </p>
+                  </div>
+                  <button
+                    onClick={() =>
+                      setEditing({ id: c.id, front: c.front, back: c.back })
+                    }
+                    className="shrink-0 cursor-pointer px-1 text-[10px] text-fg-muted transition hover:text-fg"
+                  >
+                    改
+                  </button>
+                  <button
+                    onClick={() => setDeleting(c)}
+                    aria-label="删除卡片"
+                    title="删除卡片"
+                    className="grid h-6 w-6 shrink-0 cursor-pointer place-items-center rounded-[6px] text-fg-muted transition hover:bg-danger/10 hover:text-danger"
+                  >
+                    <TrashIcon className="h-3 w-3" />
+                  </button>
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <ConfirmDialog
+        open={!!deleting}
+        title="删除这张卡片？"
+        message={deleting ? deleting.front : undefined}
+        confirmText="删除"
+        danger
+        onCancel={() => setDeleting(null)}
+        onConfirm={() => {
+          if (deleting) {
+            removeCard(deleting.id);
+            toast("已删除卡片");
+            onChanged();
+          }
+          setDeleting(null);
+        }}
+      />
+    </div>
   );
 }
 
@@ -85,6 +262,20 @@ export function StudyWorkspace({
         toast("已删除科目");
       },
     });
+
+  /** 导出该科目卡片为 JSON（用于备份/迁移；id 与调度状态不随文件迁移） */
+  const exportDeck = (s: StudySubject) => {
+    const payload = exportCards(s.id);
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: "application/json",
+    });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `lumia-cards-${s.name}-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+    toast(`已导出 ${payload.cards.length} 张卡片`);
+  };
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-surface">
@@ -214,6 +405,12 @@ export function StudyWorkspace({
                       : "继续学"}
                   </button>
                   <button
+                    onClick={() => exportDeck(subject)}
+                    className="cursor-pointer rounded-control border border-line px-2 py-1 text-[11px] text-fg-muted transition hover:bg-sunken hover:text-fg"
+                  >
+                    导出卡片
+                  </button>
+                  <button
                     onClick={() => askDeleteSubject(subject)}
                     className="cursor-pointer rounded-control px-2 py-1 text-[11px] text-danger transition hover:bg-danger/10"
                   >
@@ -292,18 +489,12 @@ export function StudyWorkspace({
                               还没有课件，点「学」让 AI 生成。
                             </p>
                           )}
-                          {nCards.length > 0 && (
-                            <p className="mt-1.5 line-clamp-2 text-[10px] leading-relaxed text-fg-muted">
-                              卡片：
-                              {nCards
-                                .slice(0, 3)
-                                .map((c) => c.front)
-                                .join(" / ")}
-                              {nCards.length > 3
-                                ? ` 等 ${nCards.length} 张`
-                                : ""}
-                            </p>
-                          )}
+                          <NodeCards
+                            subjectId={subject.id}
+                            node={n}
+                            cards={nCards}
+                            onChanged={refresh}
+                          />
                         </div>
                       )}
                     </li>
