@@ -2,11 +2,23 @@
  * 间隔重复（Anki 式 SRS）
  * ------------------------------------------------------------------
  * 对话里的练习卡/复习卡把 AI 出的题变成记忆卡片，按 Again/Hard/Good/Easy 调度。
- * 纯本地存储 + 纯函数调度，便于单测；不做花哨概念，只保留能解释清楚的规则。
+ * 纯本地存储 + 纯函数调度，便于单测。
+ *
+ * 调度器：FSRS-5 的简化实现（默认权重 W，目标保留率 0.9）。
+ * 明确边界：无 fuzz、无多步 learning steps、Again 固定 10 分钟、不做同日多次复习的短期调度。
+ * 换算法只需实现 `Scheduler` 并调用 `setScheduler`，调用方（gradeCard/intervalLabel）不改。
  */
 import { notifyStorageError } from "./storageGuard";
 
 export type Grade = "again" | "hard" | "good" | "easy";
+export type CardState = "new" | "learning" | "review" | "relearning";
+
+/** 卡片来源：对话 / 知识库 / 学习节点 / 手动，便于回溯与后续去重 */
+export interface CardSource {
+  type: "chat" | "kb" | "study" | "manual";
+  id?: string;
+  sessionId?: string;
+}
 
 export interface StudyCard {
   id: string;
@@ -18,17 +30,79 @@ export interface StudyCard {
   due: number;
   /** 当前间隔（天，0 = 10 分钟级重来） */
   interval: number;
-  /** 易度系数 1.3 - 2.8 */
+  /** 易度系数 1.3 - 2.8（旧字段，保留兼容；调度以 difficulty 为准） */
   ease: number;
   reps: number;
   lapses: number;
   createdAt: number;
   updatedAt: number;
+  /** 牌组：缺省等同 subjectId，便于以后拆出“对话卡组/考试卡组” */
+  deckId?: string;
+  source?: CardSource;
+  /** FSRS 记忆稳定性（天） */
+  stability?: number;
+  /** FSRS 难度 1-10 */
+  difficulty?: number;
+  state?: CardState;
+  /** 上次复习时间（计算遗忘曲线用） */
+  lastReview?: number;
+}
+
+export interface ReviewLogEntry {
+  id: string;
+  cardId: string;
+  at: number;
+  grade: Grade;
+  prevDue: number;
+  nextDue: number;
+  prevInterval: number;
+  nextInterval: number;
+  prevEase: number;
+  nextEase: number;
+  prevStability?: number;
+  stability: number;
+  difficulty: number;
+  reps: number;
+  lapses: number;
+  state: CardState;
 }
 
 export const CARDS_KEY = "kimo_study_cards_v1";
+/** 复习日志：只追加，不参与调度；用于回溯与遗忘分析 */
+export const REVIEWS_KEY = "kimo_srs_reviews_v1";
+/** 写入修订号：多标签页并发写时用来发现“别人改过” */
+export const CARDS_REV_KEY = "kimo_study_cards_rev";
 const DAY = 86_400_000;
 const MIN = 60_000;
+
+/** FSRS-5 默认权重（19 个） */
+const W: readonly number[] = [
+  0.40255, 1.18385, 3.173, 15.69105, 7.1949, 0.5345, 1.4604, 0.0046, 1.54575,
+  0.1192, 1.01925, 1.9395, 0.11, 0.29605, 2.2698, 0.2315, 2.9898, 0.51655,
+  0.6621,
+];
+const DECAY = -0.5;
+const FACTOR = 19 / 81;
+const TARGET_RETENTION = 0.9;
+const RATING: Record<Grade, 1 | 2 | 3 | 4> = {
+  again: 1,
+  hard: 2,
+  good: 3,
+  easy: 4,
+};
+const EASE_DELTA: Record<Grade, number> = {
+  again: -0.2,
+  hard: -0.15,
+  good: 0,
+  easy: 0.15,
+};
+
+const clamp = (v: number, min: number, max: number): number =>
+  Math.min(max, Math.max(min, v));
+const round = (v: number, digits = 2): number => {
+  const p = 10 ** digits;
+  return Math.round(v * p) / p;
+};
 
 function uid(): string {
   return (
@@ -38,21 +112,76 @@ function uid(): string {
   );
 }
 
+/** 读旧卡时补默认值（不写回；首次评分/修改时才落新字段） */
+export function normalizeCard(card: StudyCard): StudyCard {
+  const interval = Number.isFinite(card.interval) ? card.interval : 0;
+  const reps = Number.isFinite(card.reps) ? card.reps : 0;
+  const ease = Number.isFinite(card.ease) && card.ease > 0 ? card.ease : 2.3;
+  return {
+    ...card,
+    deckId: card.deckId || card.subjectId,
+    interval,
+    reps,
+    lapses: Number.isFinite(card.lapses) ? card.lapses : 0,
+    ease,
+    stability: card.stability ?? (interval > 0 ? interval : 0),
+    difficulty:
+      card.difficulty ?? clamp(7.2 - (ease - 2.3) * 6, 1, 10),
+    state: card.state ?? (reps === 0 ? "new" : "review"),
+  };
+}
+
 export function loadCards(): StudyCard[] {
   try {
     const raw = JSON.parse(localStorage.getItem(CARDS_KEY) || "[]");
-    return Array.isArray(raw) ? (raw as StudyCard[]) : [];
+    return Array.isArray(raw)
+      ? (raw as StudyCard[]).map(normalizeCard)
+      : [];
   } catch {
     return [];
+  }
+}
+
+export function cardsRev(): number {
+  const v = Number(localStorage.getItem(CARDS_REV_KEY) || 0);
+  return Number.isFinite(v) ? v : 0;
+}
+
+function bumpCardsRev(): void {
+  try {
+    localStorage.setItem(CARDS_REV_KEY, String(cardsRev() + 1));
+  } catch {
+    notifyStorageError(CARDS_REV_KEY);
   }
 }
 
 export function saveCards(cards: StudyCard[]): void {
   try {
     localStorage.setItem(CARDS_KEY, JSON.stringify(cards));
+    bumpCardsRev();
   } catch {
     notifyStorageError(CARDS_KEY);
   }
+}
+
+/**
+ * 读-改-写：写前发现别的标签页改过（修订号变化）就重读重算，最多 3 次。
+ * localStorage 没有事务，这一步只把覆盖窗口缩小到“检查与写入之间”，
+ * 但足够避免两个标签页同时评分时静默丢更新；冲突 3 次则放弃，由调用方提示重试。
+ */
+export function mutateCards(
+  mutator: (cards: StudyCard[]) => StudyCard[] | null,
+): StudyCard[] | null {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const rev = cardsRev();
+    const cards = loadCards();
+    const out = mutator(cards);
+    if (!out) return null;
+    if (cardsRev() !== rev) continue;
+    saveCards(out);
+    return out;
+  }
+  return null;
 }
 
 /** 从 AI 输出里解析「问：/答：」卡片（容忍编号、粗体与多余空行） */
@@ -90,38 +219,46 @@ export function addCards(
   nodeId: string,
   pairs: { front: string; back: string }[],
   now = Date.now(),
+  source?: CardSource,
 ): number {
-  const cards = loadCards();
-  const seen = new Set(
-    cards
-      .filter((c) => c.nodeId === nodeId)
-      .map((c) => c.front.trim().toLowerCase()),
-  );
   let added = 0;
-  for (const p of pairs) {
-    const front = (p.front || "").trim();
-    const back = (p.back || "").trim();
-    const key = front.toLowerCase();
-    if (front.length < 2 || !back || seen.has(key)) continue;
-    seen.add(key);
-    cards.push({
-      id: uid(),
-      subjectId,
-      nodeId,
-      front: front.slice(0, 300),
-      back: back.slice(0, 300),
-      due: now,
-      interval: 0,
-      ease: 2.3,
-      reps: 0,
-      lapses: 0,
-      createdAt: now,
-      updatedAt: now,
-    });
-    added += 1;
-  }
-  if (added) saveCards(cards);
-  return added;
+  const out = mutateCards((cards) => {
+    added = 0;
+    const seen = new Set(
+      cards
+        .filter((c) => c.nodeId === nodeId)
+        .map((c) => c.front.trim().toLowerCase()),
+    );
+    for (const p of pairs) {
+      const front = (p.front || "").trim();
+      const back = (p.back || "").trim();
+      const key = front.toLowerCase();
+      if (front.length < 2 || !back || seen.has(key)) continue;
+      seen.add(key);
+      cards.push({
+        id: uid(),
+        subjectId,
+        nodeId,
+        deckId: subjectId,
+        front: front.slice(0, 300),
+        back: back.slice(0, 300),
+        due: now,
+        interval: 0,
+        ease: 2.3,
+        reps: 0,
+        lapses: 0,
+        createdAt: now,
+        updatedAt: now,
+        stability: 0,
+        difficulty: initialDifficulty(3),
+        state: "new",
+        source,
+      });
+      added += 1;
+    }
+    return added ? cards : null;
+  });
+  return out ? added : 0;
 }
 
 export function cardsForNode(nodeId: string): StudyCard[] {
@@ -140,70 +277,240 @@ export function dueCards(subjectId?: string, now = Date.now()): StudyCard[] {
 }
 
 export function removeCardsForNode(nodeId: string): void {
-  saveCards(loadCards().filter((c) => c.nodeId !== nodeId));
+  mutateCards((cards) => {
+    const next = cards.filter((c) => c.nodeId !== nodeId);
+    return next.length === cards.length ? null : next;
+  });
 }
 
 export function removeCardsForSubject(subjectId: string): void {
-  saveCards(loadCards().filter((c) => c.subjectId !== subjectId));
+  mutateCards((cards) => {
+    const next = cards.filter((c) => c.subjectId !== subjectId);
+    return next.length === cards.length ? null : next;
+  });
+}
+
+/** 可替换调度器接口：换算法时只改 setScheduler，不动调用方 */
+export type Scheduler = (
+  card: ScheduleInput,
+  grade: Grade,
+  now?: number,
+) => ScheduleResult;
+
+export interface ScheduleInput {
+  interval: number;
+  ease: number;
+  reps: number;
+  lapses: number;
+  stability?: number;
+  difficulty?: number;
+  state?: CardState;
+  lastReview?: number;
+  due?: number;
+}
+
+export interface ScheduleResult {
+  due: number;
+  interval: number;
+  ease: number;
+  reps: number;
+  lapses: number;
+  updatedAt: number;
+  stability: number;
+  difficulty: number;
+  state: CardState;
+  lastReview: number;
+}
+
+function initialStability(rating: number): number {
+  return W[rating - 1];
+}
+
+function initialDifficulty(rating: number): number {
+  return clamp(W[4] - (rating - 3) * W[5], 1, 10);
+}
+
+/** FSRS 遗忘曲线：距上次复习 t 天后的可提取概率 */
+function retrievability(elapsedDays: number, stability: number): number {
+  const t = Math.max(0, elapsedDays);
+  const s = Math.max(0.1, stability);
+  return Math.pow(1 + (FACTOR * t) / s, DECAY);
+}
+
+/** 目标保留率下应给出的间隔（天） */
+function intervalForStability(stability: number): number {
+  const s = Math.max(0.1, stability);
+  return Math.max(
+    1,
+    Math.round(
+      (s / FACTOR) *
+        (Math.pow(TARGET_RETENTION, 1 / DECAY) - 1),
+    ),
+  );
+}
+
+function meanRevert(difficulty: number): number {
+  return clamp(
+    W[7] * initialDifficulty(4) + (1 - W[7]) * difficulty,
+    1,
+    10,
+  );
+}
+
+/** FSRS-5 简化版；纯函数，不读存储 */
+export const fsrsLite: Scheduler = (card, grade, now = Date.now()) => {
+  const rating = RATING[grade];
+  // 旧卡可能没有 stability：只要有过复习（reps/interval > 0）就按老卡处理，
+  // 用 interval 近似初始 stability，避免把历史进度重置成新卡。
+  const hasHistory = (card.reps || 0) > 0 || (card.interval || 0) > 0;
+  const isNew = !hasHistory;
+  const elapsedDays = card.lastReview
+    ? Math.max(0, (now - card.lastReview) / DAY)
+    : isNew
+      ? 0
+      : Math.max(0, card.interval || 0);
+
+  let stability = isNew
+    ? initialStability(rating)
+    : Math.max(0.1, card.stability ?? card.interval ?? 0.1);
+  let difficulty =
+    card.difficulty ?? clamp(7.2 - ((card.ease || 2.3) - 2.3) * 6, 1, 10);
+  let lapses = card.lapses;
+  let interval = 0;
+  let state: CardState = "review";
+
+  if (grade === "again") {
+    if (!isNew) {
+      const r = retrievability(elapsedDays, stability);
+      stability = Math.max(
+        0.1,
+        W[11] *
+          Math.pow(difficulty, -W[12]) *
+          (Math.pow(stability + 1, W[13]) - 1) *
+          Math.exp(W[14] * (1 - r)),
+      );
+      lapses += 1;
+    }
+    difficulty = meanRevert(clamp(difficulty + W[6] * 2, 1, 10));
+    interval = 0;
+    state = "relearning";
+  } else {
+    if (!isNew) {
+      const r = retrievability(elapsedDays, stability);
+      const hardPenalty = rating === 2 ? W[15] : 1;
+      const easyBonus = rating === 4 ? W[16] : 1;
+      stability = Math.max(
+        0.1,
+        stability *
+          (1 +
+            Math.exp(W[8]) *
+              (11 - difficulty) *
+              Math.pow(stability, -W[9]) *
+              (Math.exp(W[10] * (1 - r)) - 1) *
+              hardPenalty *
+              easyBonus),
+      );
+      difficulty = meanRevert(
+        clamp(difficulty - W[6] * (rating - 3), 1, 10),
+      );
+    } else {
+      difficulty = initialDifficulty(rating);
+    }
+    interval = intervalForStability(stability);
+    state = "review";
+  }
+
+  return {
+    due: grade === "again" ? now + 10 * MIN : now + interval * DAY,
+    interval,
+    ease: round(clamp((card.ease || 2.3) + EASE_DELTA[grade], 1.3, 2.8)),
+    reps: (card.reps || 0) + 1,
+    lapses,
+    updatedAt: now,
+    stability: round(stability, 3),
+    difficulty: round(difficulty, 2),
+    state,
+    lastReview: now,
+  };
+};
+
+let scheduler: Scheduler = fsrsLite;
+
+/** 替换调度器（传 null 恢复默认）；主要给测试与未来迁移用 */
+export function setScheduler(next: Scheduler | null): void {
+  scheduler = next ?? fsrsLite;
 }
 
 /** 纯调度：给定卡片与评分，返回更新后的卡片字段 */
 export function schedule(
-  card: Pick<StudyCard, "interval" | "ease" | "reps" | "lapses">,
+  card: ScheduleInput,
   grade: Grade,
   now = Date.now(),
-): Pick<
-  StudyCard,
-  "due" | "interval" | "ease" | "reps" | "lapses" | "updatedAt"
-> {
-  let { interval, ease } = card;
-  let reps = card.reps + 1;
-  let lapses = card.lapses;
-
-  switch (grade) {
-    case "again":
-      interval = 0;
-      ease = Math.max(1.3, ease - 0.2);
-      reps = 0;
-      lapses += 1;
-      break;
-    case "hard":
-      interval = interval < 1 ? 1 : Math.max(1, Math.round(interval * 1.2));
-      ease = Math.max(1.3, ease - 0.15);
-      break;
-    case "good":
-      interval = interval < 1 ? 1 : Math.max(1, Math.round(interval * ease));
-      break;
-    case "easy":
-      interval =
-        interval < 1 ? 3 : Math.max(2, Math.round(interval * ease * 1.3));
-      ease = Math.min(2.8, ease + 0.15);
-      break;
-  }
-
-  const due = grade === "again" ? now + 10 * MIN : now + interval * DAY;
-  return {
-    due,
-    interval,
-    ease: Math.round(ease * 100) / 100,
-    reps,
-    lapses,
-    updatedAt: now,
-  };
+): ScheduleResult {
+  return scheduler(card, grade, now);
 }
 
-/** 评分并落库 */
+export function reviewLogs(cardId?: string): ReviewLogEntry[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(REVIEWS_KEY) || "[]");
+    const list = Array.isArray(raw) ? (raw as ReviewLogEntry[]) : [];
+    return cardId ? list.filter((l) => l.cardId === cardId) : list;
+  } catch {
+    return [];
+  }
+}
+
+function appendReviewLog(entry: Omit<ReviewLogEntry, "id">): void {
+  const logs = reviewLogs();
+  logs.push({ ...entry, id: uid() });
+  try {
+    localStorage.setItem(REVIEWS_KEY, JSON.stringify(logs));
+  } catch {
+    notifyStorageError(REVIEWS_KEY);
+  }
+}
+
+/** 评分并落库：更新调度 + 追加一条复习日志；卡不存在或并发冲突时返回 undefined */
 export function gradeCard(
   cardId: string,
   grade: Grade,
   now = Date.now(),
 ): StudyCard | undefined {
-  const cards = loadCards();
-  const card = cards.find((c) => c.id === cardId);
-  if (!card) return undefined;
-  Object.assign(card, schedule(card, grade, now));
-  saveCards(cards);
-  return card;
+  let graded: StudyCard | undefined;
+  let log: Omit<ReviewLogEntry, "id"> | undefined;
+  const out = mutateCards((cards) => {
+    const idx = cards.findIndex((c) => c.id === cardId);
+    if (idx < 0) {
+      graded = undefined;
+      log = undefined;
+      return null;
+    }
+    const prev = cards[idx];
+    const next: StudyCard = { ...prev, ...schedule(prev, grade, now) };
+    cards[idx] = next;
+    graded = next;
+    log = {
+      cardId,
+      at: now,
+      grade,
+      prevDue: prev.due,
+      nextDue: next.due,
+      prevInterval: prev.interval,
+      nextInterval: next.interval,
+      prevEase: prev.ease,
+      nextEase: next.ease,
+      prevStability: prev.stability,
+      stability: next.stability ?? 0,
+      difficulty: next.difficulty ?? 0,
+      reps: next.reps,
+      lapses: next.lapses,
+      state: next.state ?? "review",
+    };
+    return cards;
+  });
+  if (!out || !graded || !log) return undefined;
+  appendReviewLog(log);
+  return graded;
 }
 
 export interface SrsStats {
@@ -220,7 +527,7 @@ export function srsStats(subjectId?: string, now = Date.now()): SrsStats {
   return {
     total: list.length,
     due: list.filter((c) => c.due <= now).length,
-    fresh: list.filter((c) => c.reps === 0).length,
+    fresh: list.filter((c) => c.state === "new").length,
     mature: list.filter((c) => c.interval >= 21).length,
   };
 }

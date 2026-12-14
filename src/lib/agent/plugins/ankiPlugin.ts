@@ -36,7 +36,7 @@ const plugin: AgentPlugin = {
 - 不要凭空说“已经复习 / 已经记住”：真实评分只发生在卡片里，你只报告到期数量与结果。
 `,
 
-  tools: () => [
+  tools: (ctx) => [
     {
       name: "anki_due",
       label: "查看待复习",
@@ -115,7 +115,10 @@ const plugin: AgentPlugin = {
           .filter((c) => c.front.length >= 2 && c.back.length >= 1)
           .slice(0, 10);
         if (!pairs.length) fail("cards 不能为空（front/back 都要写）");
-        const added = addCards(subject.id, node.id, pairs);
+        const added = addCards(subject.id, node.id, pairs, Date.now(), {
+          type: "chat",
+          sessionId: ctx.sessionId,
+        });
         if (!added) fail("这些题目都已存在，没有新增");
         if (node.status === "todo") {
           updateNode(subject.id, node.id, { status: "doing" });

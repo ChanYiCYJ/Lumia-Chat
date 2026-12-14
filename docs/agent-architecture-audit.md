@@ -283,3 +283,28 @@ ReviewLog（新增 key: kimo_srs_reviews_v1，追加写）
 - 未在真实手机浏览器与 Live2D 模型上跑性能；懒加载后的面板切换只做了构建验证。
 - FSRS-lite 是自实现的小模型，不是完整 FSRS；若需要与 Anki 生态一致的排程，应改用 `ts-fsrs`（会增加依赖与迁移成本）。
 - 不拆 Note/Card 是与用户建议的主动偏离：理由是当前无“一知识点多卡”的真实需求，拆分会让历史数据迁移和 UI 复杂度翻倍。若你要求必须拆，请在 Phase 3A 前确认。
+
+---
+
+## 9. 实施状态（滚动更新）
+
+**Phase 2A（commit `83daeba`）**
+- `createAgentTools` 按联网/Fast 可用性过滤工具；`guardTool` 仍在执行期兜底。
+- 删除类工具（`kb_delete` / `delete_artifact` / `todo_remove` / `todo_clear` / `plugin_forge_delete`）必须带 `confirm:true`。
+- 清理 `WRITE_TOOLS` 过期项，并加“清单名字必须存在于注册表”测试。
+
+**Phase 3A**
+- 数据模型：`StudyCard` 新增可选 `deckId / source / stability / difficulty / state / lastReview`；旧卡读取时由 `normalizeCard` 补默认值，**不重写旧数据**。
+- 复习日志：新增只追加 key `kimo_srs_reviews_v1`，`gradeCard` 每次评分写一条（前后 due/interval/ease/stability 与评分、状态）；`reviewLogs(cardId?)` 可查。
+- 调度：FSRS-5 简化实现（默认 W、目标保留率 0.9），无 fuzz / 无多步 learning steps / Again 固定 10 分钟；通过 `Scheduler` 接口与 `setScheduler` 可替换，旧卡用 `interval` 近似初始 stability。
+- 并发：`mutateCards` 写前比对 `kimo_study_cards_rev`，冲突则重读重算（最多 3 次）；冲突仍存时 `gradeCard` 返回 `undefined`，卡片 UI 明确提示而不是静默推进。
+- UI：`MiniReview` 用 ref 防连点；评分失败显示错误文案。
+- 来源追踪：`anki_add_cards` / `study_practice` 写入 `source = {type:"chat", sessionId}`。
+- 测试：795 用例（新增旧卡迁移、日志、并发重试、调度器替换）；构建/lint 通过。
+
+**尚未实施（3B/4/5）**：制卡草稿与确认、单卡编辑/删除、Deck 视图、独立复习页、导入导出、全局去重、Live2D 事件总线、KB 块级检索、Agent tab 单一持久化。
+
+**迁移与回滚**
+- 迁移：只在读时补默认值，首次评分/修改时才写新字段；`kimo_study_cards_v1` 结构不变，旧版本可直接读取。
+- 回滚：旧代码忽略新增字段与 `kimo_srs_reviews_v1`，卡片仍按 `interval/ease` 工作；不会出现“打开即报错”的版本锁定。
+

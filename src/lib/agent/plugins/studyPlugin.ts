@@ -328,7 +328,10 @@ const plugin: AgentPlugin = {
         );
         const pairs = parseCards(text);
         if (!pairs.length) fail("没有解析到「问：/答：」格式的题目，重新生成一次");
-        const added = addCards(subject.id, node.id, pairs);
+        const added = addCards(subject.id, node.id, pairs, Date.now(), {
+          type: "chat",
+          sessionId: ctx.sessionId,
+        });
         if (!added) {
           return ok(
             `生成的题目与现有卡片重复，没有新增；直接复习「${node.title}」现有卡片即可。`,

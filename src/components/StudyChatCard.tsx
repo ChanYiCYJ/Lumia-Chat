@@ -8,7 +8,7 @@
  *     由 Agent 调工具生成新卡片，卡片自身不藏第二条生成通道
  *   - 视觉：一条分隔线 + 文字，不堆彩色胶囊
  */
-import { memo, useMemo, useState } from "react";
+import { memo, useMemo, useRef, useState } from "react";
 import { FusionMarkdown } from "../lib/FusionMarkdown";
 import { NODE_TYPE_LABEL, loadSubjects, subjectProgress } from "../lib/study";
 import type { StudyNode, StudySubject } from "../lib/study";
@@ -62,6 +62,9 @@ function untilText(ts: number, now = Date.now()): string {
 function MiniReview({ cards }: { cards: StudyCard[] }) {
   const [queue, setQueue] = useState(cards);
   const [revealed, setRevealed] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // 评分是同步落库：用 ref 挡住同一张卡的连点，避免一次“记住”被调度两次
+  const busy = useRef(false);
   const card = queue[0];
   const done = cards.length - queue.length;
 
@@ -76,7 +79,15 @@ function MiniReview({ cards }: { cards: StudyCard[] }) {
     );
   }
   const grade = (g: Grade) => {
-    gradeCard(card.id, g);
+    if (busy.current) return;
+    busy.current = true;
+    const updated = gradeCard(card.id, g);
+    busy.current = false;
+    if (!updated) {
+      setError("这张卡已被删除或保存冲突，请刷新后重试。");
+      return;
+    }
+    setError(null);
     setRevealed(false);
     setQueue((q) => q.slice(1));
   };
@@ -126,6 +137,11 @@ function MiniReview({ cards }: { cards: StudyCard[] }) {
             </button>
           ))}
         </div>
+      )}
+      {error && (
+        <p className="mt-1 text-[10px] text-danger" role="alert">
+          {error}
+        </p>
       )}
     </div>
   );
