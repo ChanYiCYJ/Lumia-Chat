@@ -17,6 +17,9 @@ import { PluginsPanel } from "./PluginsPage";
 import { NotionIcon, SegmentedControl, btnSoft, inputCls } from "./ui";
 import type { KnowledgeStoreMode } from "../lib/kbStore";
 
+/** 设置页是否展示「MCP 服务」与「插件与集成」卡片：当前按需求隐藏，实现保留 */
+const SHOW_INTEGRATIONS = false;
+
 /**
  * Agent 面板「设置」tab 的数据/回调集合。
  * 由 AIChat 构造并通过 AgentPanel 的 settings 属性传入（desktop/mobile 双渲染共用一份）。
@@ -501,15 +504,17 @@ export function SettingsTab({
           </div>
         </Section>
 
-        {/* MCP：外部工具服务（墨墨背单词 / 微信读书 / Microsoft To Do 预设） */}
-        <Section title="MCP 服务" icon="mcp">
-          <McpSettings />
-        </Section>
-
-        {/* 插件与集成：内置插件启停 / 连接状态 / 自定义插件管理 */}
-        <Section title="插件与集成" icon="plugin">
-          <PluginsPanel compact onAsk={onAsk} />
-        </Section>
+        {/* MCP 服务与插件卡片：暂时隐藏，实现保留以便后续恢复 */}
+        {SHOW_INTEGRATIONS && (
+          <>
+            <Section title="MCP 服务" icon="mcp">
+              <McpSettings />
+            </Section>
+            <Section title="插件与集成" icon="plugin">
+              <PluginsPanel compact onAsk={onAsk} />
+            </Section>
+          </>
+        )}
 
         {/* 音频 TTS：朗读开关与来源 tab 合并；开启后展示音色/试听 */}
         <Section title="音频 TTS" icon="tts">
