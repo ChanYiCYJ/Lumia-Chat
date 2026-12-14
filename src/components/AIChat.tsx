@@ -1,4 +1,13 @@
-import { useState, useRef, useEffect, useCallback, useMemo, memo } from "react";
+import {
+  useState,
+  useRef,
+  useEffect,
+  useCallback,
+  useMemo,
+  memo,
+  lazy,
+  Suspense,
+} from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import type { AIChatConfig, Page } from "../lib/types";
@@ -71,8 +80,10 @@ import {
   flushBackupSync,
   syncOnRefresh,
   subscribeBackupSync,
+  serializeBackup,
   type BackupSyncStatus,
 } from "../lib/backupSync";
+import { notifyStorageError, onStorageError } from "../lib/storageGuard";
 import {
   mergeEffCfg,
   hasLocalApi,
@@ -113,10 +124,7 @@ import { clearAvatar, loadAvatar, saveAvatar } from "../lib/avatar";
 import { LocalApiModal } from "./LocalApiModal";
 import { btnPrimary } from "./ui";
 import { ArticleComposerModal } from "./ArticleComposerModal";
-import { AgentPanel } from "./AgentPanel";
-import { PluginsPage } from "./PluginsPage";
 import { PowerlineFooter } from "./PowerlineFooter";
-import { StudyWorkspace } from "./StudyWorkspace";
 import { StudyChatCard } from "./StudyChatCard";
 import {
   cardFromToolResult,
@@ -128,9 +136,18 @@ import {
 } from "../lib/studyChat";
 import type { ActivityItem } from "./AgentActivityCard";
 import { extractSourceLinks } from "../lib/messageCards";
-// 性能优化：AgentPanel 是重型组件（含编辑器/知识库/Live2D 等）且桌面+移动双实例渲染；
-// memo 后配合稳定 props，在输入/冷却/流式等父组件重渲染时跳过不必要的重复渲染
-const MemoAgentPanel = memo(AgentPanel);
+// 懒加载：AgentPanel / PluginsPage / StudyWorkspace 只在用户打开对应面板时下载，
+// 主包不再为它们付出首屏代价；memo 仍配合稳定 props 避免无谓重渲染。
+const LazyAgentPanel = lazy(() =>
+  import("./AgentPanel").then((m) => ({ default: m.AgentPanel })),
+);
+const MemoAgentPanel = memo(LazyAgentPanel);
+const LazyPluginsPage = lazy(() =>
+  import("./PluginsPage").then((m) => ({ default: m.PluginsPage })),
+);
+const LazyStudyWorkspace = lazy(() =>
+  import("./StudyWorkspace").then((m) => ({ default: m.StudyWorkspace })),
+);
 import {
   clearSessionArtifacts,
   formatArtifactsBrief,
@@ -2211,6 +2228,21 @@ export function AIChat({
   const dailyRemaining =
     dailyLimit > 0 ? Math.max(0, dailyLimit - dailyUsed) : -1;
 
+  // 本机存储写失败（配额满/隐私模式）：顶部横幅提示 + 一键导出，避免静默丢会话
+  const [storageError, setStorageError] = useState<string | null>(null);
+  useEffect(() => onStorageError((key) => setStorageError(key || "localStorage")), []);
+  const exportSessionsBackup = useCallback(() => {
+    const payload = serializeBackup("sessions");
+    const blob = new Blob([JSON.stringify(payload)], {
+      type: "application/json",
+    });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `lumia-sessions-${todayStr()}.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }, []);
+
   // 性能优化：流式期间每条 chunk 都会更新会话 → localStorage 写入改防抖（300ms 合并），
   // 避免同步 setItem 高频执行阻塞主线程；卸载时兜底 flush 最新状态
   const sessionsRef = useRef<Session[]>(sessions);
@@ -2228,7 +2260,9 @@ export function AIChat({
         SESSION_STORAGE(pageId),
         JSON.stringify(sessionsRef.current),
       );
-    } catch {}
+    } catch {
+      notifyStorageError(SESSION_STORAGE(pageId));
+    }
     queueBackupSync("sessions"); // 会话变更 → 自动备份到 Notion（长防抖合并）
   }, [pageId]);
   const persistSessions = useCallback(
@@ -5476,7 +5510,8 @@ export function AIChat({
   );
 
   const agentSidebar = (
-    <>
+    <Suspense fallback={null}>
+      <>
       {/* 桌面端：右侧可拖拽面板 + 滑入动画 */}
       <div
         ref={agentPanelRef}
@@ -5549,7 +5584,8 @@ export function AIChat({
           </div>
         </div>
       )}
-    </>
+      </>
+    </Suspense>
   );
 
   const layout = (
@@ -5571,20 +5607,24 @@ export function AIChat({
             style={{ top: headerH }}
           >
             {mainView === "plugins" ? (
-              <PluginsPage
-                onAsk={(t) => {
-                  setMainView("chat");
-                  window.setTimeout(() => void sendRef.current(t), 50);
-                }}
-              />
+              <Suspense fallback={null}>
+                <LazyPluginsPage
+                  onAsk={(t) => {
+                    setMainView("chat");
+                    window.setTimeout(() => void sendRef.current(t), 50);
+                  }}
+                />
+              </Suspense>
             ) : mainView === "study" ? (
-              <StudyWorkspace
-                onAsk={(t) => {
-                  setMainView("chat");
-                  window.setTimeout(() => void sendRef.current(t), 50);
-                }}
-                focusSubjectId={studyFocusId}
-              />
+              <Suspense fallback={null}>
+                <LazyStudyWorkspace
+                  onAsk={(t) => {
+                    setMainView("chat");
+                    window.setTimeout(() => void sendRef.current(t), 50);
+                  }}
+                  focusSubjectId={studyFocusId}
+                />
+              </Suspense>
             ) : (
               <div className="flex h-full min-h-0 flex-col bg-surface">
                 {/* 页面标题（全屏页保留顶栏与侧边栏） */}
@@ -5599,6 +5639,7 @@ export function AIChat({
                   </p>
                 </div>
                 <div className="min-h-0 flex-1 overflow-hidden">
+                  <Suspense fallback={null}>
                   <MemoAgentPanel
                     fullscreen
                     onClose={() => setMainView("chat")}
@@ -5622,6 +5663,7 @@ export function AIChat({
                     onBrowseArtifact={onBrowseArtifact}
                     onAsk={askAgent}
                   />
+                  </Suspense>
                 </div>
               </div>
             )}
@@ -5647,6 +5689,33 @@ export function AIChat({
         onClose={() => setArticleOpen(false)}
       />
       {live2dImmersive && <Live2DBackground />}
+      {storageError && (
+        <div
+          role="alert"
+          className="fixed inset-x-3 top-3 z-[60] mx-auto max-w-xl rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 shadow-lg dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100"
+        >
+          <div className="flex items-start gap-3">
+            <span className="flex-1">
+              本机存储写入失败（可能已满）：新消息、知识库和设置可能无法保存。请先导出备份，再删除旧会话。
+            </span>
+            <button
+              type="button"
+              className="shrink-0 rounded border border-current px-2 py-0.5"
+              onClick={exportSessionsBackup}
+            >
+              导出会话
+            </button>
+            <button
+              type="button"
+              aria-label="关闭提示"
+              className="shrink-0 px-1 text-lg leading-none"
+              onClick={() => setStorageError(null)}
+            >
+              ×
+            </button>
+          </div>
+        </div>
+      )}
       {layout}
     </>
   );

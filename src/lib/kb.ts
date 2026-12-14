@@ -3,6 +3,8 @@
  * 条目可双向同步到 Notion（见 kbStore）；页面树的父子/排序纯函数也在本文件。
  */
 
+import { notifyStorageError } from "./storageGuard";
+
 export interface KbNote {
   id: string;
   title: string;
@@ -269,7 +271,7 @@ export function writeKbEntries(entries: KbEntryRecord[]): void {
   try {
     localStorage.setItem(ENTRIES_KEY, JSON.stringify(entries));
   } catch {
-    /* 忽略 */
+    notifyStorageError(ENTRIES_KEY);
   }
   // 延后通知其他实例（桌面/移动两个 AgentPanel 同时挂载时保持列表一致）。
   // 用 setTimeout 而非同步派发：调用点可能在 setState updater 中，同步派发会触发跨组件渲染期更新。

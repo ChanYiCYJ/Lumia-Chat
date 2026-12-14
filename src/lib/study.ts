@@ -6,6 +6,8 @@
  * components/StudyWorkspace.tsx，AI 工具见 agent/plugins/studyPlugin.ts。
  */
 
+import { notifyStorageError } from "./storageGuard";
+
 export type StudyNodeType = "concept" | "practice" | "lab";
 export type StudyNodeStatus = "todo" | "doing" | "done";
 
@@ -58,7 +60,7 @@ export function saveSubjects(list: StudySubject[]): void {
   try {
     localStorage.setItem(STUDY_KEY, JSON.stringify(list));
   } catch {
-    /* 忽略配额 */
+    notifyStorageError(STUDY_KEY);
   }
 }
 

@@ -4,6 +4,8 @@
  * 对话里的练习卡/复习卡把 AI 出的题变成记忆卡片，按 Again/Hard/Good/Easy 调度。
  * 纯本地存储 + 纯函数调度，便于单测；不做花哨概念，只保留能解释清楚的规则。
  */
+import { notifyStorageError } from "./storageGuard";
+
 export type Grade = "again" | "hard" | "good" | "easy";
 
 export interface StudyCard {
@@ -49,7 +51,7 @@ export function saveCards(cards: StudyCard[]): void {
   try {
     localStorage.setItem(CARDS_KEY, JSON.stringify(cards));
   } catch {
-    /* 忽略配额 */
+    notifyStorageError(CARDS_KEY);
   }
 }
 
