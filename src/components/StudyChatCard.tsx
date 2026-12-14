@@ -8,7 +8,7 @@
  *     由 Agent 调工具生成新卡片，卡片自身不藏第二条生成通道
  *   - 视觉：一条分隔线 + 文字，不堆彩色胶囊
  */
-import { memo, useMemo, useRef, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { FusionMarkdown } from "../lib/FusionMarkdown";
 import {
   NODE_TYPE_LABEL,
@@ -23,16 +23,14 @@ import {
   cardsForSubject,
   dueCards,
   frontKey,
-  gradeCard,
-  intervalLabel,
   loadCards,
 } from "../lib/srs";
-import type { Grade, StudyCard } from "../lib/srs";
 import type {
   StudyChatCardKind,
   StudyChatCardRef,
   StudyDraftItem,
 } from "../lib/studyChat";
+import { ReviewSession } from "./ReviewSession";
 
 const KIND_LABEL: Record<StudyChatCardKind, string> = {
   plan: "学习路线",
@@ -50,17 +48,6 @@ const PENDING_TEXT: Record<StudyChatCardKind, string> = {
   draft: "正在整理卡片…",
 };
 
-const GRADES: { grade: Grade; label: string; cls: string }[] = [
-  { grade: "again", label: "忘记", cls: "text-danger hover:bg-danger/10" },
-  { grade: "hard", label: "模糊", cls: "text-amber-600 hover:bg-amber-500/10" },
-  {
-    grade: "good",
-    label: "记住",
-    cls: "text-emerald-600 hover:bg-emerald-500/10",
-  },
-  { grade: "easy", label: "简单", cls: "text-sky-600 hover:bg-sky-500/10" },
-];
-
 function untilText(ts: number, now = Date.now()): string {
   const diff = Math.max(0, ts - now);
   const min = Math.round(diff / 60_000);
@@ -69,95 +56,6 @@ function untilText(ts: number, now = Date.now()): string {
   const hour = Math.round(min / 60);
   if (hour < 24) return `${hour} 小时后`;
   return `${Math.round(hour / 24)} 天后`;
-}
-
-/** 卡片内复习：逐张显示 → 看答案 → 四档评分（评分直接落库） */
-function MiniReview({ cards }: { cards: StudyCard[] }) {
-  const [queue, setQueue] = useState(cards);
-  const [revealed, setRevealed] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  // 评分是同步落库：用 ref 挡住同一张卡的连点，避免一次“记住”被调度两次
-  const busy = useRef(false);
-  const card = queue[0];
-  const done = cards.length - queue.length;
-
-  if (!cards.length) {
-    return <p className="text-[11px] text-fg-muted">还没有复习卡。</p>;
-  }
-  if (!card) {
-    return (
-      <p className="text-[11px] leading-relaxed text-fg-muted">
-        本轮完成 {cards.length} 张，已按评分排进复习队列。
-      </p>
-    );
-  }
-  const grade = (g: Grade) => {
-    if (busy.current) return;
-    busy.current = true;
-    const updated = gradeCard(card.id, g);
-    busy.current = false;
-    if (!updated) {
-      setError("这张卡已被删除或保存冲突，请刷新后重试。");
-      return;
-    }
-    setError(null);
-    setRevealed(false);
-    setQueue((q) => q.slice(1));
-  };
-
-  return (
-    <div>
-      <div className="flex items-center justify-between text-[10px] tabular-nums text-fg-muted">
-        <span>
-          {done + 1} / {cards.length}
-        </span>
-        <span>
-          复习 {card.reps} 次{card.lapses ? ` · 遗忘 ${card.lapses}` : ""}
-        </span>
-      </div>
-      <div className="mt-1.5 rounded-control border border-line bg-surface px-3 py-2.5">
-        <p className="text-[13px] font-medium leading-relaxed whitespace-pre-wrap text-fg">
-          {card.front}
-        </p>
-        {revealed ? (
-          <p className="mt-2 border-t border-line/60 pt-2 text-[12.5px] leading-relaxed whitespace-pre-wrap text-fg-muted">
-            {card.back}
-          </p>
-        ) : (
-          <button
-            onClick={() => setRevealed(true)}
-            className="mt-2 cursor-pointer text-[10px] text-fg-muted underline-offset-2 transition hover:text-fg hover:underline"
-          >
-            显示答案
-          </button>
-        )}
-      </div>
-      {revealed && (
-        <div className="mt-1.5 grid grid-cols-4 gap-1">
-          {GRADES.map((g) => (
-            <button
-              key={g.grade}
-              onClick={() => grade(g.grade)}
-              className={
-                "cursor-pointer rounded-[6px] border border-line px-1 py-1.5 text-center transition " +
-                g.cls
-              }
-            >
-              <span className="block text-[11px] font-medium">{g.label}</span>
-              <span className="block text-[9px] tabular-nums opacity-70">
-                {intervalLabel(card, g.grade)}
-              </span>
-            </button>
-          ))}
-        </div>
-      )}
-      {error && (
-        <p className="mt-1 text-[10px] text-danger" role="alert">
-          {error}
-        </p>
-      )}
-    </div>
-  );
 }
 
 /**
@@ -466,7 +364,7 @@ function PracticeBody({
       </div>
     );
   }
-  return <MiniReview key={`${node.id}-${cards.length}`} cards={cards} />;
+  return <ReviewSession key={`${node.id}-${cards.length}`} cards={cards} />;
 }
 
 function ReviewBody({
@@ -491,7 +389,7 @@ function ReviewBody({
   }, [subject?.id]);
 
   if (due.length) {
-    return <MiniReview key={`${subject?.id || "all"}-${due.length}`} cards={due} />;
+    return <ReviewSession key={`${subject?.id || "all"}-${due.length}`} cards={due} />;
   }
   const progress = subject ? subjectProgress(subject) : undefined;
   return (

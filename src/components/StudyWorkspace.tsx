@@ -33,6 +33,7 @@ import {
 import type { StudyCard } from "../lib/srs";
 import { useToast } from "../lib/toast";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { ReviewSession } from "./ReviewSession";
 
 function TrashIcon({ className = "h-3.5 w-3.5" }: { className?: string }) {
   return (
@@ -233,6 +234,12 @@ export function StudyWorkspace({
   const [version, setVersion] = useState(0);
   const [subjectId, setSubjectId] = useState(focusSubjectId);
   const [openNodeId, setOpenNodeId] = useState<string>();
+  /** 独立复习页：牌组列表 → 本轮队列（队列只是快照，真状态在 SRS 存储里） */
+  const [mode, setMode] = useState<"data" | "review">("data");
+  const [review, setReview] = useState<{
+    title: string;
+    cards: StudyCard[];
+  } | null>(null);
   const [confirm, setConfirm] = useState<{
     title: string;
     message?: string;
@@ -247,6 +254,16 @@ export function StudyWorkspace({
   const stats = srsStats();
   const dueAll = dueCards().length;
   const refresh = () => setVersion((v) => v + 1);
+
+  /** 开始一轮复习：进入时取一次到期队列，评分落库后由存储决定下次到期 */
+  const startReview = (deckId?: string, title = "全部科目") => {
+    const cards = dueCards(deckId);
+    if (!cards.length) {
+      toast("今天没有到期卡片");
+      return;
+    }
+    setReview({ title, cards });
+  };
 
   const askDeleteSubject = (s: StudySubject) =>
     setConfirm({
@@ -288,6 +305,30 @@ export function StudyWorkspace({
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2 text-[11px] tabular-nums text-fg-muted">
+          <div className="flex rounded-control border border-line p-0.5">
+            {(
+              [
+                { id: "data", label: "数据" },
+                { id: "review", label: "复习" },
+              ] as const
+            ).map((m) => (
+              <button
+                key={m.id}
+                onClick={() => {
+                  setMode(m.id);
+                  if (m.id === "data") setReview(null);
+                }}
+                className={
+                  "cursor-pointer rounded-[5px] px-2 py-0.5 transition " +
+                  (mode === m.id
+                    ? "bg-sunken text-fg"
+                    : "text-fg-muted hover:text-fg")
+                }
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
           <span>{stats.total} 张卡</span>
           {dueAll > 0 && <span className="text-accent">{dueAll} 待复习</span>}
           <button
@@ -299,6 +340,89 @@ export function StudyWorkspace({
         </div>
       </div>
 
+      {mode === "review" ? (
+        <main className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6">
+          <div className="mx-auto w-full max-w-2xl">
+            {review ? (
+              <>
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="min-w-0 truncate text-base font-semibold text-fg">
+                    {review.title}
+                  </h2>
+                  <button
+                    onClick={() => {
+                      setReview(null);
+                      refresh();
+                    }}
+                    className="shrink-0 cursor-pointer text-[11px] text-fg-muted transition hover:text-fg"
+                  >
+                    返回牌组
+                  </button>
+                </div>
+                <p className="mt-0.5 text-[11px] tabular-nums text-fg-muted">
+                  本轮 {review.cards.length} 张 · 评分即时保存，退出后重进会从剩余到期卡继续
+                </p>
+                <div className="mt-3">
+                  <ReviewSession
+                    cards={review.cards}
+                    onExit={() => {
+                      setReview(null);
+                      refresh();
+                    }}
+                  />
+                </div>
+              </>
+            ) : (
+              <>
+                <h2 className="text-base font-semibold text-fg">复习</h2>
+                <p className="mt-0.5 text-[11px] text-fg-muted">
+                  选一个牌组开始；评分会写进复习记录并安排下次到期。
+                </p>
+                <ul className="mt-3 divide-y divide-line/60">
+                  <li>
+                    <button
+                      onClick={() => startReview()}
+                      className="flex w-full cursor-pointer items-center gap-2 px-1 py-2.5 text-left transition hover:bg-sunken"
+                    >
+                      <span className="min-w-0 flex-1 truncate text-xs text-fg">
+                        全部科目
+                      </span>
+                      <span className="shrink-0 text-[10px] tabular-nums text-fg-muted">
+                        {dueAll} 待复习
+                      </span>
+                    </button>
+                  </li>
+                  {subjects.map((s) => {
+                    const due = dueCards(s.id).length;
+                    return (
+                      <li key={s.id}>
+                        <button
+                          disabled={!due}
+                          onClick={() => startReview(s.id, s.name)}
+                          className="flex w-full cursor-pointer items-center gap-2 px-1 py-2.5 text-left transition hover:bg-sunken disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent"
+                        >
+                          <span className="min-w-0 flex-1 truncate text-xs text-fg">
+                            {s.name}
+                          </span>
+                          <span className="shrink-0 text-[10px] tabular-nums text-fg-muted">
+                            {due ? `${due} 待复习` : "无到期"} ·{" "}
+                            {srsStats(s.id).total} 卡
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+                {!subjects.length && (
+                  <p className="mt-4 text-[11px] leading-relaxed text-fg-muted">
+                    还没有牌组。先在对话里学一会儿，AI 会把练习卡存进对应科目。
+                  </p>
+                )}
+              </>
+            )}
+          </div>
+        </main>
+      ) : (
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         {/* 科目 */}
         <aside className="shrink-0 overflow-y-auto border-b border-line p-2.5 lg:w-52 lg:border-b-0 lg:border-r">
@@ -508,12 +632,13 @@ export function StudyWorkspace({
               </ul>
 
               <p className="mt-4 text-[10px] leading-relaxed text-fg-muted">
-                这里只管理数据。课件、出题、复习都在对话卡片里完成，评分会自动排进间隔重复。
+                数据页只管理内容；要连续刷题切到「复习」，课件与出题仍在对话卡片里完成。
               </p>
             </div>
           )}
         </main>
       </div>
+      )}
 
       <ConfirmDialog
         open={!!confirm}
