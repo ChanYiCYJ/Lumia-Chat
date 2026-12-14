@@ -112,7 +112,7 @@ describe("KbPicker 响应式面板", () => {
       setValue.call(input, "不存在");
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    expect(document.body.textContent).toContain("没有找到相关条目");
+    expect(document.body.textContent).toContain("未找到匹配条目");
   });
 
   it("桌面保留锚定浮层并限制最大高度，不锁定页面滚动", () => {

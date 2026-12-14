@@ -2223,10 +2223,8 @@ export function AIChat({
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const agentPanelRef = useRef<HTMLDivElement>(null);
-  /** 「/」按钮 ref：知识库弹窗锚定在其上方 */
+  /** 「/」按钮 ref：收缩菜单与知识库选择层锚定在其上方 */
   const kbAnchorRef = useRef<HTMLButtonElement>(null);
-  /** 聊天偏好按钮 ref：推理模式 / Live2D 浮层锚点 */
-  const chatPrefsAnchorRef = useRef<HTMLButtonElement>(null);
   const active = sessions.find((s) => s.id === activeId) || sessions[0];
   const messages = active?.messages || [];
   /** 消息引用：供稳定反馈回调按索引读取最新消息（避免闭包捕获过期引用） */
@@ -5158,17 +5156,17 @@ export function AIChat({
             </div>
           )}
           <div className="flex items-end gap-1 rounded-sheet border border-line bg-surface-raised p-1.5 pl-2 shadow-soft transition duration-200 ease-out focus-within:border-accent/45 focus-within:shadow-card">
-            {/* 知识库入口：只负责条目搜索与多选 */}
+            {/* 原有收缩菜单：模式 / Live2D / 知识库入口 */}
             <div className="relative">
               <button
                 ref={kbAnchorRef}
                 onClick={() => {
-                  setKbPickerOpen((v) => !v);
-                  setChatPrefsOpen(false);
+                  setChatPrefsOpen((v) => !v);
+                  setKbPickerOpen(false);
                 }}
                 className={
                   "grid h-9 w-9 shrink-0 place-items-center rounded-full text-gray-400 transition hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-800 dark:hover:text-gray-300 " +
-                  (kbPickerOpen || kbAttachments.length
+                  (chatPrefsOpen || kbPickerOpen
                     ? "bg-gray-100 text-gray-600 dark:bg-gray-800"
                     : "")
                 }
@@ -5186,53 +5184,27 @@ export function AIChat({
                   <path d="M14.5 4l-5 16" />
                 </svg>
               </button>
-              {kbPickerOpen && (
-                <KbPicker
-                  selected={kbSelectedIds}
-                  onToggle={onKbPickerToggle}
-                  anchorRef={kbAnchorRef}
-                  onClose={() => setKbPickerOpen(false)}
-                />
-              )}
-            </div>
-            {/* 推理模式与 Live2D：独立入口，避免与知识库选择混成功能列表 */}
-            <div className="relative">
-              <button
-                ref={chatPrefsAnchorRef}
-                onClick={() => {
-                  setChatPrefsOpen((v) => !v);
-                  setKbPickerOpen(false);
-                }}
-                className={
-                  "grid h-9 w-9 shrink-0 place-items-center rounded-full text-gray-400 transition hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-800 dark:hover:text-gray-300 " +
-                  (chatPrefsOpen
-                    ? "bg-gray-100 text-gray-600 dark:bg-gray-800"
-                    : "")
-                }
-                title="推理模式与 Live2D"
-                aria-label="推理模式与 Live2D"
-              >
-                <svg
-                  className="h-[18px] w-[18px]"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                >
-                  <path d="M4 7h10M18 7h2M4 17h2M10 17h10" />
-                  <circle cx="16" cy="7" r="2" />
-                  <circle cx="8" cy="17" r="2" />
-                </svg>
-              </button>
               {chatPrefsOpen && (
                 <ChatPreferences
                   mode={searchMode}
                   onModeChange={changeSearchMode}
                   live2dOn={live2dOn}
                   onToggleLive2d={toggleLive2d}
-                  anchorRef={chatPrefsAnchorRef}
+                  selectedKbCount={kbAttachments.length}
+                  onOpenKb={() => {
+                    setChatPrefsOpen(false);
+                    setKbPickerOpen(true);
+                  }}
+                  anchorRef={kbAnchorRef}
                   onClose={() => setChatPrefsOpen(false)}
+                />
+              )}
+              {kbPickerOpen && (
+                <KbPicker
+                  selected={kbSelectedIds}
+                  onToggle={onKbPickerToggle}
+                  anchorRef={kbAnchorRef}
+                  onClose={() => setKbPickerOpen(false)}
                 />
               )}
             </div>

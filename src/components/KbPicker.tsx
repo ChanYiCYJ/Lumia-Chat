@@ -359,23 +359,6 @@ export function KbPicker({
                 已选 {selected.length}
               </span>
             </h2>
-            <button
-              type="button"
-              aria-label="关闭知识库选择"
-              onPointerDown={(event) => event.stopPropagation()}
-              onClick={requestClose}
-              className="grid h-8 w-8 shrink-0 cursor-pointer place-content-center rounded-full text-fg-muted transition hover:bg-sunken hover:text-fg"
-            >
-              <svg
-                className="h-4 w-4"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-              >
-                <path strokeLinecap="round" d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
           </div>
         </div>
 
@@ -426,23 +409,13 @@ export function KbPicker({
         {/* 唯一滚动区域：固定头部/搜索/底部，列表独立滚动 */}
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-1 md:px-2">
           {notes.length === 0 ? (
-            <div className="px-6 py-10 text-center">
-              <p className="text-[13px] text-fg">还没有知识库条目</p>
-              <p className="mt-1 text-[12px] leading-relaxed text-fg-muted">
-                可先在知识库页面创建内容
-              </p>
-            </div>
+            <p className="px-6 py-10 text-center text-[13px] text-fg-muted">
+              暂无条目
+            </p>
           ) : displayRows.length === 0 ? (
-            <div className="px-6 py-10 text-center">
-              <p className="text-[13px] text-fg">没有找到相关条目</p>
-              <button
-                type="button"
-                onClick={() => setQuery("")}
-                className="mt-2 cursor-pointer text-[12px] text-accent"
-              >
-                清空搜索
-              </button>
-            </div>
+            <p className="px-6 py-10 text-center text-[13px] text-fg-muted">
+              未找到匹配条目
+            </p>
           ) : (
             <div className="space-y-0.5">
               {visibleRows.map(({ note, depth }) => (

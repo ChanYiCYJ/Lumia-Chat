@@ -9,12 +9,14 @@ const MODES: { value: SearchMode; label: string; desc: string }[] = [
   { value: "deep", label: "Deep", desc: "联网并生成完整文章（仅此模式）" },
 ];
 
-/** 聊天偏好：推理模式与 Live2D 显示开关，和知识库条目选择分开管理 */
+/** 输入区收缩菜单：保持原有模式 / Live2D / 知识库入口，知识库选择另行弹出 */
 export function ChatPreferences({
   mode,
   onModeChange,
   live2dOn,
   onToggleLive2d,
+  onOpenKb,
+  selectedKbCount,
   anchorRef,
   onClose,
 }: {
@@ -22,6 +24,8 @@ export function ChatPreferences({
   onModeChange: (mode: SearchMode) => void;
   live2dOn: boolean;
   onToggleLive2d: () => void;
+  onOpenKb: () => void;
+  selectedKbCount: number;
   anchorRef: React.RefObject<HTMLButtonElement | null>;
   onClose: () => void;
 }) {
@@ -67,29 +71,10 @@ export function ChatPreferences({
     <>
       <div className="fixed inset-0 z-[100]" onClick={onClose} />
       <section
-        aria-label="聊天偏好"
-        className="fixed z-[110] animate-[kpop_0.2s_var(--ease-soft)] rounded-[18px] border border-line/70 bg-surface p-3 shadow-float"
+        aria-label="聊天选项"
+        className="fixed z-[110] animate-[kpop_0.2s_var(--ease-soft)] rounded-card border border-line bg-surface p-3 shadow-float"
         style={pos ?? { display: "none" }}
       >
-        <div className="mb-2 flex items-center justify-between px-1">
-          <span className="text-[12px] font-medium text-fg-muted">推理模式</span>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="关闭聊天偏好"
-            className="grid h-7 w-7 cursor-pointer place-content-center rounded-full text-fg-muted transition hover:bg-sunken hover:text-fg"
-          >
-            <svg
-              className="h-3.5 w-3.5"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-            >
-              <path strokeLinecap="round" d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          </button>
-        </div>
         <div className="flex items-center gap-1 rounded-control bg-sunken p-1">
           {MODES.map((item) => (
             <button
@@ -99,7 +84,7 @@ export function ChatPreferences({
               title={item.desc}
               aria-pressed={mode === item.value}
               className={
-                "flex flex-1 items-center justify-center rounded-[9px] px-2 py-2 text-xs font-medium transition duration-200 " +
+                "flex flex-1 items-center justify-center rounded-[9px] px-2 py-1.5 text-xs font-medium transition duration-200 " +
                 (mode === item.value
                   ? "bg-surface text-fg shadow-soft"
                   : "text-fg-muted hover:text-fg")
@@ -109,11 +94,8 @@ export function ChatPreferences({
             </button>
           ))}
         </div>
-        <p className="mt-2 px-1 text-[11px] leading-relaxed text-fg-muted">
-          {MODES.find((item) => item.value === mode)?.desc}
-        </p>
-        <div className="mt-2 flex items-center justify-between border-t border-line/50 px-1 pt-3">
-          <span className="text-[13px] text-fg">Live2D 人物</span>
+        <div className="mt-1.5 flex items-center justify-between rounded-xl px-2 py-1.5">
+          <span className="text-sm font-medium text-fg-muted">Live2D</span>
           <button
             type="button"
             role="switch"
@@ -133,6 +115,42 @@ export function ChatPreferences({
             />
           </button>
         </div>
+        <button
+          type="button"
+          onClick={onOpenKb}
+          className="mt-1.5 flex w-full cursor-pointer items-center justify-between rounded-xl px-2 py-2 text-left transition hover:bg-sunken"
+        >
+          <span className="flex items-center gap-2 text-sm font-medium text-fg-muted">
+            <svg
+              className="h-4 w-4"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M4 19.5A2.5 2.5 0 016.5 17H20V4H6.5A2.5 2.5 0 004 6.5v13zM4 19.5A2.5 2.5 0 006.5 17H20"
+              />
+            </svg>
+            知识库条目
+            {selectedKbCount > 0 && (
+              <span className="text-[11px] font-normal text-fg-muted/70">
+                已选 {selectedKbCount}
+              </span>
+            )}
+          </span>
+          <svg
+            className="h-4 w-4 text-fg-muted/70"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+          >
+            <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+          </svg>
+        </button>
       </section>
     </>,
     document.body,
