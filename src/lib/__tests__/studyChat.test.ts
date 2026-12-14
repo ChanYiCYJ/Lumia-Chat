@@ -57,6 +57,25 @@ describe("学习卡片引用（对话内）", () => {
     expect(errorFromToolResult(null)).toBe("生成失败");
   });
 
+  it("草稿卡：收敛条目、丢弃无效项，会话恢复后仍保留", () => {
+    const card = {
+      kind: "draft",
+      subjectId: "s1",
+      nodeId: "n1",
+      draft: [
+        { front: "什么是条件概率？", back: "在事件 B 已发生的条件下 A 发生的概率" },
+        { front: " ", back: "空问题" },
+        { front: "有效问题", back: "" },
+      ],
+    };
+    expect(normalizeStudyCards([card])[0].draft).toEqual([
+      { front: "什么是条件概率？", back: "在事件 B 已发生的条件下 A 发生的概率" },
+    ]);
+    // 没有有效条目的草稿直接丢弃，避免渲染空卡片
+    expect(normalizeStudyCards([{ kind: "draft", draft: [] }])).toEqual([]);
+    expect(reviveStudyCards([card])).toHaveLength(1);
+  });
+
   it("按名字/id 解析科目与知识点（节点可模糊匹配）", () => {
     const s = createSubject("线性代数", "", [
       { title: "向量与线性组合" },
@@ -80,7 +99,7 @@ describe("学习卡片引用（对话内）", () => {
     expect(
       pendingCardForTool("anki_add_cards", { subject: "概率论", node: "条件概率" })
         ?.kind,
-    ).toBe("practice");
+    ).toBe("draft");
     expect(pendingCardForTool("anki_due", {})).toMatchObject({
       kind: "review",
       pending: true,

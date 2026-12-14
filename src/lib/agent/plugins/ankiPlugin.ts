@@ -9,10 +9,10 @@ import { fail, ok } from "./shared";
 import {
   cardsForNode,
   dueCards,
-  addCards,
+  frontKey,
   srsStats,
 } from "../../srs";
-import { resolveNode, resolveSubject, updateNode } from "../../study";
+import { resolveNode, resolveSubject } from "../../study";
 
 function requireSubject(key: string) {
   const s = resolveSubject(key);
@@ -32,11 +32,12 @@ const plugin: AgentPlugin = {
 
   promptLines: () =>
     `- 【复习】用户问「今天要复习什么」：anki_due。到期卡片会直接在对话里显示，用户点评分即可完成复习。
-- 普通练习优先 study_practice（会自动出题建卡）；只有用户明确要求补卡/整理记忆卡时才用 anki_add_cards：front 是具体问题（≤60 字），back 是可判断的答案（≤80 字），一次最多 10 张。
+- 普通练习优先 study_practice；只有用户明确要求补卡/整理记忆卡时才用 anki_add_cards：front 是具体问题（≤60 字），back 是可判断的答案（≤80 字），一次最多 10 张。
+- anki_add_cards 只生成**草稿**，不会写库：草稿在对话卡片里由用户确认保存。说“已生成草稿，确认后进复习队列”，不要说“已添加”。
 - 不要凭空说“已经复习 / 已经记住”：真实评分只发生在卡片里，你只报告到期数量与结果。
 `,
 
-  tools: (ctx) => [
+  tools: () => [
     {
       name: "anki_due",
       label: "查看待复习",
@@ -73,9 +74,9 @@ const plugin: AgentPlugin = {
     },
     {
       name: "anki_add_cards",
-      label: "添加复习卡",
+      label: "生成卡片草稿",
       description:
-        "给某科目/知识点添加问答复习卡。front 是问题，back 是简明答案；同题干自动去重。",
+        "给某科目/知识点生成问答复习卡草稿（不直接写库，由用户在对话卡片里确认保存）。front 是问题，back 是简明答案；与已有题干重复的自动跳过。",
       parameters: {
         type: "object",
         properties: {
@@ -115,20 +116,42 @@ const plugin: AgentPlugin = {
           .filter((c) => c.front.length >= 2 && c.back.length >= 1)
           .slice(0, 10);
         if (!pairs.length) fail("cards 不能为空（front/back 都要写）");
-        const added = addCards(subject.id, node.id, pairs, Date.now(), {
-          type: "chat",
-          sessionId: ctx.sessionId,
+        // 草稿先跟已有卡片比对：重复的直接去掉，避免用户确认时才发现全是重复
+        const existing = new Set(
+          cardsForNode(node.id).map((c) => frontKey(c.front)),
+        );
+        const seen = new Set<string>();
+        const fresh = pairs.filter((c) => {
+          const key = frontKey(c.front);
+          if (existing.has(key) || seen.has(key)) return false;
+          seen.add(key);
+          return true;
         });
-        if (!added) fail("这些题目都已存在，没有新增");
-        if (node.status === "todo") {
-          updateNode(subject.id, node.id, { status: "doing" });
+        const skipped = pairs.length - fresh.length;
+        if (!fresh.length) {
+          return ok(
+            `这些题目在「${subject.name} / ${node.title}」里已经有了，没有新增。可以直接在卡片里复习。`,
+            {
+              card: {
+                kind: "practice",
+                subjectId: subject.id,
+                nodeId: node.id,
+              },
+              skipped,
+            },
+          );
         }
         const total = cardsForNode(node.id).length;
         return ok(
-          `已添加 ${added} 张复习卡到「${subject.name} / ${node.title}」（共 ${total} 张），在卡片里直接评分。`,
+          `已生成 ${fresh.length} 张卡片草稿${skipped ? `（跳过 ${skipped} 张重复）` : ""}，尚未写入复习队列（该知识点现有 ${total} 张）。请用户在卡片里确认保存或丢弃。`,
           {
-            card: { kind: "practice", subjectId: subject.id, nodeId: node.id },
-            added,
+            card: {
+              kind: "draft",
+              subjectId: subject.id,
+              nodeId: node.id,
+              draft: fresh,
+            },
+            skipped,
           },
         );
       },

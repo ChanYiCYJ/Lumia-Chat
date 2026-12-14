@@ -213,6 +213,17 @@ export function parseCards(
   return out;
 }
 
+/**
+ * 题干归一化：忽略大小写、空白与常见标点。
+ * 去重与「草稿是否已保存」判断共用，避免两处各写一套规则。
+ */
+export function frontKey(text: string): string {
+  return (text || "")
+    .toLowerCase()
+    .replace(/\s+/g, "")
+    .replace(/[，。、；：？！,.;:?!"'“”‘’()（）[\]【】<>《》—\-_/\\|]/g, "");
+}
+
 /** 给节点追加卡片；同节点同题干自动去重 */
 export function addCards(
   subjectId: string,
@@ -225,14 +236,12 @@ export function addCards(
   const out = mutateCards((cards) => {
     added = 0;
     const seen = new Set(
-      cards
-        .filter((c) => c.nodeId === nodeId)
-        .map((c) => c.front.trim().toLowerCase()),
+      cards.filter((c) => c.nodeId === nodeId).map((c) => frontKey(c.front)),
     );
     for (const p of pairs) {
       const front = (p.front || "").trim();
       const back = (p.back || "").trim();
-      const key = front.toLowerCase();
+      const key = frontKey(front);
       if (front.length < 2 || !back || seen.has(key)) continue;
       seen.add(key);
       cards.push({

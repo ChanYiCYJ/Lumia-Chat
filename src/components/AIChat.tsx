@@ -423,6 +423,7 @@ const MessageItem = memo(function MessageItem({
   feedbackRating,
   onFeedback,
   busy,
+  sessionId,
   onStudyAsk,
   onOpenStudy,
 }: {
@@ -441,6 +442,8 @@ const MessageItem = memo(function MessageItem({
   onFeedback: (index: number, rating: 1 | -1) => void;
   /** 正在生成回复：卡片动作暂时禁用 */
   busy: boolean;
+  /** 当前会话 id（草稿卡保存时记录来源） */
+  sessionId: string;
   /** 学习卡片动作（回到对话发一条请求） */
   onStudyAsk: (text: string) => void;
   /** 打开学习库（AI 后台数据） */
@@ -541,6 +544,7 @@ const MessageItem = memo(function MessageItem({
                 key={`${c.kind}-${c.subjectId || ""}-${c.nodeId || ""}-${ci}`}
                 card={c}
                 busy={busy}
+                sessionId={sessionId}
                 onAsk={onStudyAsk}
                 onOpen={onOpenStudy}
               />
@@ -4595,6 +4599,7 @@ export function AIChat({
                         feedbackRating={feedbackRatingMap[i] || 0}
                         onFeedback={handleMessageFeedback}
                         busy={loading}
+                        sessionId={activeId}
                         onStudyAsk={handleStudyAsk}
                         onOpenStudy={handleOpenStudy}
                       />

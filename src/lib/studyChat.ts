@@ -11,7 +11,13 @@
 import { loadSubjects, subjectProgress } from "./study";
 import type { StudyNode, StudySubject } from "./study";
 
-export type StudyChatCardKind = "plan" | "lesson" | "practice" | "review";
+export type StudyChatCardKind = "plan" | "lesson" | "practice" | "review" | "draft";
+
+/** 待确认的草稿卡：AI 刚生成、还没进复习队列的问答 */
+export interface StudyDraftItem {
+  front: string;
+  back: string;
+}
 
 export interface StudyChatCardRef {
   kind: StudyChatCardKind;
@@ -21,9 +27,20 @@ export interface StudyChatCardRef {
   pending?: boolean;
   /** 工具失败：卡片内显示一行原因（可点重试） */
   error?: string;
+  /**
+   * 草稿内容：只存在于这条消息里，随会话存储。
+   * 因此草稿天然属于当前对话，切换会话不会串卡；保存后才进入全局复习队列。
+   */
+  draft?: StudyDraftItem[];
 }
 
-const KINDS: StudyChatCardKind[] = ["plan", "lesson", "practice", "review"];
+const KINDS: StudyChatCardKind[] = [
+  "plan",
+  "lesson",
+  "practice",
+  "review",
+  "draft",
+];
 
 /** 会产生对话卡片的工具（onToolEnd 只处理这些） */
 const CARD_TOOLS = new Set([
@@ -45,6 +62,22 @@ function str(v: unknown, max = 64): string | undefined {
   return s ? s.slice(0, max) : undefined;
 }
 
+/** 草稿条目收敛：最多 10 张，front ≥2 字、back ≥1 字 */
+function normalizeDraft(value: unknown): StudyDraftItem[] {
+  if (!Array.isArray(value)) return [];
+  const out: StudyDraftItem[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object") continue;
+    const raw = item as Record<string, unknown>;
+    const front = str(raw.front, 300);
+    const back = str(raw.back, 300);
+    if (!front || front.length < 2 || !back) continue;
+    out.push({ front, back });
+    if (out.length >= 10) break;
+  }
+  return out;
+}
+
 /** 校验/收敛卡片引用（单条消息最多 6 张，避免刷屏） */
 export function normalizeStudyCards(value: unknown): StudyChatCardRef[] {
   if (!Array.isArray(value)) return [];
@@ -55,12 +88,15 @@ export function normalizeStudyCards(value: unknown): StudyChatCardRef[] {
     const kind = KINDS.find((k) => k === raw.kind);
     if (!kind) continue;
     const error = str(raw.error, 120);
+    const draft = kind === "draft" ? normalizeDraft(raw.draft) : [];
+    if (kind === "draft" && !draft.length) continue;
     out.push({
       kind,
       subjectId: str(raw.subjectId),
       nodeId: str(raw.nodeId),
       pending: raw.pending === true,
       ...(error ? { error } : {}),
+      ...(draft.length ? { draft } : {}),
     });
     if (out.length >= 6) break;
   }
@@ -132,8 +168,9 @@ export function pendingCardForTool(
     case "study_teach":
       return { kind: "lesson", subjectId, nodeId, pending: true };
     case "study_practice":
-    case "anki_add_cards":
       return { kind: "practice", subjectId, nodeId, pending: true };
+    case "anki_add_cards":
+      return { kind: "draft", subjectId, nodeId, pending: true };
     case "anki_due":
       return { kind: "review", subjectId, pending: true };
     default:

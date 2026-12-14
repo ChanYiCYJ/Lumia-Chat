@@ -10,24 +10,36 @@
  */
 import { memo, useMemo, useRef, useState } from "react";
 import { FusionMarkdown } from "../lib/FusionMarkdown";
-import { NODE_TYPE_LABEL, loadSubjects, subjectProgress } from "../lib/study";
+import {
+  NODE_TYPE_LABEL,
+  loadSubjects,
+  subjectProgress,
+  updateNode,
+} from "../lib/study";
 import type { StudyNode, StudySubject } from "../lib/study";
 import {
+  addCards,
   cardsForNode,
   cardsForSubject,
   dueCards,
+  frontKey,
   gradeCard,
   intervalLabel,
   loadCards,
 } from "../lib/srs";
 import type { Grade, StudyCard } from "../lib/srs";
-import type { StudyChatCardKind, StudyChatCardRef } from "../lib/studyChat";
+import type {
+  StudyChatCardKind,
+  StudyChatCardRef,
+  StudyDraftItem,
+} from "../lib/studyChat";
 
 const KIND_LABEL: Record<StudyChatCardKind, string> = {
   plan: "学习路线",
   lesson: "课件",
   practice: "练习",
   review: "复习",
+  draft: "待确认卡片",
 };
 
 const PENDING_TEXT: Record<StudyChatCardKind, string> = {
@@ -35,6 +47,7 @@ const PENDING_TEXT: Record<StudyChatCardKind, string> = {
   lesson: "正在生成课件…",
   practice: "正在出题…",
   review: "正在统计到期卡片…",
+  draft: "正在整理卡片…",
 };
 
 const GRADES: { grade: Grade; label: string; cls: string }[] = [
@@ -141,6 +154,176 @@ function MiniReview({ cards }: { cards: StudyCard[] }) {
       {error && (
         <p className="mt-1 text-[10px] text-danger" role="alert">
           {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * 草稿卡：AI 刚生成的问答先按草稿展示，可改、可删单张、可丢弃；
+ * 只有点「保存」才写入复习队列。判断「是否已保存」直接和库里题干比对，
+ * 因此刷新/切回会话后不会重复要求保存，也不需要在会话里额外存状态。
+ */
+function DraftBody({
+  subject,
+  node,
+  items,
+  sessionId,
+  busy,
+  onAsk,
+}: {
+  subject: StudySubject;
+  node: StudyNode;
+  items: StudyDraftItem[];
+  sessionId?: string;
+  busy: boolean;
+  onAsk: (text: string) => void;
+}) {
+  const [rows, setRows] = useState(() =>
+    items.map((it) => ({ front: it.front, back: it.back })),
+  );
+  const [dropped, setDropped] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  // 保存后 +1：重新读库，让「已保存」状态跟上
+  const [tick, setTick] = useState(0);
+
+  const existing = useMemo(
+    () => new Set(cardsForNode(node.id).map((c) => frontKey(c.front))),
+    [node.id, tick],
+  );
+
+  if (dropped) {
+    return (
+      <p className="text-[11px] text-fg-muted">
+        已丢弃这批草稿，复习队列没有变化。
+      </p>
+    );
+  }
+
+  const valid = rows.filter(
+    (r) => r.front.trim().length >= 2 && r.back.trim().length >= 1,
+  );
+  const invalid = rows.length - valid.length;
+  const unsaved = valid.filter((r) => !existing.has(frontKey(r.front)));
+
+  if (!rows.length) {
+    return <p className="text-[11px] text-fg-muted">这次没有可保存的卡片。</p>;
+  }
+  if (!unsaved.length) {
+    return (
+      <div className="flex items-center justify-between gap-2">
+        <p className="min-w-0 flex-1 text-[11px] text-fg-muted">
+          已保存 {valid.length} 张到「{node.title}」，可在复习卡里评分。
+        </p>
+        <button
+          disabled={busy}
+          onClick={() => onAsk(`练习：${subject.name} / ${node.title}`)}
+          className="shrink-0 cursor-pointer text-[10px] text-fg-muted underline underline-offset-2 transition hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          去练习
+        </button>
+      </div>
+    );
+  }
+
+  const updateRow = (i: number, patch: Partial<StudyDraftItem>) => {
+    setRows((prev) =>
+      prev.map((r, idx) => (idx === i ? { ...r, ...patch } : r)),
+    );
+    setNotice(null);
+  };
+  const removeRow = (i: number) => {
+    setRows((prev) => prev.filter((_, idx) => idx !== i));
+    setNotice(null);
+  };
+  const save = () => {
+    if (busy || !unsaved.length) return;
+    const added = addCards(
+      subject.id,
+      node.id,
+      unsaved.map((r) => ({ front: r.front, back: r.back })),
+      Date.now(),
+      { type: "chat", ...(sessionId ? { sessionId } : {}) },
+    );
+    if (added && node.status === "todo") {
+      updateNode(subject.id, node.id, { status: "doing" });
+    }
+    if (!added) setNotice("这些题目已存在，没有新增。");
+    setTick((t) => t + 1);
+  };
+
+  return (
+    <div>
+      <div className="space-y-1.5">
+        {rows.map((r, i) => {
+          const bad = !r.front.trim() || !r.back.trim();
+          const saved = existing.has(frontKey(r.front));
+          return (
+            <div
+              key={i}
+              className="rounded-[6px] border border-line/70 bg-sunken/40 px-2 py-1.5"
+            >
+              <div className="flex items-start gap-1">
+                <input
+                  value={r.front}
+                  onChange={(e) => updateRow(i, { front: e.target.value })}
+                  placeholder="问题"
+                  className="min-w-0 flex-1 bg-transparent text-[12px] font-medium text-fg outline-none placeholder:text-fg-muted/60"
+                />
+                {saved ? (
+                  <span className="shrink-0 text-[9px] text-emerald-600">
+                    已存在
+                  </span>
+                ) : (
+                  <button
+                    onClick={() => removeRow(i)}
+                    title="移除这张"
+                    className="shrink-0 cursor-pointer px-0.5 text-[12px] leading-none text-fg-muted transition hover:text-danger"
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+              <textarea
+                value={r.back}
+                onChange={(e) => updateRow(i, { back: e.target.value })}
+                rows={2}
+                placeholder="答案"
+                className={`mt-1 w-full resize-none bg-transparent text-[11.5px] leading-relaxed outline-none placeholder:text-fg-muted/60 ${
+                  bad ? "text-danger/80" : "text-fg-muted"
+                }`}
+              />
+            </div>
+          );
+        })}
+      </div>
+      <div className="mt-1.5 flex items-center justify-between gap-2">
+        <span className="text-[10px] text-fg-muted tabular-nums">
+          {invalid
+            ? `${invalid} 张问题/答案不完整`
+            : `${unsaved.length} 张待保存`}
+        </span>
+        <div className="flex shrink-0 items-center gap-2">
+          <button
+            disabled={busy}
+            onClick={() => setDropped(true)}
+            className="cursor-pointer text-[10px] text-fg-muted transition hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            丢弃
+          </button>
+          <button
+            disabled={busy || !unsaved.length}
+            onClick={save}
+            className="cursor-pointer rounded-control border border-line px-2.5 py-1 text-[11px] text-fg transition hover:bg-sunken disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            保存到复习队列
+          </button>
+        </div>
+      </div>
+      {notice && (
+        <p className="mt-1 text-[10px] text-danger" role="alert">
+          {notice}
         </p>
       )}
     </div>
@@ -335,12 +518,15 @@ function ReviewBody({
 export const StudyChatCard = memo(function StudyChatCard({
   card,
   busy,
+  sessionId,
   onAsk,
   onOpen,
 }: {
   card: StudyChatCardRef;
   /** 正在生成别的回复：卡片动作先禁用，避免点了没反应 */
   busy: boolean;
+  /** 当前会话 id：保存草稿时写进 source，便于回溯卡片来自哪次对话 */
+  sessionId?: string;
   onAsk: (text: string) => void;
   onOpen: (subjectId?: string) => void;
 }) {
@@ -365,6 +551,7 @@ export const StudyChatCard = memo(function StudyChatCard({
     if (!subject) return "继续学习";
     if (card.kind === "review") return "今天要复习什么";
     if (!node) return `继续学：${subject.name}`;
+    if (card.kind === "draft") return `整理复习卡：${subject.name} / ${node.title}`;
     return card.kind === "practice"
       ? `练习：${subject.name} / ${node.title}`
       : `讲课件：${subject.name} / ${node.title}`;
@@ -412,6 +599,21 @@ export const StudyChatCard = memo(function StudyChatCard({
           <p className="text-[11px] text-fg-muted">
             这张卡片对应的内容已从学习库删除。
           </p>
+        ) : card.kind === "draft" ? (
+          !node || !card.draft?.length ? (
+            <p className="text-[11px] text-fg-muted">
+              没有可保存的草稿（可能已保存或知识点已被删除）。
+            </p>
+          ) : (
+            <DraftBody
+              subject={subject}
+              node={node}
+              items={card.draft}
+              sessionId={sessionId}
+              busy={busy}
+              onAsk={onAsk}
+            />
+          )
         ) : card.kind === "plan" ? (
           <PlanBody subject={subject} busy={busy} onAsk={onAsk} />
         ) : card.kind === "lesson" && node ? (
