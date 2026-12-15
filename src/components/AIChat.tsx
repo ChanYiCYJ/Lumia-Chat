@@ -265,11 +265,29 @@ import {
   parseChoicesFromText,
   resolveChoiceInput,
   savePendingChoice,
+  type ChoiceOption,
 } from "../lib/context/interaction";
+import {
+  buildMemorySection,
+  ingestUserMemory,
+  selectRelevantMemory,
+} from "../lib/context/memory";
+import { completeTurn, createTurn, newId } from "../lib/context/turns";
+import {
+  buildResumeNote,
+  finishCheckpoint,
+  loadCheckpoint,
+  markStaleAsInterrupted,
+  recordCheckpointStep,
+  startCheckpoint,
+} from "../lib/agent/checkpoint";
 
 interface Message {
   role: "user" | "assistant";
   content: string;
+  /** 单条消息唯一标识（turnId 关联同一轮的输入与回复） */
+  id?: string;
+  turnId?: string;
   /** 附加的知识库条目（对话中以卡片展示，AI 上下文仍会注入内容） */
   attachments?: { id: string; title: string; content: string }[];
   /** 学习卡片（课件/练习/复习/路线）：只存引用，内容实时从学习库读取 */
@@ -525,6 +543,8 @@ const MessageItem = memo(function MessageItem({
   collapsible,
   bubble,
   onRetry,
+  choiceOptions,
+  onChooseOption,
 }: {
   m: Message;
   index: number;
@@ -553,6 +573,9 @@ const MessageItem = memo(function MessageItem({
   bubble?: boolean;
   /** 失败消息的重试入口 */
   onRetry?: (index: number) => void;
+  /** 最近一条助手消息给出的结构化选项（点击等同发送选项字母） */
+  choiceOptions?: ChoiceOption[];
+  onChooseOption?: (id: string) => void;
 }) {
   /** 回复中的链接（≥2 时渲染「参考来源」卡；流式中不解析，避免每帧扫描） */
   const sourceLinks = useMemo(
@@ -631,6 +654,28 @@ const MessageItem = memo(function MessageItem({
             <span className="whitespace-pre-wrap">{m.content}</span>
           </>
         )}
+        {/* 结构化选项：点击即发送对应字母，复用统一解析链路，不额外伪造消息 */}
+        {m.role === "assistant" &&
+          !isStreamingMsg &&
+          !m.error &&
+          choiceOptions &&
+          choiceOptions.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {choiceOptions.map((option) => (
+                <button
+                  key={option.id}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onChooseOption?.(option.id)}
+                  className="inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 text-[11px] font-medium text-fg-muted transition duration-150 hover:border-accent/50 hover:text-accent active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <span className="font-semibold">{option.id}</span>
+                  <span className="max-w-[24ch] truncate">{option.label}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
         {/* 最简来源行：只留域名链接，不加卡片边框/网格 */}
         {m.role === "assistant" &&
           !isStreamingMsg &&
@@ -2275,6 +2320,20 @@ export function AIChat({
     }
     return map;
   }, [messages, pageId, streaming]);
+  /**
+   * 最近一条助手消息的结构化待选项：仅当内容指纹与持久化状态一致时展示，
+   * 删除消息/切换话题后不会残留旧选项按钮。
+   */
+  const pendingChoiceForUi = useMemo(() => {
+    if (streaming || loading) return null;
+    const pending = loadPendingChoice(pageId);
+    if (!pending || pending.status !== "pending") return null;
+    const last = messages[messages.length - 1];
+    if (!last || last.role !== "assistant") return null;
+    return contentFingerprint(last.content) === pending.sourceMessageId
+      ? pending
+      : null;
+  }, [messages, pageId, streaming, loading]);
   /** 消息「在 Agent 中打开」：切到产物面板并载入首个 URL（网页会落库成 web 产物） */
   const handleOpenAgent = useCallback((url: string | undefined) => {
     setAgentTab("artifacts");
@@ -3203,14 +3262,24 @@ export function AIChat({
         return;
       }
     }
+    // 失败消息只用于界面提示，不进入 AI 上下文；重试时也不重复插入用户消息
+    const history = messages.filter((m) => !m.error);
+    // 轮次标识：重试时复用原用户消息，普通发送生成新 messageId + turnId
+    const previousUser = opts?.retry
+      ? [...history].reverse().find((m) => m.role === "user")
+      : undefined;
+    const userMessageId = previousUser?.id || newId("msg");
+    const turn = createTurn(pageId, { userMessageId });
     const user: Message = {
       role: "user" as const,
       content: t,
+      id: userMessageId,
+      turnId: previousUser?.turnId || turn.turnId,
       attachments: kbAttachments.length ? kbAttachments : undefined,
     };
-    // 失败消息只用于界面提示，不进入 AI 上下文；重试时也不重复插入用户消息
-    const history = messages.filter((m) => !m.error);
     const allMsgs = opts?.retry ? history : [...history, user];
+    // 长期记忆：只从用户本人明确陈述中抽取（问句、剧情虚构不写入）
+    if (!opts?.retry) ingestUserMemory(pageId, t, userMessageId);
     // 结构化交互状态：用户只回「D」时，结合上一条助手消息的待选项解析成本轮事实，
     // 以 system 级说明注入，不修改用户消息内容。
     const pendingChoice = loadPendingChoice(pageId);
@@ -3285,7 +3354,11 @@ export function AIChat({
       );
     // 跨会话记忆：让新会话也知道其他会话里聊过什么（纯本地拼接，不额外调模型）
     const crossMemoryText = buildCrossSessionDigest(sessions, activeId);
-    const memoryForPrompt = [crossMemoryText, memory]
+    // 分层记忆：用户级长期记忆按相关性检索，仅注入命中的少量条目
+    const memorySection = buildMemorySection(
+      selectRelevantMemory(t, pageId),
+    );
+    const memoryForPrompt = [crossMemoryText, memory, memorySection]
       .filter(Boolean)
       .join("\n\n");
     // 角色模式下 memory 段会被跳过，因此跨会话记忆同时挂到 summary 段（必注入）
@@ -3494,6 +3567,8 @@ export function AIChat({
       agentNativeTools &&
       getToolSupport(effCfg.endpoint, effCfg.model) !== "unsupported";
     let agentUsed = false;
+    /** 本轮 Agent 运行标识（写入 turn 记录，便于回溯） */
+    let agentRunId = "";
     /** 本轮是否生成失败：失败消息保留在原位并展示重试入口 */
     let failed = false;
     /** 本轮实际执行过的工具名（双通道去重依据） */
@@ -3534,9 +3609,19 @@ export function AIChat({
           artifactsBrief: formatArtifactsBrief(listArtifacts(pageId, activeId)),
         });
         // Agent 与 Chat 共用同一份交互状态说明（如「用户选择了 D」），避免工具通道丢失该事实
-        const agentSystemWithTurn = choiceNote
-          ? `${agentSystem}\n\n${choiceNote}`
-          : agentSystem;
+        // 上一轮 Agent 若被中断/失败，checkpoint 里的已执行步骤会作为恢复说明注入，
+        // 避免重复执行已成功的不可逆写操作。
+        const priorCheckpoint = markStaleAsInterrupted(activeId) || loadCheckpoint(activeId);
+        const resumeNote = buildResumeNote(priorCheckpoint);
+        const checkpoint = startCheckpoint({
+          conversationId: pageId,
+          sessionId: activeId,
+          goal: t,
+          turnId: turn.turnId,
+        });
+        const agentSystemWithTurn = [agentSystem, choiceNote, resumeNote]
+          .filter(Boolean)
+          .join("\n\n");
         const res = await runAgentTurn({
           cfg: effCfg,
           systemPrompt: agentSystemWithTurn,
@@ -3617,6 +3702,13 @@ export function AIChat({
             if (l2dEnabled) applyL2dEmotion("thinking");
           },
           onToolEnd: (info) => {
+            // checkpoint 只记录工具名与成败，不落参数，避免敏感内容持久化
+            recordCheckpointStep(activeId, {
+              toolName: info.toolName,
+              isError: !!info.isError,
+              durationMs: info.durationMs,
+              summary: info.isError ? "执行失败" : "执行完成",
+            });
             setToolCalls((prev) =>
               prev.map((tc) =>
                 tc.toolCallId === info.toolCallId
@@ -3661,6 +3753,19 @@ export function AIChat({
             });
           },
         });
+        agentRunId = checkpoint.runId;
+        // 记录运行结果；模型不支持 tools 时本轮回退旧通道，交由后续逻辑收尾
+        if (!res.toolsUnsupported) {
+          finishCheckpoint(
+            activeId,
+            res.aborted
+              ? "interrupted"
+              : res.errorMessage
+                ? "failed"
+                : "completed",
+            res.content,
+          );
+        }
         if (res.toolsUnsupported) {
           // 记住该 endpoint+model 不支持原生 tools，下一轮直接走旧通道
           markToolSupport(effCfg.endpoint, effCfg.model, "unsupported");
@@ -3739,12 +3844,43 @@ export function AIChat({
     // 先让节流器把 latest 固化为最终文本（防止残留帧写入半截内容），
     // 再统一补写失败标记，确保错误状态与最终文本一致。
     upsertAssistant(reply);
+    const assistantMessageId = newId("msg");
+    const assistantTurnId = previousUser?.turnId || turn.turnId;
     updateActive((prev) => {
       const last = prev[prev.length - 1];
       const patch = failed ? { error: true as const } : { error: undefined };
       return last && last.role === "assistant"
-        ? [...prev.slice(0, -1), { ...last, content: reply, ...patch }]
-        : [...prev, { role: "assistant" as const, content: reply, ...patch }];
+        ? [
+            ...prev.slice(0, -1),
+            {
+              ...last,
+              id: assistantMessageId,
+              turnId: assistantTurnId,
+              content: reply,
+              ...patch,
+            },
+          ]
+        : [
+            ...prev,
+            {
+              role: "assistant" as const,
+              id: assistantMessageId,
+              turnId: assistantTurnId,
+              content: reply,
+              ...patch,
+            },
+          ];
+    });
+    // 轮次收尾：把助手消息、Agent runId 与上下文 trace 落盘，供刷新/重试后追溯
+    completeTurn(turn, {
+      assistantMessageId,
+      runId: agentRunId || undefined,
+      failed,
+      contextTrace: {
+        ...recentContext.trace,
+        selectedOptionId: selectedChoice?.id ?? null,
+        pendingChoice: applicableChoice?.sourceMessageId ?? null,
+      },
     });
     // 维护结构化交互状态：本轮回复若给出 A/B/… 选项则记录待选项，否则清理旧状态。
     // 失败回复不改变交互状态，避免错误信息覆盖真实待选项。
@@ -5039,6 +5175,18 @@ export function AIChat({
                             bubble={live2dImmersive}
                             onRetry={retryAssistant}
                             sessionId={activeId}
+                            choiceOptions={
+                              pendingChoiceForUi &&
+                              i === messages.length - 1
+                                ? pendingChoiceForUi.options
+                                : undefined
+                            }
+                            onChooseOption={
+                              pendingChoiceForUi &&
+                              i === messages.length - 1
+                                ? (optionId) => void send(optionId)
+                                : undefined
+                            }
                           />
                         );
                       })}
