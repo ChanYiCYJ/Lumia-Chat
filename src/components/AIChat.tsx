@@ -255,6 +255,17 @@ import type { AgentSettingsProps } from "./SettingsTab";
 import { useToast } from "../lib/toast";
 import { Live2DBackground } from "./Live2DBackground";
 import { ConsentPage } from "./ConsentPage";
+import { buildRecentMessages } from "../lib/context/messages";
+import {
+  buildChoiceInstruction,
+  clearPendingChoice,
+  contentFingerprint,
+  isPendingChoiceApplicable,
+  loadPendingChoice,
+  parseChoicesFromText,
+  resolveChoiceInput,
+  savePendingChoice,
+} from "../lib/context/interaction";
 
 interface Message {
   role: "user" | "assistant";
@@ -1122,6 +1133,7 @@ async function streamChat(
   knowledgeFusion = false,
   notion = "",
   notionIntent = false,
+  turnNote = "",
 ) {
   // skill 模块化：按轮次上下文与开关「just-in-time」组装 system 提示词。
   // 每个功能一个独立 skill 段（搜索/知识库/View/人格/记忆/Live2D），只注入相关段，
@@ -1150,6 +1162,9 @@ async function streamChat(
     ttsMode,
   });
   const t0 = performance.now();
+  // 交互状态（如「用户选择了 D」）属于本轮系统级事实，追加在主 system 之后，
+  // 不伪造用户消息、不写入消息历史，避免展示层出现额外内容。
+  const finalSys = turnNote ? `${sys}\n\n${turnNote}` : sys;
   const res = await fetch(
     cfg.endpoint.replace(/\/+$/, "") + "/chat/completions",
     {
@@ -1161,7 +1176,7 @@ async function streamChat(
       body: JSON.stringify({
         model: cfg.model,
         messages: [
-          { role: "system", content: sys },
+          { role: "system", content: finalSys },
           ...msgs.map((m) => ({ role: m.role, content: m.content })),
         ],
         temperature: 0.7,
@@ -3196,10 +3211,44 @@ export function AIChat({
     // 失败消息只用于界面提示，不进入 AI 上下文；重试时也不重复插入用户消息
     const history = messages.filter((m) => !m.error);
     const allMsgs = opts?.retry ? history : [...history, user];
-    // 知识库保存意图（AI 漏发 [KB-SAVE:] 时前端兜底，保证知识库操作可靠）
+    // 结构化交互状态：用户只回「D」时，结合上一条助手消息的待选项解析成本轮事实，
+    // 以 system 级说明注入，不修改用户消息内容。
+    const pendingChoice = loadPendingChoice(pageId);
+    const applicableChoice =
+      pendingChoice && isPendingChoiceApplicable(pendingChoice, history)
+        ? pendingChoice
+        : null;
+    if (pendingChoice && !applicableChoice) clearPendingChoice(pageId);
+    const selectedChoice = applicableChoice
+      ? resolveChoiceInput(t, { ...applicableChoice, status: "pending" })
+      : null;
+    const choiceNote =
+      applicableChoice && selectedChoice
+        ? buildChoiceInstruction(applicableChoice, selectedChoice)
+        : "";
+    // 选择结果落盘（含来源消息），刷新/重试后仍可追溯；下一轮若给出新选项会被覆盖
+    if (applicableChoice && selectedChoice) {
+      savePendingChoice(pageId, {
+        ...applicableChoice,
+        status: "selected",
+        selectedOptionId: selectedChoice.id,
+      });
+    }
+    // 近期窗口：按条数与字符预算统一裁剪，保证「上一条助手消息 + 本轮输入」不被拆散
+    const recentContext = buildRecentMessages(allMsgs);
+    const recent = recentContext.messages;
+    if (import.meta.env.DEV) {
+      // 上下文可观测：定位「模型为什么不知道某件事」时查看裁剪与交互解析结果
+      console.debug("[context]", {
+        conversationId: pageId,
+        retry: !!opts?.retry,
+        ...recentContext.trace,
+        pendingChoice: applicableChoice?.sourceMessageId ?? null,
+        selectedOptionId: selectedChoice?.id ?? null,
+      });
+    }
     const kbSaveIntent = detectKbSaveIntent(t);
     let summary = "";
-    const recent = allMsgs.length > 6 ? allMsgs.slice(-6) : allMsgs;
     // 用户明确要求保存时，给 AI 强调务必输出 [KB-SAVE:]，并兜底指令只追加到当前用户消息
     const kbInstr = kbSaveIntent
       ? `\n\n（用户明确要求把以上内容保存到知识库。请务必输出工具指令 [KB-SAVE:简短标题]完整内容[/KB-SAVE] 来保存，标题概括主题，内容是完整要点；不要只口头答应。如果你漏发，系统会自动保存。）`
@@ -3484,9 +3533,13 @@ export function AIChat({
           agentNative: true,
           artifactsBrief: formatArtifactsBrief(listArtifacts(pageId, activeId)),
         });
+        // Agent 与 Chat 共用同一份交互状态说明（如「用户选择了 D」），避免工具通道丢失该事实
+        const agentSystemWithTurn = choiceNote
+          ? `${agentSystem}\n\n${choiceNote}`
+          : agentSystem;
         const res = await runAgentTurn({
           cfg: effCfg,
-          systemPrompt: agentSystem,
+          systemPrompt: agentSystemWithTurn,
           history: historyMsgs,
           userText,
           signal: ctrl.signal,
@@ -3650,6 +3703,7 @@ export function AIChat({
           knowledgeFusion,
           notion,
           notionIntent,
+          choiceNote,
         );
         reply = result.content;
       }
@@ -3692,6 +3746,24 @@ export function AIChat({
         ? [...prev.slice(0, -1), { ...last, content: reply, ...patch }]
         : [...prev, { role: "assistant" as const, content: reply, ...patch }];
     });
+    // 维护结构化交互状态：本轮回复若给出 A/B/… 选项则记录待选项，否则清理旧状态。
+    // 失败回复不改变交互状态，避免错误信息覆盖真实待选项。
+    if (!failed) {
+      const nextOptions = parseChoicesFromText(reply);
+      if (nextOptions.length >= 2) {
+        savePendingChoice(pageId, {
+          conversationId: pageId,
+          sourceMessageId: contentFingerprint(reply),
+          sourceSnippet: reply.slice(-400),
+          options: nextOptions,
+          createdAt: Date.now(),
+          status: "pending",
+          selectedOptionId: null,
+        });
+      } else {
+        clearPendingChoice(pageId);
+      }
+    }
 
     // 回复完成后立即后台预合成 TTS（fire-and-forget 写缓存）：自动朗读/手动点朗读时
     // getTtsAudio 命中 in-flight 去重或缓存 → 几乎立即返回，口型从点击那一刻就动
@@ -3979,6 +4051,7 @@ export function AIChat({
               knowledgeFusion,
               notion,
               notionIntent,
+              choiceNote,
             );
             newReply = result.content;
             upsertAssistant(newReply);
