@@ -113,6 +113,33 @@ export function buildCharacterGallery(
     });
   }
 
+  // Studio 新建/导入的角色可能绑定了不在名册与自定义列表里的模型；
+  // 补进画廊，避免「Studio 里建好了却无处进入详情/交流」。
+  for (const character of options.characters ?? []) {
+    const avatarUrl = character.profile.avatarUrl?.trim();
+    const official = character.identity.source === "official";
+    const band =
+      character.profile.series?.trim() ||
+      (official
+        ? "其他"
+        : character.identity.source === "imported"
+          ? "导入"
+          : "我的角色");
+    for (const model of modelKeys(character)) {
+      const key = model.trim();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      entries.push({
+        model: key,
+        name: character.identity.name.trim() || key,
+        band,
+        source: official ? "official" : "custom",
+        characterId: character.identity.characterId,
+        ...(avatarUrl ? { avatarUrl } : {}),
+      });
+    }
+  }
+
   return entries;
 }
 

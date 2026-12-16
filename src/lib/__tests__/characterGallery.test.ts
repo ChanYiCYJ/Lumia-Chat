@@ -27,13 +27,14 @@ function makeCharacter(options: {
   name: string;
   model: string;
   avatarUrl?: string;
+  source?: CharacterRecord["identity"]["source"];
 }): CharacterRecord {
   return {
     schemaVersion: CHARACTER_SCHEMA_VERSION,
     identity: {
       characterId: options.id,
       name: options.name,
-      source: "official",
+      source: options.source ?? "official",
       version: "1.0.0",
       createdAt: "2026-12-17T00:00:00.000Z",
       updatedAt: "2026-12-17T00:00:00.000Z",
@@ -107,6 +108,35 @@ describe("buildCharacterGallery", () => {
     const entries = buildCharacterGallery({ roster: ROSTER });
     expect(entries).toHaveLength(2);
     expect(entries.every((entry) => entry.avatarUrl === undefined)).toBe(true);
+  });
+
+  it("补进 Studio 角色自带的模型，且不重复名册/自定义条目", () => {
+    const studioCharacter = makeCharacter({
+      id: "mine-1",
+      name: "Studio 角色",
+      model: "900_custom",
+      source: "custom",
+    });
+    const entries = buildCharacterGallery({
+      roster: ROSTER,
+      customModels: [{ model: "026_casual", name: "自定义角色" }],
+      characters: [
+        studioCharacter,
+        makeCharacter({ id: "official-021", name: "凑 友希那", model: "021_casual" }),
+      ],
+    });
+    expect(entries.map((entry) => entry.model)).toEqual([
+      "001_casual",
+      "021_casual",
+      "026_casual",
+      "900_custom",
+    ]);
+    expect(entries[3]).toMatchObject({
+      name: "Studio 角色",
+      band: "我的角色",
+      source: "custom",
+      characterId: "mine-1",
+    });
   });
 });
 
