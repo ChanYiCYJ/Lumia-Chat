@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// worker.js 是纯 JS（无 .d.ts），tsc 会报 TS7016；这里只用到 default.fetch。
-// @ts-expect-error worker.js 没有类型声明，测试按运行时契约断言
+// worker.js 的类型来自 worker.d.ts（PR #11 引入），这里只用到 default.fetch。
 import worker from "../../../worker.js";
 
 // ── 测试替身 ────────────────────────────────────────────────────────────────
