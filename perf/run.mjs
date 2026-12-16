@@ -163,6 +163,7 @@ function metricIndex(metrics) {
   for (const item of metrics.longList || []) {
     const s = item.summary;
     index[`longList.${item.messages}.interactiveMs`] = medianOf(s.interactiveMs);
+    index[`longList.${item.messages}.contentReadyMs`] = medianOf(s.contentReadyMs);
     index[`longList.${item.messages}.fcpMs`] = medianOf(s.fcpMs);
     index[`longList.${item.messages}.domNodes`] = medianOf(s.domNodes);
     if (s.scroll) index[`longList.${item.messages}.scroll.fps`] = medianOf(s.scroll.fps);
@@ -267,7 +268,7 @@ function printLongList(items) {
     const s = item.summary;
     const scroll = s.scroll ? `${s.scroll.fps.median} fps / p95 帧 ${s.scroll.p95FrameMs.median}ms` : "未测";
     console.log(
-      `  ${pad(`messages=${item.messages}`, 16)} 可交互 ${pad(`${s.interactiveMs.median} ms`, 10, "right")}  DOM ${pad(s.domNodes.median, 7, "right")}  滚动 ${scroll}`,
+      `  ${pad(`messages=${item.messages}`, 16)} 可交互 ${pad(`${s.interactiveMs.median} ms`, 10, "right")}  Markdown ${pad(`${s.contentReadyMs?.median ?? "-"} ms`, 10, "right")}  资源 ${pad(`${s.markdownAssetEndMs?.median ?? "-"} ms`, 9, "right")}  DOM ${pad(s.domNodes.median, 7, "right")}  滚动 ${scroll}`,
     );
     if (s.longTasks) console.log(`  ${pad("", 16)} 长任务 ${s.longTasks.count.median} 个 / ${s.longTasks.totalMs.median} ms`);
   }

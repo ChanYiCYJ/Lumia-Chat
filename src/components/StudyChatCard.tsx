@@ -9,7 +9,7 @@
  *   - 视觉：一条分隔线 + 文字，不堆彩色胶囊
  */
 import { memo, useMemo, useState } from "react";
-import { FusionMarkdown } from "../lib/FusionMarkdown";
+import { FusionMarkdownLazy } from "../lib/FusionMarkdownLazy";
 import {
   NODE_TYPE_LABEL,
   loadSubjects,
@@ -322,7 +322,7 @@ function LessonBody({
   return (
     <div>
       <div className="chat-md text-[13px] leading-6">
-        <FusionMarkdown content={node.content} />
+        <FusionMarkdownLazy content={node.content} />
       </div>
       <button
         disabled={busy}

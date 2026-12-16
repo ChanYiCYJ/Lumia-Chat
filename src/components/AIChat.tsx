@@ -9,7 +9,7 @@ import {
   Suspense,
 } from "react";
 import { createPortal } from "react-dom";
-import { Link } from "react-router-dom";
+import { AppLink } from "../lib/nav";
 import type { AIChatConfig, Page } from "../lib/types";
 import { useSite } from "../lib/site";
 import { setPageFavicon } from "../lib/api";
@@ -49,7 +49,11 @@ import {
   isSiteDocQuery,
   isKnowledgeFusionQuery,
 } from "../lib/siteDoc";
-import { FusionMarkdown } from "../lib/FusionMarkdown";
+import {
+  FusionMarkdownLazy,
+  isFusionMarkdownLoaded,
+  preloadFusionMarkdown,
+} from "../lib/FusionMarkdownLazy";
 import { ConfirmDialog } from "./ConfirmDialog";
 import {
   isNotionQuery,
@@ -164,10 +168,8 @@ import {
   type ArtifactKind,
   type BrowseArtifactInput,
 } from "../lib/artifacts";
-import { runAgentTurn } from "../lib/agent/piRunner";
-import { toolUi } from "../lib/agent/piTools";
-import { getToolSupport, markToolSupport } from "../lib/agent/capability";
-import { createTagGate } from "../lib/agent/tagBridge";
+// Agent 运行时（pi-agent-core / pi-schema / 插件）改为按需加载：
+// 空会话与纯文本对话都不下载，首次发送或原生工具通道启用时才加载。
 import { KbPicker } from "./KbPicker";
 import { ChatPreferences } from "./ChatPreferences";
 import {
@@ -189,6 +191,7 @@ import {
   emitLive2dState,
   getState,
   loadModel,
+  preloadLive2dCore,
   prepareSpeaking,
   setEmotion as applyL2dModelEmotion,
   setLive2dBusy,
@@ -273,14 +276,6 @@ import {
   selectRelevantMemory,
 } from "../lib/context/memory";
 import { completeTurn, createTurn, newId } from "../lib/context/turns";
-import {
-  buildResumeNote,
-  finishCheckpoint,
-  loadCheckpoint,
-  markStaleAsInterrupted,
-  recordCheckpointStep,
-  startCheckpoint,
-} from "../lib/agent/checkpoint";
 
 interface Message {
   role: "user" | "assistant";
@@ -342,7 +337,7 @@ const MarkdownContent = memo(function MarkdownContent({
   fallback: string;
 }) {
   const cleaned = stripToolCmds(content) || fallback;
-  return <FusionMarkdown content={cleaned} />;
+  return <FusionMarkdownLazy content={cleaned} />;
 });
 
 /**
@@ -2090,6 +2085,10 @@ export function AIChat({
         : "text-[15px]";
   /** TTS 总开关（默认关闭）：关闭时隐藏消息「朗读」按钮，不朗读 */
   const [ttsOn, setTtsOn] = useState<boolean>(() => loadTtsOn());
+  // TTS 开启时提前加载 Live2D 运行时（口型同步与音频播放同一模块），空会话默认不加载
+  useEffect(() => {
+    if (ttsOn) preloadLive2dCore();
+  }, [ttsOn]);
   const toggleTts = () => {
     setTtsOn((v) => {
       saveTtsOn(!v);
@@ -2292,6 +2291,24 @@ export function AIChat({
   /** 消息引用：供稳定反馈回调按索引读取最新消息（避免闭包捕获过期引用） */
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
+  // Markdown 管线按需：空会话不下载；已有消息或开始生成时预取。
+  // 有助手消息时先不挂载列表，等 chunk 就绪后一次性渲染，避免“纯文本 → Markdown”二次布局。
+  const [markdownReady, setMarkdownReady] = useState<boolean>(() => isFusionMarkdownLoaded());
+  const needsMarkdown = messages.some((m) => m.role === "assistant");
+  useEffect(() => {
+    if (!needsMarkdown && !streaming) return;
+    let alive = true;
+    preloadFusionMarkdown()
+      .then(() => {
+        if (alive) setMarkdownReady(true);
+      })
+      .catch(() => {
+        if (alive) setMarkdownReady(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [needsMarkdown, streaming]);
 
   /** 反馈评分缓存：msgHash → rating，跨渲染持久（流式/长会话避免对每条历史消息反复 localStorage 读） */
   const ratingCacheRef = useRef<Map<string, 0 | 1 | -1>>(new Map());
@@ -3563,9 +3580,14 @@ export function AIChat({
     }
     // 原生工具调用通道（pi-agent-core）：默认开启，模型不支持 tools 时自动回退旧 [TAG:] 通道
     const msgIdx = opts?.retry ? history.length : messages.length + 1;
+    // 能力缓存模块很小，但同样按需：关闭原生工具时不加载 Agent 相关 chunk
+    let capability: typeof import("../lib/agent/capability") | null = null;
+    if (agentNativeTools) {
+      capability = await import("../lib/agent/capability").catch(() => null);
+    }
     const nativeEnabled =
-      agentNativeTools &&
-      getToolSupport(effCfg.endpoint, effCfg.model) !== "unsupported";
+      !!capability &&
+      capability.getToolSupport(effCfg.endpoint, effCfg.model) !== "unsupported";
     let agentUsed = false;
     /** 本轮 Agent 运行标识（写入 turn 记录，便于回溯） */
     let agentRunId = "";
@@ -3576,6 +3598,12 @@ export function AIChat({
     try {
       beginStreaming();
       if (nativeEnabled) {
+        // 首次走原生工具通道时才下载 pi-agent-core / 插件 / checkpoint
+        const [runner, tools, checkpointApi] = await Promise.all([
+          import("../lib/agent/piRunner"),
+          import("../lib/agent/piTools"),
+          import("../lib/agent/checkpoint"),
+        ]);
         // 原生工具通道：把完整历史交给 pi-agent-core，由 contextMode 按预算裁剪，
         // 不再只保留最近 6 条（旧逻辑会让 AI 忘掉前文）。
         const injected = injectAttachments(allMsgs);
@@ -3611,9 +3639,10 @@ export function AIChat({
         // Agent 与 Chat 共用同一份交互状态说明（如「用户选择了 D」），避免工具通道丢失该事实
         // 上一轮 Agent 若被中断/失败，checkpoint 里的已执行步骤会作为恢复说明注入，
         // 避免重复执行已成功的不可逆写操作。
-        const priorCheckpoint = markStaleAsInterrupted(activeId) || loadCheckpoint(activeId);
-        const resumeNote = buildResumeNote(priorCheckpoint);
-        const checkpoint = startCheckpoint({
+        const priorCheckpoint =
+          checkpointApi.markStaleAsInterrupted(activeId) || checkpointApi.loadCheckpoint(activeId);
+        const resumeNote = checkpointApi.buildResumeNote(priorCheckpoint);
+        const checkpoint = checkpointApi.startCheckpoint({
           conversationId: pageId,
           sessionId: activeId,
           goal: t,
@@ -3622,7 +3651,7 @@ export function AIChat({
         const agentSystemWithTurn = [agentSystem, choiceNote, resumeNote]
           .filter(Boolean)
           .join("\n\n");
-        const res = await runAgentTurn({
+        const res = await runner.runAgentTurn({
           cfg: effCfg,
           systemPrompt: agentSystemWithTurn,
           history: historyMsgs,
@@ -3664,7 +3693,7 @@ export function AIChat({
           onToken: upsertAssistant,
           onToolStart: (info) => {
             ranTools.add(info.toolName);
-            const ui = toolUi(info.toolName);
+            const ui = tools.toolUi(info.toolName);
             const a = (info.args || {}) as {
               query?: string;
               topic?: string;
@@ -3703,7 +3732,7 @@ export function AIChat({
           },
           onToolEnd: (info) => {
             // checkpoint 只记录工具名与成败，不落参数，避免敏感内容持久化
-            recordCheckpointStep(activeId, {
+            checkpointApi.recordCheckpointStep(activeId, {
               toolName: info.toolName,
               isError: !!info.isError,
               durationMs: info.durationMs,
@@ -3756,7 +3785,7 @@ export function AIChat({
         agentRunId = checkpoint.runId;
         // 记录运行结果；模型不支持 tools 时本轮回退旧通道，交由后续逻辑收尾
         if (!res.toolsUnsupported) {
-          finishCheckpoint(
+          checkpointApi.finishCheckpoint(
             activeId,
             res.aborted
               ? "interrupted"
@@ -3768,7 +3797,7 @@ export function AIChat({
         }
         if (res.toolsUnsupported) {
           // 记住该 endpoint+model 不支持原生 tools，下一轮直接走旧通道
-          markToolSupport(effCfg.endpoint, effCfg.model, "unsupported");
+          capability?.markToolSupport(effCfg.endpoint, effCfg.model, "unsupported");
         } else if (res.aborted) {
           return;
         } else if (res.content) {
@@ -3950,6 +3979,7 @@ export function AIChat({
     const kbCmd = reply.match(/\[(?:KB|OPEN_KB|知识库)(?::\s*([^\]]+))?\]/);
     const kbSaveCmd = parseKbTool(reply);
     // 双通道去重：原生通道已用工具完成的事，不再重复执行同名 [TAG:]
+    const { createTagGate } = await import("../lib/agent/tagBridge");
     const tagGate = createTagGate({ agentUsed, ranTools });
     // 工具卡/内嵌浏览挂到 AI 消息底部（msgIdx 已在发送前算好：用户消息在 messages.length，AI 回复在 +1）
     // 电脑端工具触发后自动打开 Agent 面板；手机端仅展示小卡片，用户点击卡片才打开
@@ -4674,12 +4704,12 @@ export function AIChat({
           <p className="mt-1 text-sm text-fg-muted">
             请联系管理员调整适用范围。
           </p>
-          <Link
+          <AppLink
             to="/"
             className="mt-4 inline-flex min-h-9 items-center text-sm text-accent hover:underline"
           >
             返回首页
-          </Link>
+          </AppLink>
         </div>
       </div>
     );
@@ -4746,12 +4776,12 @@ export function AIChat({
           <p className="mt-1 text-[13px] leading-relaxed text-fg-muted">
             请在后台「AI 管理」中配置模型接口后再使用。
           </p>
-          <Link
+          <AppLink
             to="/"
             className="mt-4 inline-flex min-h-9 items-center text-sm text-accent hover:underline"
           >
             返回首页
-          </Link>
+          </AppLink>
         </div>
       </div>
     );
@@ -5027,7 +5057,7 @@ export function AIChat({
           </div>
         ) : (
           <div className="flex min-w-0 flex-1 items-center gap-2">
-            <Link
+            <AppLink
               to="/"
               className="flex shrink-0 items-center gap-1 rounded-lg px-1.5 py-1 text-gray-500 transition hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-800"
               title="返回首页"
@@ -5046,7 +5076,7 @@ export function AIChat({
                 />
               </svg>
               <span className="hidden text-sm sm:block">返回</span>
-            </Link>
+            </AppLink>
             {avatar && (
               <img
                 src={avatar}
@@ -5138,7 +5168,12 @@ export function AIChat({
                   )
                 ) : (
                   <>
-                    {messages.length > 0 &&
+                    {needsMarkdown && !markdownReady ? (
+                      <div className="py-8 text-center text-xs text-fg-muted">
+                        正在加载消息…
+                      </div>
+                    ) : (
+                      messages.length > 0 &&
                       !(live2dImmersive && showGenerating) &&
                       (live2dImmersive
                         ? learning.status === "idle"
@@ -5189,8 +5224,9 @@ export function AIChat({
                             }
                           />
                         );
-                      })}
+                      }))}
                     {/* 手机沉浸：只展示最新一条消息；生成态在消息原位显示，首字到达即替换 */}
+
                     {live2dImmersive &&
                       showGenerating &&
                       learning.status === "idle" && (

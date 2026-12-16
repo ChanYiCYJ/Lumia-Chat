@@ -227,7 +227,21 @@ export async function measureLongList(browser, server, count, { runLabel = "" } 
   const { contextId, page } = await openApp(browser, server, seeds);
   try {
     await waitForMark(page, "interactive", 45_000);
-    await sleep(300);
+    // Markdown 管线按需加载：等待助手消息真正渲染为 Markdown，再做 DOM/滚动测量
+    if (count > 0) {
+      const expected = Math.ceil(count / 2);
+      await page.waitForFunction(
+        `document.querySelectorAll(".chat-md").length >= ${expected} && document.querySelectorAll("[data-md-pending]").length === 0`,
+        { timeout: 30_000, interval: 30 },
+      );
+      await sleep(150);
+    } else {
+      await sleep(300);
+    }
+    const contentReadyMs = count > 0 ? await page.evaluate("performance.now()") : null;
+    const markdownAssets = await page.evaluate(`performance.getEntriesByType("resource")
+      .filter((r) => r.name.includes("FusionMarkdown") || /\\/assets\\/lib-/.test(r.name))
+      .map((r) => ({ start: r.startTime, end: r.responseEnd }))`);
     const snap = await snapshot(page);
     const metrics = await perfMetrics(page);
     const heapUsage = await heap(page);
@@ -239,9 +253,17 @@ export async function measureLongList(browser, server, count, { runLabel = "" } 
       label: runLabel,
       messages: count,
       interactiveMs: round(snap.marks.interactive || 0, 1),
+      contentReadyMs: contentReadyMs == null ? null : round(contentReadyMs, 1),
+      markdownAssetEndMs: markdownAssets.length
+        ? round(Math.max(...markdownAssets.map((r) => r.end)), 1)
+        : null,
       composerReadyMs: round(snap.marks.composerReady || 0, 1),
       fcpMs: round(snap.paints.find((p) => p.name === "first-contentful-paint")?.start || 0, 1),
-      longTasks: longTaskStats(snap.longTasks, 0, snap.marks.interactive || Infinity),
+      longTasks: longTaskStats(
+        snap.longTasks,
+        0,
+        contentReadyMs ?? snap.marks.interactive ?? Infinity,
+      ),
       domNodes: snap.domNodes,
       messageNodes: snap.messageNodes,
       jsHeapUsedMb: round((metrics.JSHeapUsedSize || 0) / 1024 / 1024, 1),
