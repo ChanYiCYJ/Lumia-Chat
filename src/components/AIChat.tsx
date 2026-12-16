@@ -190,6 +190,7 @@ import {
 } from "../lib/live2d";
 import {
   applyActionCommands,
+  dispose as disposeLive2d,
   emitLive2dState,
   getState,
   loadModel,
@@ -1935,6 +1936,19 @@ export function AIChat({
       }
     });
   }, [l2dEnabled, applyL2dEmotion]);
+  // 关闭 Live2D 开关时释放渲染资源（PIXI app / WebGL 上下文 / 贴图显存）。
+  // 只在 true→false 的切换时触发：挂载时已是关闭态不做任何事（避免误清其他实例）。
+  const l2dWasEnabledRef = useRef(l2dEnabled);
+  useEffect(() => {
+    if (l2dWasEnabledRef.current && !l2dEnabled) {
+      try {
+        disposeLive2d();
+      } catch {
+        /* 释放失败不影响业务 */
+      }
+    }
+    l2dWasEnabledRef.current = l2dEnabled;
+  }, [l2dEnabled]);
   const [agentInitUrl, setAgentInitUrl] = useState<string | undefined>(() => {
     try {
       const s = JSON.parse(
@@ -6438,7 +6452,9 @@ export function AIChat({
         open={articleOpen}
         onClose={() => setArticleOpen(false)}
       />
-      {live2dImmersive && <Live2DBackground />}
+      {/* 注意：沉浸态 Live2D 只在 chatBody 内挂载一次（见上方 live2dImmersive 分支）。
+          这里曾再挂一个 Live2DBackground，两个容器会争用同一个 canvas（后者把 canvas 搬走，
+          前者空白），已移除，保证同一时刻只有一个有效挂载点。 */}
       {storageError && (
         <div
           role="alert"
