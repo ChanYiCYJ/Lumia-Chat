@@ -917,6 +917,10 @@ async function startLoad(clean: string): Promise<void> {
       // WebGL 上下文丢失恢复（P0-4）与帧率/首帧埋点（P0-1）
       bindContextEvents(canvas);
       bindFrameMetrics(app);
+      // 同步 ticker 状态：app 是 autoStart 起来的，这里把「运行中」标记与档位写实，
+      // 否则遮挡/隐藏时 syncTicker 会以为 ticker 没在跑，暂停不生效（P1-1）。
+      tickerRunning = true;
+      syncTicker();
       metrics.measure("renderer-ready", performance.now() - startedAt);
     }
 

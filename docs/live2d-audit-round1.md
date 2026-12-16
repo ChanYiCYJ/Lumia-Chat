@@ -408,3 +408,78 @@ c.getContext('webgl').getExtension('WEBGL_lose_context').loseContext();
 ## 8.4 质量门禁
 
 `npm run check` 全绿：oxlint **0 error**（53 条既有 warning 与本次改动无关）、`tsc -b` + `vite build` 通过、vitest **57 文件 / 879 用例** 通过（新增 `live2dMetrics` 6 例、`live2dVram` 6 例）。
+
+---
+
+# 9. P1 落地结果（同一分支 `feat/live2d-p0` 追加提交）
+
+> 约束未破：`public/lib/live2d*.min.js` 未改、pixi 6.5.10 / pixi-live2d-display 0.4.0 未动、
+> `sharedTicker:true` 与 `internalModel.update` 口型 hook 未动、表情/口型既有逻辑与业务数据结构未动。
+
+## 9.1 改动清单
+
+| 项 | 文件 | 说明 |
+|---|---|---|
+| P1-1 场景化帧率 | `live2dCore.ts`、`live2dMetrics.ts` | `FPS_IDLE=30 / FPS_ACTIVE=60`：动作、表情补间、淡入淡出、拖拽/回正、视线、朗读（含口型同步）期间 `markActive()` 抬到 60fps，窗口结束自动回落 30fps；低端设备恒定 30fps；`ticker.start/stop` 统一由 `syncTicker()` 管理并写实 `tickerRunning` |
+| P1-1 遮挡暂停 | `live2dCore.ts` | 新增 `IntersectionObserver`（只观察当前挂载点）：容器滚出视口/被隐藏即停 ticker，回到视口恢复；配合既有 `visibilitychange`（切后台）；`metrics.recordPause()` 记录暂停时长 |
+| P1-2 运行时懒加载 | `live2dCore.ts` | `RUNTIME_SCRIPTS` 只剩 `live2d.min.js`；`live2dcubismcore.min.js` 改为 `ensureCubism4Core()`，仅当模型是 `.model3.json` 时在 settings 解析后加载 |
+| P1-3 预取分层 | `live2dCore.ts` | 首屏层只预热 neutral（idle）动作，最多 3 个文件；`setEmotion()` 时按需预热该情绪候选（最多 2 个，低端设备跳过）；表情 `.exp.json`（每个 <2 KB）仍整表预热；`warmUrl()` 读 `arrayBuffer()` 统计真实字节并入埋点 `prefetch.tiers` |
+| P1-4 DPR 像素预算 | `live2dCore.ts` | `clampResolution()`：`w×h×res²×4 ≤ 6.4 MB`，大窗口自动降 DPR（下限 0.5）、小面板保留 2x；`applyRenderSize()` 用真实 backing store 二次校验；`refreshVram()` 修正 P0 口径 bug（原先把含 resolution 的 `renderer.width/height` 又乘了一次 `resolution²`，framebuffer 被算大 ~1.28 倍） |
+| P1-4 resize 去抖 | `live2dCore.ts` | `scheduleFit()` 由「rAF 每帧适配」改为 **150 ms trailing 去抖**（`scheduleFit(true)` 供模型就绪/上下文恢复立即适配）；`metrics.recordResize()` 只在实际 resize 时 +1 |
+| P1-5 边缘缓存 | `worker.js`、`proxyGuard.ts` | `/api/live2d/asset/*` → `Cache-Control: public, max-age=31536000, immutable` + `caches.default` 边缘缓存（`ctx.waitUntil` 异步写入，响应带 `X-L2D-Cache: miss/hit`）；`/api/live2d/api/*`（buildData/model.json）→ 1 小时；`proxyHeaders()` 新增可选 `cacheControl`，其它代理行为不变 |
+
+## 9.2 同一口径前后对比（headless Chrome + SwiftShader，Vite dev，bestdori 真实资源）
+
+测量台：同一份 CDP 脚本跑 **基线 b12af60**（`/tmp/l2d-base` worktree，端口 8898）与 **P1 分支**（8899），
+每个场景重载页面、`Network.setCacheDisabled=true`（冷缓存），模型 `001_casual`。
+
+| 指标 | 改动前（b12af60） | 改动后（P1） | 目标 | 结论 |
+|---|---|---|---|---|
+| idle 帧率档位 | 不设上限（p50 帧间隔 **1.3 ms**，≈770 fps 空转） | 30fps 档：p50 **35.7–36.4 ms**（≈28 fps）；5 s 内 idle 帧 **120–139** | idle 帧量 −50% | 60 Hz 真机等价 300 → 150 帧/5s ✅（本环境无上限，降幅更大） |
+| 动效帧率档位 | 同 idle（不设上限） | 60fps 档：p50 **19.7–22.6 ms**（≈45–51 fps），`scene.mode=active`、`fpsCap=60` | 动效 60fps | ✅ |
+| 遮挡（容器移出视口 1.2 s） | 不感知，持续渲染 | 遮挡期间帧数 **1**（≈0），`pausedMs=1133`，回视口后恢复渲染 | 遮挡暂停 | ✅ |
+| 首次开启注入的运行时脚本 | `live2dcubismcore.min.js` 206,492 B（60.0 KiB，**gzip 61,280 B**）+ `live2d.min.js` 129,055 B | 仅 `live2d.min.js`（cubismcore 按 `.model3.json` 懒加载） | −61 kB gzip、少 1 RTT | ✅ 实测脚本请求 2 → 1 |
+| 首屏动作预取字节（001_casual） | 代码意图预热 32 个动作 **497,983 B**（486.3 KB）；实测因 URL 过滤只匹配 `http(s)://`（`assetUrl` 实际返回同源相对路径）**真实预热 0 个动作**（静默失效） | 首屏 2 个 neutral 动作 **24,579 B**（24.0 KB），其余按需 | 486 KB → ≤150 KB | ✅ −95.1% |
+| 首屏动作预取字节（005 / 010_casual） | 262,154 B / 265,908 B | **31,337 B / 40,655 B** | ≤150 KB | ✅ |
+| framebuffer（1440×900，dpr 2） | backing **2880×1800 = 20.7 MB**（埋点口径 79.1 MB，含 P0 双乘 bug） | backing 1627×1017 = **6.31 MB**（分辨率钳到 1.13x） | ≤6.4 MB | ✅ |
+| 连续 15 次尺寸变化（10 ms 间隔） | canvas style 变更 **14 次**、尺寸属性 28 次（每帧一次 fit） | style **1 次**、属性 2 次，`scene.resizes=1` | 15 → 1 | ✅ |
+| 首次开启首帧（热态 runtime 场景） | 6,559 ms（冷编译/冷缓存场景，含 2 个运行时脚本） | **182 ms**（engine 124 / settings 130 / renderer 155 / model 181） | — | 采集链路一致，非本项目标 |
+
+## 9.3 P0 指标回归检查（同一台机器、同一脚本）
+
+| P0 指标 | P0 验收值 | P1 实测 | 结论 |
+|---|---|---|---|
+| 切 10 个角色后贴图显存 | 增量 ≤8 MB | 每一步恒定 **4 MB**（cacheKeys=1），增量 **0** | ✅ 未回退 |
+| 上下文丢失：立绘状态（降级） | ≤300 ms | **140–201 ms**（基线 140–1120 ms） | ✅ 未回退 |
+| 上下文丢失：画布重建 | ≤1.5 s | **1,149–1,190 ms**（基线 1,150–2,127 ms） | ✅ 未回退 |
+| 音频节点 create / disconnect（6 次朗读） | 无泄漏（6/6） | **6 / 6** | ✅ 未回退 |
+| `dispose()` 贴图释放 | 4 MB → 0 | 由既有用例与 P0 脚本覆盖（本轮未改动该路径） | ✅ 未回退 |
+
+## 9.4 未完成项 / 已知偏差
+
+1. **模型 ready 时间不在本轮口径内**：上下文丢失后「新画布就绪」1.15 s 达标，但完整模型重新 ready 在**冷缓存**容器网络下需数秒（基线同样如此）；该段耗时由 bestdori + 代理 RTT 决定，需求上要靠边缘缓存命中（本次已加）与 Cache Storage 预缓存（P2）继续压缩。
+2. **dpr 2 + 1440×900 实测分辨率被钳到 1.13x 而非公式值 1.11x**：PIXI `autoDensity` 按整数像素回写 backing store，实际 6.31 MB 仍在预算内（`applyRenderSize` 有二次校验兜底），但属于「按真实 framebuffer 校准」而非严格等比例。
+3. **遮挡检测仅覆盖「容器不在视口」与「页面隐藏」**：浏览器不提供 OS 级窗口遮挡（被其它应用窗口盖住）的可靠信号；桌面端（WebView2）可另接 `WebView2`/Tauri 的窗口可见性事件，本轮未做。
+4. **边缘缓存只在 Cloudflare Workers 上生效**：本地 `wrangler dev` 可验证 `X-L2D-Cache` 逻辑，但真实命中率需要线上观测；`caches.default` 对不同 PoP 各自为政，首访仍回源。
+5. **帧率数字仍非真机口径**：SwiftShader 软渲染只能验证「档位切换生效（30/60 上限可观测）」，真机 60 Hz/120 Hz 的 idle 帧量、GPU 占用需按 9.5 的方法在 Web/WebView2/Android 上各采一次。
+6. **环境差异**：本轮与 P0 的绝对耗时不可直接横比（P0 的 175–216 ms / 1.25 s 是热缓存 + 轻载会话），因此 9.3 的结论统一用「同一时段基线 vs P1」对比。
+
+## 9.5 复测方法（同口径）
+
+```bash
+# 基线（P0 提交）与 P1 分支各起一个 dev server + 本地网关（/api/live2d 走容器代理拉 bestdori）
+git worktree add /tmp/l2d-base b12af60 && ln -s "$PWD/node_modules" /tmp/l2d-base/node_modules
+(cd /tmp/l2d-base && npx vite --port 5174 --strictPort)   # 基线
+npx vite --port 5173                                      # P1
+python3 /tmp/l2d-gateway.py        # 8899 → 5173
+python3 /tmp/l2d-gateway-base.py   # 8898 → 5174
+
+BASE_URL=http://127.0.0.1:8899 CDP_PORT=9333 node /tmp/l2d-p1-measure.mjs p1
+BASE_URL=http://127.0.0.1:8898 CDP_PORT=9334 node /tmp/l2d-p1-measure.mjs base
+# 观察 idle/active 档位差异需给 Chrome 加 --disable-frame-rate-limit --disable-gpu-vsync（UNCAPPED=1）
+```
+
+## 9.6 质量门禁
+
+`npm run lint` **0 error**（53 条既有 warning）、`tsc --noEmit` 通过、`npm run build` 通过、
+`npm test` **57 文件 / 882 用例** 通过（新增 `live2dMetrics` 场景/预取分层 2 例、`proxyGuard` 缓存头 1 例）。
