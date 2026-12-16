@@ -308,7 +308,7 @@ interface Message {
 import { stripToolCmds } from "../lib/toolCmds";
 import { describeChatError, type ChatErrorKind } from "../lib/chatError";
 import { ThinkingBlock } from "./ThinkingBlock";
-import { loadThinking, saveThinking } from "./thinkingCache";
+import { loadThinkingMs, saveThinkingMs } from "./thinkingCache";
 // 性能优化：低性能设备检测 + 流式更新节流（同一帧/短窗口内合并多次 chunk 更新）
 import {
   createStreamThrottle,
@@ -552,7 +552,6 @@ const MessageItem = memo(function MessageItem({
   bubble,
   onRetry,
   onOpenSettings,
-  thinkingText,
   thinkingMs,
   thinkingStreaming,
   choiceOptions,
@@ -587,9 +586,7 @@ const MessageItem = memo(function MessageItem({
   onRetry?: (index: number) => void;
   /** 失败消息的「打开设置」入口（仅鉴权类失败出现） */
   onOpenSettings?: () => void;
-  /** 思考过程正文（来自展示缓存，不在消息结构里）；流式中由 liveThink 提供 */
-  thinkingText?: string;
-  /** 思考耗时（毫秒）：用于「已思考 N 秒」摘要 */
+  /** 思考耗时（毫秒）：用于「已思考 N 秒」状态行（正文一律不展示） */
   thinkingMs?: number;
   /** 该条消息的思考是否仍在流式进行 */
   thinkingStreaming?: boolean;
@@ -629,9 +626,8 @@ const MessageItem = memo(function MessageItem({
               }`
         }`}
       >
-        {m.role === "assistant" && (thinkingText || thinkingStreaming) && (
+        {m.role === "assistant" && (thinkingStreaming || thinkingMs) && (
           <ThinkingBlock
-            text={thinkingText || ""}
             streaming={thinkingStreaming}
             durationMs={thinkingMs}
             className="mb-1.5"
@@ -2138,9 +2134,9 @@ export function AIChat({
   const [searching, setSearching] = useState(false);
   /** 分段搜索进度（阶段文字 + 子查询进度） */
   const [searchPlan, setSearchPlan] = useState<SearchProgress | null>(null);
-  /** 思考过程（仅展示层）：流式中逐字更新，结束后写入展示缓存，不进消息数据结构 */
-  const [liveThink, setLiveThink] = useState("");
-  const thinkRef = useRef({ text: "", start: 0, paint: 0 });
+  /** 思考状态（仅展示层）：只表达「正在想 / 想了多久」，模型原文不进 DOM / 存储 */
+  const [liveThinking, setLiveThinking] = useState(false);
+  const thinkRef = useRef({ active: false, visible: false, start: 0 });
   /** 当前轮次在对话中展示的搜索结果（auto 折叠结果卡，点击在新标签打开来源，非 view 入口） */
   const [dialogResults, setDialogResults] = useState<
     { title: string; url: string; source: string }[]
@@ -2746,21 +2742,22 @@ export function AIChat({
   }, []);
 
   /** 失败消息重试：原地移除错误消息，复用原用户消息重新生成（不重复插入用户气泡） */
-  /** 思考过程回调：节流写入 state（~160ms），并记录起始时间用于「已思考 N 秒」 */
-  const onThinkChunk = (text: string) => {
+  /** 思考过程回调：只记录「正在思考」与起始时间，模型原文一律丢弃（OOC，不进 DOM/存储） */
+  const onThinkChunk = () => {
     const st = thinkRef.current;
-    if (!st.start) st.start = Date.now();
-    st.text = text;
-    const now = Date.now();
-    if (now - st.paint > 160) {
-      st.paint = now;
-      setLiveThink(text);
+    if (!st.active) {
+      st.active = true;
+      st.start = Date.now();
+    }
+    if (!st.visible) {
+      st.visible = true;
+      setLiveThinking(true);
     }
   };
-  /** 清空本轮的思考展示状态（思考正文已在结束时写入展示缓存） */
+  /** 清空本轮的思考展示状态（耗时已在结束时写入展示缓存） */
   const resetThinking = () => {
-    thinkRef.current = { text: "", start: 0, paint: 0 };
-    setLiveThink("");
+    thinkRef.current = { active: false, visible: false, start: 0 };
+    setLiveThinking(false);
   };
 
   const retryAssistant = useCallback(
@@ -3581,6 +3578,11 @@ export function AIChat({
     // 性能优化：高频 chunk 经 rAF 节流合并（同一帧多次更新只渲一次；低性能设备刷写间隔更长），
     // 避免每个 chunk 都触发整树重渲染 + Markdown 高亮拖垮主线程
     const upsertAssistant = createStreamThrottle((content: string) => {
+      // 正文已开始：思考状态行让位（耗时仍在轮次结束时记录）
+      if (thinkRef.current.visible) {
+        thinkRef.current.visible = false;
+        setLiveThinking(false);
+      }
       updateActive((prev) => {
         const last = prev[prev.length - 1];
         return last && last.role === "assistant"
@@ -4014,14 +4016,10 @@ export function AIChat({
     // 再统一补写失败标记，确保错误状态与最终文本一致。
     upsertAssistant(reply);
     const assistantMessageId = newId("msg");
-    // 思考过程落盘到「展示缓存」（按消息 id 索引，不进消息结构/上下文），
-    // 这样结束后标题行显示「已思考 N 秒」，点开仍可回看。
-    if (thinkRef.current.text.trim()) {
-      saveThinking(
-        assistantMessageId,
-        thinkRef.current.text,
-        thinkRef.current.start ? Date.now() - thinkRef.current.start : undefined,
-      );
+    // 思考只记耗时到「展示缓存」（按消息 id 索引），原文不进消息结构/上下文/存储，
+    // 结束后状态行显示「已思考 N 秒」。
+    if (thinkRef.current.active && thinkRef.current.start) {
+      saveThinkingMs(assistantMessageId, Date.now() - thinkRef.current.start);
     }
     resetThinking();
     const assistantTurnId = previousUser?.turnId || turn.turnId;
@@ -5361,9 +5359,9 @@ export function AIChat({
                           streaming &&
                           i === messages.length - 1 &&
                           m.role === "assistant";
-                        const cachedThink =
+                        const cachedThinkMs =
                           m.role === "assistant" && !isStreamingThis
-                            ? loadThinking(m.id)
+                            ? loadThinkingMs(m.id)
                             : undefined;
                         return (
                           <MessageItem
@@ -5391,14 +5389,9 @@ export function AIChat({
                             bubble={live2dImmersive}
                             onRetry={retryAssistant}
                             onOpenSettings={openSettingsPage}
-                            thinkingText={
-                              isStreamingThis
-                                ? liveThink || undefined
-                                : cachedThink?.text
-                            }
-                            thinkingMs={cachedThink?.ms}
+                            thinkingMs={cachedThinkMs}
                             thinkingStreaming={
-                              isStreamingThis && !!liveThink && loading
+                              isStreamingThis && liveThinking && loading
                             }
                             sessionId={activeId}
                             choiceOptions={
@@ -5428,16 +5421,16 @@ export function AIChat({
                           compact
                         />
                       )}
-                    {/* 思考先到、正文未到：在状态行位置先展示可折叠的思考块 */}
+                    {/* 思考先到、正文未到：只给一行「正在思考…」，不展示模型原文 */}
                     {!live2dImmersive &&
-                      liveThink &&
+                      liveThinking &&
                       streaming &&
                       !(
                         messages.length > 0 &&
                         messages[messages.length - 1].role === "assistant"
                       ) && (
                         <div className="max-w-[72ch] py-1 sm:pl-11">
-                          <ThinkingBlock text={liveThink} streaming />
+                          <ThinkingBlock streaming />
                         </div>
                       )}
                     {/* 桌面：沿用极简状态行（搜索/生成 + 当前动作 + 条数） */}
