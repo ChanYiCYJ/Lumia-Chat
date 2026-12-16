@@ -10,7 +10,8 @@
  * - `runtime`   Phase 4 会话 runtime、切换事务、模型准备端口与会话恢复；
  * - `expression` Phase 5 结构化情绪事件、每模型 Expression/Motion 映射与 Live2D 适配；
  * - `studio`    Phase 6a 角色 Studio 数据/服务层（CRUD、包、版本、AI 草稿、资源）；
- * - `voice`     Phase 7a Voice Engine 合同、状态机、字幕与口型适配。
+ * - `voice`     Phase 7a Voice Engine 合同、状态机、字幕与口型适配；
+ * - `gallery`   Character Gallery 的条目合并与收藏/最近使用本地偏好。
  *
  * 本模块不渲染 UI、不接管 Live2D 运行时、不改会话消息。
  */
@@ -18,6 +19,7 @@
 export * from "./types";
 export * from "./migrate";
 export * from "./store";
+export * from "./gallery";
 export * from "./persona";
 export * from "./knowledge";
 export * from "./session";
