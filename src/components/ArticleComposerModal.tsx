@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
-import { useNavigate } from "react-router-dom";
+import { navigate } from "../lib/nav";
 import { articleApi } from "../lib/api";
 import { useToast } from "../lib/toast";
 
@@ -17,7 +17,7 @@ export function ArticleComposerModal({
   onClose,
 }: ArticleComposerModalProps) {
   const { success, error } = useToast();
-  const navigate = useNavigate();
+
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   const [saving, setSaving] = useState(false);

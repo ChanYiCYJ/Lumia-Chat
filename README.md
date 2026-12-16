@@ -197,7 +197,12 @@ src/
 | `npm run test`       | 运行 Vitest 全量测试            |
 | `npm run lint`       | oxlint 静态检查                 |
 | `npm run dev:worker` | 本地运行 Cloudflare Worker      |
+| `npm run perf:baseline` | 生成性能基线 `perf/baseline.json` |
+| `npm run perf:compare`  | 与基线同口径对比              |
+| `npm run perf:bundle`   | 只测首屏 bundle 与模块体积    |
 | `npm run deploy:cf`  | 构建并部署到 Cloudflare Workers |
+
+性能基线的口径、实测数值与优化建议见 [`docs/perf-baseline.md`](docs/perf-baseline.md)。CI 性能任务为手动/每周定时触发，不阻塞常规 `lint/build/test`。
 
 ## 部署到 Cloudflare Workers
 
