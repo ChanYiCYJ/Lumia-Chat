@@ -812,9 +812,16 @@ export function randomEmotion(): Emotion {
 export async function loadModel(name: string): Promise<void> {
   const clean = (name || "").trim();
   if (!clean) return;
-  if (state.status === "loading") return; // 防并发重复
-  if (state.status === "ready" && state.modelName === clean) return; // 幂等
+  // 同一个模型正在加载/已就绪时幂等返回；不同模型（切换角色）必须放行——
+  // 旧实现只要 status==="loading" 就丢弃请求，加载期间点选的新角色永远不会生效。
+  if (state.modelName === clean && (state.status === "loading" || state.status === "ready"))
+    return;
   await startLoad(clean);
+}
+
+/** 当前是否有可显示的模型帧（用于区分「首次加载」与「切换角色」，避免加载态盖住已有画面） */
+export function hasRenderedModel(): boolean {
+  return !!model;
 }
 
 /** 实际加载流程（loadModel 与上下文重建共用，后者需跳过上面的幂等早退） */
@@ -924,8 +931,6 @@ async function startLoad(clean: string): Promise<void> {
       metrics.measure("renderer-ready", performance.now() - startedAt);
     }
 
-    // 旧模型淡出（不“啪”地消失），新模型就绪后再淡入 → 交叉淡化，无突兀空窗
-    fadeOutOldModel();
     const m = await Live2DModel.from(settings);
     if (loadId !== modelLoadId) {
       // 丢弃的中间态模型：先摘贴图 URL 再销毁并回收显存（否则缓存常驻）
@@ -934,6 +939,9 @@ async function startLoad(clean: string): Promise<void> {
       releaseOwnTextures(staleUrls);
       return;
     }
+    // 旧模型在新模型就绪后才淡出（不“啪”地消失，也不在下载期间留白）→ 交叉淡化，无突兀空窗
+    const hadPrevious = !!model;
+    fadeOutOldModel();
     model = m;
     // 记录本模型贴图 URL：切角色/丢弃时据此精确回收 TextureCache
     currentTextureUrls = collectTextureUrls(m);
@@ -963,13 +971,13 @@ async function startLoad(clean: string): Promise<void> {
     }
     lastFitW = 0; // 强制下次 fit 执行（新模型按新尺寸适配）
     lastFitH = 0;
-    // 先置透明再加入舞台：避免 addChild 到 fadeModelIn 首帧之间 PIXI 渲染一帧不透明角色（加载完成后闪一下）
+    // 首次加载：直接以不透明加入（加载态撤下的同一帧就能看到角色，避免 340ms 淡入造成“空白闪烁”）；
+    // 切换角色：alpha 0 淡入，与旧模型交叉淡化。
     try {
-      m.alpha = 0;
+      m.alpha = hadPrevious ? 0 : 1;
     } catch {}
     app.stage.addChild(m);
-    // 角色切换/首次加载淡入（不生硬）
-    fadeModelIn(m);
+    if (hadPrevious) fadeModelIn(m);
 
     // 禁用自动空闲动作：否则空闲动画每帧覆盖表情参数，表情看不出变化
     try {
