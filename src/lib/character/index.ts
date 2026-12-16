@@ -5,7 +5,8 @@
  * - `migrate`   旧 Live2D 数据 → 统一角色模型的纯函数；
  * - `store`     localStorage 读写、幂等迁移与回滚；
  * - `persona`   Phase 2 Persona Engine（四层提示词装配 + 用户覆盖）；
- * - `knowledge` Phase 2 Character Knowledge Engine（L1/L2/L3 + 统一检索）。
+ * - `knowledge` Phase 2 Character Knowledge Engine（L1/L2/L3 + 统一检索）；
+ * - `session` / `memory` Phase 3 会话角色状态与关系记忆（Agent 工具使用）。
  *
  * 本模块不渲染 UI、不接管 Live2D 运行时、不改会话消息。
  */
@@ -15,3 +16,5 @@ export * from "./migrate";
 export * from "./store";
 export * from "./persona";
 export * from "./knowledge";
+export * from "./session";
+export * from "./memory";
