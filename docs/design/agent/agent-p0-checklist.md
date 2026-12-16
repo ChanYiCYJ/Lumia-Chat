@@ -147,7 +147,7 @@ P0 允许用 props 注入演示数据，但必须满足：
 
 ---
 
-## 4. 验收截图（提交到 `docs/design/screenshots/`）
+## 4. 验收截图（提交到 `docs/design/agent/screenshots/`）
 
 | 文件名 | 视口 | 内容 |
 | --- | --- | --- |

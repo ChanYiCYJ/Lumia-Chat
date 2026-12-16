@@ -64,7 +64,7 @@
 
 **不采用**：不引入 Tailwind（现有 754 行原生 CSS + 无构建插件，引入等于重建构建链）；不引入 `motion/react`（包体积与 Electron 首屏不值得）；不复制 registry 组件源码（全是 Tailwind 类名，转写成本高于按结构重写）。
 
-**保留的义务**：`docs/design/LICENSE-TONE-UI.txt` 与文件头声明。
+**保留的义务**：`docs/design/agent/LICENSE-TONE-UI.txt` 与文件头声明。
 
 ---
 

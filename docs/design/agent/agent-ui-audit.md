@@ -2,7 +2,7 @@
 
 - 审计对象：`ChanYiCYJ/Lumia-agent` `main` @ `006e1f3`（2026-12-17 00:57 +08:00）
 - 审计方式：只读 clone + `npm ci --ignore-scripts`（跳过 node-pty 原生构建）+ 本地 Vite 渲染 + 假桌面桥注入 + headless Chrome / CDP 截图与 DOM 度量
-- 证据：`docs/design/screenshots/agent-*.png`（1180×780 实际窗口、1440×900、900×620 最小窗口）
+- 证据：`docs/design/agent/screenshots/agent-*.png`（1180×780 实际窗口、1440×900、900×620 最小窗口）
 - 约束：**未修改任何仓库源码**；假桥仅存在于临时 harness，不进入仓库
 
 > 说明：本文只描述现状与问题，不包含设计方案。设计方案见 `agent-design-system.md`。
