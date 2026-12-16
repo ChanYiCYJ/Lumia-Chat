@@ -55,7 +55,7 @@ export function LearningCard({
   const done = s.status === "completed";
 
   const header = (
-    <div className="flex items-center gap-2 text-[10px] text-fg-muted">
+    <div className="flex items-center gap-2 text-xs text-fg-muted">
       <span className="min-w-0 flex-1 truncate font-medium text-fg/90">
         {s.title}
       </span>
@@ -64,7 +64,7 @@ export function LearningCard({
       </span>
       <button
         onClick={() => endLearning(conversationId)}
-        className="shrink-0 rounded-md px-1 py-0.5 text-[10px] text-fg-muted/70 transition hover:bg-sunken hover:text-fg"
+        className="shrink-0 rounded-md px-1 py-0.5 text-xs text-fg-faint transition hover:bg-sunken hover:text-fg"
         title="结束本轮学习"
       >
         结束
@@ -79,7 +79,7 @@ export function LearningCard({
         <p className="mt-2 text-[13px] leading-relaxed text-fg">
           本轮完成 {s.ratings} 张卡片，复习记录已保存。
         </p>
-        <p className="mt-1 text-[11px] text-fg-muted">
+        <p className="mt-1 text-xs text-fg-muted">
           可以继续向 Agent 提问，或结束本轮学习。
         </p>
         <button
@@ -96,7 +96,7 @@ export function LearningCard({
     return (
       <div className="rounded-card border border-line/60 bg-surface p-3">
         {header}
-        <p className="mt-2 text-[11px] text-fg-muted">
+        <p className="mt-2 text-xs text-fg-muted">
           当前卡片已不在复习库中，请结束本轮后重新开始。
         </p>
       </div>
@@ -123,7 +123,7 @@ export function LearningCard({
       {!s.revealed ? (
         <button
           onClick={() => revealAnswer(conversationId)}
-          className="mt-2 w-full cursor-pointer rounded-control border border-line bg-sunken/50 py-2 text-[11.5px] font-medium text-fg transition duration-150 hover:bg-sunken hover:text-fg"
+          className="mt-2 w-full cursor-pointer rounded-control border border-line bg-sunken/50 py-2 text-xs font-medium text-fg transition duration-150 hover:bg-sunken hover:text-fg"
         >
           显示答案
         </button>
@@ -139,14 +139,14 @@ export function LearningCard({
                   g.cls
                 }
               >
-                <span className="block text-[11px] font-medium">{g.label}</span>
-                <span className="block text-[9px] tabular-nums opacity-70">
+                <span className="block text-xs font-medium">{g.label}</span>
+                <span className="block text-xs tabular-nums opacity-70">
                   {intervalLabel(card, g.grade)}
                 </span>
               </button>
             ))}
           </div>
-          <div className="mt-1.5 flex items-center justify-between text-[10px] text-fg-muted/70">
+          <div className="mt-1.5 flex items-center justify-between text-xs text-fg-faint">
             <span className="truncate pr-2">
               {s.feedback || "按实际回忆程度选择"}
             </span>

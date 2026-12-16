@@ -18,11 +18,11 @@ function Section({
   return (
     <section>
       <div className="mb-1.5 flex items-center justify-between">
-        <h3 className="text-[10px] font-semibold uppercase tracking-wider text-fg-muted">
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-muted">
           {title}
         </h3>
         {count != null && (
-          <span className="text-[10px] text-fg-muted">{count}</span>
+          <span className="text-xs text-fg-muted">{count}</span>
         )}
       </div>
       {children}
@@ -44,10 +44,10 @@ function LinkRow({
       onClick={onClick}
       disabled={!exists}
       className={
-        "flex w-full items-center gap-1.5 rounded-[6px] px-1.5 py-1 text-left text-[11px] transition " +
+        "flex w-full items-center gap-1.5 rounded-[6px] px-1.5 py-1 text-left text-xs transition " +
         (exists
           ? "cursor-pointer text-fg hover:bg-sunken"
-          : "cursor-default text-fg-muted/60 line-through")
+          : "cursor-default text-fg-faint line-through")
       }
       title={exists ? "打开页面" : "页面不存在"}
     >
@@ -93,7 +93,7 @@ export function KbInsightPanel({
 
   return (
     <aside className="hidden w-64 shrink-0 flex-col overflow-y-auto border-l border-line bg-surface p-3 lg:flex">
-      <div className="flex items-center gap-1.5 rounded-control border border-line bg-sunken px-2 py-1">
+      <div className="flex items-center gap-1.5 rounded-control border border-border-control bg-sunken px-2 py-1">
         <svg
           className="h-3.5 w-3.5 shrink-0 text-fg-muted"
           viewBox="0 0 24 24"
@@ -108,13 +108,13 @@ export function KbInsightPanel({
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder="全文搜索…"
-          className="min-w-0 flex-1 bg-transparent text-[11px] text-fg outline-none placeholder:text-fg-muted"
+          className="min-w-0 flex-1 bg-transparent text-xs text-fg outline-none placeholder:text-fg-muted"
         />
       </div>
       {q.trim() && (
         <div className="mt-1.5 space-y-1">
           {hits.length === 0 && (
-            <p className="px-1 text-[10px] text-fg-muted">没有匹配内容</p>
+            <p className="px-1 text-xs text-fg-muted">没有匹配内容</p>
           )}
           {hits.map((h) => (
             <button
@@ -122,11 +122,11 @@ export function KbInsightPanel({
               onClick={() => onOpen(h.entry.id)}
               className="w-full cursor-pointer rounded-[8px] border border-line bg-surface px-2 py-1.5 text-left transition hover:bg-sunken"
             >
-              <div className="truncate text-[11px] font-medium text-fg">
+              <div className="truncate text-xs font-medium text-fg">
                 {h.entry.name}
               </div>
               {h.snippet && (
-                <div className="mt-0.5 line-clamp-2 text-[10px] leading-snug text-fg-muted">
+                <div className="mt-0.5 line-clamp-2 text-xs leading-snug text-fg-muted">
                   {h.snippet}
                 </div>
               )}
@@ -148,7 +148,7 @@ export function KbInsightPanel({
                 />
               ))
             ) : (
-              <p className="px-1 text-[10px] text-fg-muted">
+              <p className="px-1 text-xs text-fg-muted">
                 还没有页面链接到这里
               </p>
             )}
@@ -158,7 +158,7 @@ export function KbInsightPanel({
             count={graph.outgoing.length + graph.dead.length}
           >
             {graph.outgoing.length === 0 && graph.dead.length === 0 && (
-              <p className="px-1 text-[10px] text-fg-muted">
+              <p className="px-1 text-xs text-fg-muted">
                 用 [[页面名]] 建立双链
               </p>
             )}
@@ -180,7 +180,7 @@ export function KbInsightPanel({
       <div className="mt-4">
         <Section title="最近更新">
           {recent.length === 0 ? (
-            <p className="px-1 text-[10px] text-fg-muted">暂无页面</p>
+            <p className="px-1 text-xs text-fg-muted">暂无页面</p>
           ) : (
             recent.map((e) => (
               <LinkRow
@@ -197,7 +197,7 @@ export function KbInsightPanel({
       <div className="mt-4">
         <Section title="标签" count={tags.length}>
           {tags.length === 0 ? (
-            <p className="px-1 text-[10px] text-fg-muted">
+            <p className="px-1 text-xs text-fg-muted">
               在正文里写 #标签 即可
             </p>
           ) : (
@@ -206,7 +206,7 @@ export function KbInsightPanel({
                 <button
                   key={t.tag}
                   onClick={() => onTag?.(t.tag)}
-                  className="cursor-pointer rounded-full border border-line bg-sunken px-2 py-0.5 text-[10px] text-fg-muted transition hover:text-fg"
+                  className="cursor-pointer rounded-full border border-line bg-sunken px-2 py-0.5 text-xs text-fg-muted transition hover:text-fg"
                 >
                   #{t.tag} {t.count > 1 ? `·${t.count}` : ""}
                 </button>
@@ -218,12 +218,12 @@ export function KbInsightPanel({
 
       <div className="mt-4 rounded-control border border-line bg-sunken p-2">
         <div className="flex items-center justify-between">
-          <span className="text-[10px] font-semibold text-fg-muted">
+          <span className="text-xs font-semibold text-fg-muted">
             Notion 同步
           </span>
           <span
             className={
-              "text-[10px] " +
+              "text-xs " +
               (notionReady
                 ? "text-emerald-600 dark:text-emerald-400"
                 : "text-fg-muted")
@@ -237,15 +237,15 @@ export function KbInsightPanel({
             <button
               disabled={syncing}
               onClick={onSync}
-              className="mt-1.5 w-full cursor-pointer rounded-control border border-line bg-surface px-2 py-1 text-[10px] text-fg-muted transition hover:text-fg disabled:opacity-50"
+              className="mt-1.5 w-full cursor-pointer rounded-control border border-line bg-surface px-2 py-1 text-xs text-fg-muted transition hover:text-fg disabled:opacity-50"
             >
               {syncing ? "同步中…" : `同步 ${unsyncedCount} 条到 Notion`}
             </button>
           ) : (
-            <p className="mt-1 text-[10px] text-fg-muted">全部已同步</p>
+            <p className="mt-1 text-xs text-fg-muted">全部已同步</p>
           )
         ) : (
-          <p className="mt-1 text-[10px] leading-relaxed text-fg-muted">
+          <p className="mt-1 text-xs leading-relaxed text-fg-muted">
             设置 → Notion 填 Token 后自动双向同步
           </p>
         )}

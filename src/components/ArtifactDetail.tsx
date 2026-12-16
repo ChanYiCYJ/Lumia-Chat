@@ -302,7 +302,7 @@ export const ArtifactDetail = memo(function ArtifactDetail({
   return (
     <article className="flex min-h-full flex-col">
       {/* 顶部：返回 + 产物 + 常用操作 / 更多菜单 */}
-      <header className="sticky top-0 z-20 flex h-11 shrink-0 items-center gap-1 border-b border-line/50 bg-surface px-2">
+      <header className="sticky top-0 z-[var(--z-content)] flex h-11 shrink-0 items-center gap-1 border-b border-line/50 bg-surface px-2">
         {onBack ? (
           <ToolButton label="返回产物列表" onClick={onBack}>
             <path d="M15 18l-6-6 6-6" />
@@ -310,7 +310,7 @@ export const ArtifactDetail = memo(function ArtifactDetail({
         ) : (
           <span className="w-2" />
         )}
-        <span className="text-[11.5px] font-medium text-fg-muted">产物</span>
+        <span className="text-xs font-medium text-fg-muted">产物</span>
         <div className="ml-auto flex items-center gap-0.5">
           {hasText && (
             <ToolButton
@@ -361,7 +361,7 @@ export const ArtifactDetail = memo(function ArtifactDetail({
               {menuOpen && (
                 <div
                   role="menu"
-                  className="absolute right-0 top-[calc(100%+4px)] z-30 w-40 overflow-hidden rounded-lg border border-line bg-surface p-1 shadow-[0_10px_28px_-10px_rgba(0,0,0,0.22)]"
+                  className="absolute right-0 top-[calc(100%+4px)] z-[var(--z-dropdown)] w-40 overflow-hidden rounded-lg border border-line bg-surface p-1 shadow-[0_10px_28px_-10px_rgba(0,0,0,0.22)]"
                 >
                   {menuItems.map((item, i) => (
                     <button
@@ -402,11 +402,11 @@ export const ArtifactDetail = memo(function ArtifactDetail({
           <h1 className="break-words text-[19px] font-semibold leading-[1.45] tracking-[-0.01em] text-fg">
             {artifact.title || "未命名产物"}
           </h1>
-          <p className="mt-1.5 text-[10.5px] text-fg-muted">{meta}</p>
+          <p className="mt-1.5 text-xs text-fg-muted">{meta}</p>
 
           {/* 网页产物：阅读 / 原网页（纯文字切换，不再套卡片） */}
           {artifact.kind === "web" && pageUrl && (
-            <div className="mt-3 flex items-center gap-3 text-[11.5px]">
+            <div className="mt-3 flex items-center gap-3 text-xs">
               {(
                 [
                   ["read", "阅读"],
@@ -427,7 +427,7 @@ export const ArtifactDetail = memo(function ArtifactDetail({
                   {label}
                 </button>
               ))}
-              <span className="min-w-0 flex-1 truncate text-right text-[10px] text-fg-muted">
+              <span className="min-w-0 flex-1 truncate text-right text-xs text-fg-muted">
                 {hostOf(pageUrl)}
               </span>
             </div>
@@ -443,7 +443,7 @@ export const ArtifactDetail = memo(function ArtifactDetail({
               referrerPolicy="no-referrer"
               className="h-[62vh] min-h-[360px] w-full rounded-control border border-line bg-white"
             />
-            <p className="px-0.5 text-[10px] leading-relaxed text-fg-muted">
+            <p className="px-0.5 text-xs leading-relaxed text-fg-muted">
               若预览区空白或提示拒绝连接，说明该站点禁止被嵌入，请从右上角
               ⋯ 菜单打开原网页。
             </p>
@@ -470,7 +470,7 @@ export const ArtifactDetail = memo(function ArtifactDetail({
         ) : hasText ? (
           <PanelMarkdown content={artifact.content} />
         ) : (
-          <p className="py-10 text-center text-[11.5px] text-fg-muted">
+          <p className="py-10 text-center text-xs text-fg-muted">
             这个产物还没有正文
           </p>
         )}
@@ -478,7 +478,7 @@ export const ArtifactDetail = memo(function ArtifactDetail({
         {/* 参考来源：放在正文之后，轻量列表而非卡片堆叠 */}
         {sources.length > 0 && (
           <section className="mt-8 border-t border-line/50 pt-4">
-            <h2 className="text-[10.5px] font-medium text-fg-muted">
+            <h2 className="text-xs font-medium text-fg-muted">
               参考来源 · {sources.length}
             </h2>
             <ul className="mt-1 divide-y divide-line/40">
@@ -493,7 +493,7 @@ export const ArtifactDetail = memo(function ArtifactDetail({
                     <span className="min-w-0 flex-1 truncate text-[12px] text-fg group-hover:underline">
                       {s.title || s.url}
                     </span>
-                    <span className="shrink-0 text-[10px] text-fg-muted">
+                    <span className="shrink-0 text-xs text-fg-muted">
                       {hostOf(s.url)}
                     </span>
                   </a>

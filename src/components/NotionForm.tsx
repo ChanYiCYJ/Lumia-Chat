@@ -130,7 +130,7 @@ export function NotionForm() {
             autoComplete="off"
             spellCheck={false}
             placeholder="ntn_…"
-            className="w-full rounded-control border border-line bg-surface py-2 pl-3 pr-9 text-sm text-fg outline-none transition placeholder:text-fg-muted/70 focus:border-accent focus:ring-2 focus:ring-accent/15"
+            className="w-full rounded-control border border-border-control bg-surface py-2 pl-3 pr-9 text-sm text-fg outline-none transition placeholder:text-fg-faint focus:border-accent focus:ring-2 focus:ring-accent/15"
           />
           <button
             type="button"

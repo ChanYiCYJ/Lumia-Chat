@@ -55,7 +55,7 @@ export function ConsentPage({
               <p className="truncate text-[13px] font-medium text-fg">
                 {botName}
               </p>
-              <p className="text-[11.5px] text-fg-muted">AI 陪伴与学习助手</p>
+              <p className="text-xs text-fg-muted">AI 陪伴与学习助手</p>
             </div>
           </div>
 
@@ -208,7 +208,7 @@ export function ConsentPage({
           >
             同意并继续
           </button>
-          <p className="mt-2 text-center text-[11px] leading-4 text-fg-muted/80">
+          <p className="mt-2 text-center text-xs leading-4 text-fg-faint">
             {canContinue
               ? "可随时在浏览器中清除本机数据"
               : "请先确认以上两项说明"}

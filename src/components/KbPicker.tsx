@@ -84,7 +84,7 @@ const KbRow = memo(function KbRow({
         </svg>
       </span>
       {note.notionId && (
-        <NotionIcon className="h-3.5 w-3.5 shrink-0 text-fg-muted/60" />
+        <NotionIcon className="h-3.5 w-3.5 shrink-0 text-fg-faint" />
       )}
       <span
         className={
@@ -314,7 +314,7 @@ export function KbPicker({
         aria-hidden="true"
         onClick={requestClose}
         className={
-          "fixed inset-0 z-[100] " +
+          "fixed inset-0 z-[var(--z-popover)] " +
           (isMobile
             ? "bg-black/20 backdrop-blur-[2px] " +
               (closing
@@ -328,7 +328,7 @@ export function KbPicker({
         aria-modal="true"
         aria-label="选择知识库条目"
         className={
-          "fixed z-[110] flex min-h-0 flex-col overflow-hidden " +
+          "fixed z-[var(--z-popover)] flex min-h-0 flex-col overflow-hidden " +
           (isMobile
             ? "inset-x-0 rounded-t-[24px] border-t border-line/60 bg-surface/95 shadow-float backdrop-blur-xl " +
               (closing
@@ -383,7 +383,7 @@ export function KbPicker({
               }}
               placeholder="搜索条目"
               aria-label="搜索知识库条目"
-              className="min-w-0 flex-1 bg-transparent text-[13px] text-fg outline-none placeholder:text-fg-muted/80"
+              className="min-w-0 flex-1 bg-transparent text-[13px] text-fg outline-none placeholder:text-fg-faint"
             />
             {query && (
               <button

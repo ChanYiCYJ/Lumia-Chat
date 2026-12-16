@@ -47,7 +47,7 @@ export function PowerlineFooter({
   return (
     <div
       className={
-        "flex min-w-0 items-center justify-center gap-1.5 overflow-hidden text-[10.5px] leading-4 text-fg-muted/80 " +
+        "flex min-w-0 items-center justify-center gap-1.5 overflow-hidden text-xs leading-4 text-fg-faint " +
         className
       }
       title="模型 · 模式 · 上下文 token · 提示词缓存命中 · 待办"

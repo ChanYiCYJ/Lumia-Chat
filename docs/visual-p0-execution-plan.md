@@ -338,15 +338,40 @@ const Select = lazy(() => import("./ui-primitives/Select"));
 
 ## 7. 剩余待办：交给前端开发的清单
 
-### P0 收尾（本分支内可直接做，建议 1 个 PR）
+### 7.0 P0 收尾实测（已完成，同一分支）
+
+| # | 事项 | 实际执行 | 结果 |
+| :--- | :--- | :--- | :--- |
+| 1 | <12px 字号清零 | **214 处**（`text-[9/9.5/10/10.5/11/11.5px]`，含 `sm:`/`max-sm:` 前缀变体）→ `text-xs`；`index.css` 里 2 处 `font-size: 10px`（知识库树拖放条、移动标记）→ 12px | `grep` 计数 **0** |
+| 2 | `text-fg-muted/NN` 透明度写法 | **34 处** → `text-fg-faint`（含 `placeholder:`/`hover:` 等变体） | 计数 **0**，无 `text-xs text-xs` 重复类 |
+| 3 | 表单边界 3:1 | **7 处真正的输入类控件**：`ui.tsx inputCls`、`McpSettings` 的 `inputCls`+传输方式 select、`NotionForm` Token、`AIChat` 会话重命名 input、`AgentPanel` 知识库搜索框、`KbInsightPanel` 搜索框 | 见下方说明 |
+| 4 | z-index 收敛 | 组件内 **30 处** 数字 z 全部改为 `z-[var(--z-*)]`；`index.css` 的 `.kimo-kb-tree-menu` 改 `--z-dropdown` | 组件内数字 `z-[N]` 计数 **0** |
+| 5 | `--color-line` 与控件解耦 | 已通过第 3 项达成（控件走 `border-control`，`line` 只做分隔线） | 视觉复查通过 |
+
+**z-index 映射表（本次统一执行）**：
+
+| 原值 | 新令牌 | 用途 |
+| :--- | :--- | :--- |
+| `z-0` | `--z-base` | 背景/装饰层 |
+| `z-10` | `--z-sticky` | 吸顶工具栏、内容重排 |
+| `z-20` | `--z-content` | 页内浮标、吸顶头 |
+| `z-30` | `--z-dropdown` | 页内下拉菜单、浮提示 |
+| `z-40` / `z-[100]` | `--z-backdrop` / `--z-popover` | 顶层遮罩 / 嵌套浮层遮罩 |
+| `z-50` / `z-[95]` / `z-[97]` | `--z-modal` | 模态面板、抽屉、对话框 |
+| `z-[71]` / `z-[81]` / `z-[110]` | `--z-popover` | 菜单、嵌套选择器（靠 DOM 顺序压在模态之上） |
+| `z-[60]` | `--z-toast` | 顶部告警条 |
+| `z-index: 40`（CSS） | `var(--z-dropdown)` | 知识库树的 ⋯ 菜单 |
+
+**第 3 项的重新分类（重要，避免误伤）**：原来 grep 出的 42 处 `border-line bg-surface` 里，**35 处是卡片 / 弹层 / 次级按钮 / 分段选中态**（如 `cardCls`、`ConfirmDialog` 面板、`KbInsightPanel` 条目、`AgentPanel` 弹出菜单、`PluginsPage` 小按钮）。它们按 Tone 的规则应当保留 1.18:1 的装饰线——把卡片边框改成 3:1 会让整页"框感"过重，属于明显改变观感。因此只对**输入类控件**（input/select/textarea 及其外层字段容器）替换，共 7 处。
+
+**未做（有意保留，已在报告中说明）**：对话输入区外壳 `border-line bg-surface-raised`（`AIChat.tsx` 约 5459 行）保持 `line`——它已用 `shadow-soft` + 抬升底色区分层次，改成 3:1 实线会破坏"落地式输入条"的观感；若要严格执行 1.4.11，需连同阴影一起去掉，属于重设计而非收尾。
+
+### 7.1 P0 收尾后续（仍可做，不阻塞）
 
 | # | 事项 | 位置 | 验收 |
 | :--- | :--- | :--- | :--- |
-| 1 | 清掉剩余 **195 处** <12px 字号（Agent 面板、知识库、学习卡片、ConsentPage 等） | `grep -rn 'text-\[\(9\|10\|10\.5\|11\)px\]' src/components` | grep 计数 = 0 |
-| 2 | 替换 **34 处** `text-fg-muted/NN` 透明度写法为 `text-fg-faint` | 同上 grep | 无 `fg-muted/` |
-| 3 | 42 处 `border-line bg-surface` 输入框改 `border-border-control` | `grep -rn 'border-line bg-surface' src/components` | 表单边界 3:1 |
-| 4 | 其余 `z-[...]` 特例收敛到 `--z-*`（Agent 面板/知识库/模态） | `grep -rn 'z-\[[0-9]' src/components` | 只剩 0/10/20/30/40/50/60/70 |
-| 5 | 把 `--color-line` 从 `input/select/textarea` 的边框里彻底剥离（保留为 divider） | `src/index.css` `@layer base` | 视觉复查 |
+| 1' | 把 `text-[12.5px]`（7 处）归一到 13px，去掉半像素字号 | `grep -rn 'text-\[12\.5px\]' src/components` | 无半像素字号 |
+| 2' | 学习卡片里的 `border-line/70` 字段框（2 处）纳入 `border-control` | `StudyChatCard.tsx:163`、`StudyWorkspace.tsx:133` | 与 P2 复习改版同批做 |
 
 ### P1（需评审后再动）
 

@@ -69,10 +69,10 @@ export function ChatPreferences({
 
   return createPortal(
     <>
-      <div className="fixed inset-0 z-[100]" onClick={onClose} />
+      <div className="fixed inset-0 z-[var(--z-popover)]" onClick={onClose} />
       <section
         aria-label="聊天选项"
-        className="fixed z-[110] animate-[kpop_0.2s_var(--ease-soft)] rounded-card border border-line bg-surface p-3 shadow-float"
+        className="fixed z-[var(--z-popover)] animate-[kpop_0.2s_var(--ease-soft)] rounded-card border border-line bg-surface p-3 shadow-float"
         style={pos ?? { display: "none" }}
       >
         <div className="flex items-center gap-1 rounded-control bg-sunken p-1">
@@ -136,13 +136,13 @@ export function ChatPreferences({
             </svg>
             知识库条目
             {selectedKbCount > 0 && (
-              <span className="text-[11px] font-normal text-fg-muted/70">
+              <span className="text-xs font-normal text-fg-faint">
                 已选 {selectedKbCount}
               </span>
             )}
           </span>
           <svg
-            className="h-4 w-4 text-fg-muted/70"
+            className="h-4 w-4 text-fg-faint"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"

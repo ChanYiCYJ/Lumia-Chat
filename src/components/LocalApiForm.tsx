@@ -229,7 +229,7 @@ export function LocalApiForm({
             <p className="truncate text-[13px] font-medium text-fg">
               {name} · {saved.model}
             </p>
-            <p className="mt-0.5 truncate text-[11px] text-fg-muted">
+            <p className="mt-0.5 truncate text-xs text-fg-muted">
               {maskApiKey(saved.apiKey)} · 仅保存在本机
             </p>
           </div>
@@ -241,14 +241,14 @@ export function LocalApiForm({
                 setTestResult(null);
                 setFormError("");
               }}
-              className="rounded-md px-2 py-1 text-[11px] text-fg-muted transition hover:bg-surface hover:text-fg"
+              className="rounded-md px-2 py-1 text-xs text-fg-muted transition hover:bg-surface hover:text-fg"
             >
               编辑
             </button>
             <button
               type="button"
               onClick={() => setConfirmDelete(true)}
-              className="rounded-md px-2 py-1 text-[11px] text-fg-muted transition hover:bg-surface hover:text-danger"
+              className="rounded-md px-2 py-1 text-xs text-fg-muted transition hover:bg-surface hover:text-danger"
             >
               删除
             </button>
@@ -256,21 +256,21 @@ export function LocalApiForm({
         </div>
         {confirmDelete && (
           <div className="mt-2 flex items-center justify-between gap-2 rounded-md bg-surface px-2.5 py-2">
-            <span className="text-[11px] text-fg-muted">
+            <span className="text-xs text-fg-muted">
               删除本机保存的密钥与配置？
             </span>
             <span className="flex shrink-0 items-center gap-1">
               <button
                 type="button"
                 onClick={() => setConfirmDelete(false)}
-                className="rounded-md px-2 py-1 text-[11px] text-fg-muted transition hover:text-fg"
+                className="rounded-md px-2 py-1 text-xs text-fg-muted transition hover:text-fg"
               >
                 取消
               </button>
               <button
                 type="button"
                 onClick={remove}
-                className="rounded-md bg-danger/10 px-2 py-1 text-[11px] font-medium text-danger transition hover:bg-danger/15"
+                className="rounded-md bg-danger/10 px-2 py-1 text-xs font-medium text-danger transition hover:bg-danger/15"
               >
                 删除
               </button>
@@ -278,7 +278,7 @@ export function LocalApiForm({
           </div>
         )}
         {showEnabledHint && (
-          <p className="mt-1.5 text-[11px] text-accent">
+          <p className="mt-1.5 text-xs text-accent">
             自定义 API 已启用（次数/冷却限制已解除）
           </p>
         )}
@@ -294,7 +294,7 @@ export function LocalApiForm({
           <label className="text-[12px] font-medium text-fg-muted">
             模型服务商
           </label>
-          <span className="text-[11px] text-fg-muted/70">
+          <span className="text-xs text-fg-faint">
             选择后自动填入接口与推荐模型
           </span>
         </div>
@@ -441,7 +441,7 @@ export function LocalApiForm({
               )}
             </button>
           </div>
-          <p className="mt-1 text-[11px] leading-4 text-fg-muted/80">
+          <p className="mt-1 text-xs leading-4 text-fg-faint">
             密钥仅保存在本机浏览器，发起对话时才会发送给你选择的服务商。
           </p>
         </div>
@@ -476,7 +476,7 @@ export function LocalApiForm({
                       onClick={() => setCfg({ ...cfg, model: m })}
                       title={m}
                       className={
-                        "max-w-full truncate rounded-full border px-2.5 py-1 text-[11px] transition " +
+                        "max-w-full truncate rounded-full border px-2.5 py-1 text-xs transition " +
                         (chosen
                           ? "border-accent/30 bg-accent-soft text-accent"
                           : "border-line bg-surface text-fg-muted hover:border-line-strong hover:text-fg")
@@ -548,13 +548,13 @@ export function LocalApiForm({
                     type="button"
                     onClick={fetchModels}
                     disabled={fetching}
-                    className="text-[11px] text-fg-muted underline-offset-2 transition hover:text-fg hover:underline disabled:opacity-50"
+                    className="text-xs text-fg-muted underline-offset-2 transition hover:text-fg hover:underline disabled:opacity-50"
                   >
                     {fetching ? "正在获取…" : "从接口获取模型列表"}
                   </button>
                 </div>
                 {fetchMsg && (
-                  <p className="text-[11px] leading-4 text-fg-muted">
+                  <p className="text-xs leading-4 text-fg-muted">
                     {fetchMsg}
                   </p>
                 )}
@@ -575,28 +575,28 @@ export function LocalApiForm({
                 <button
                   type="button"
                   onClick={() => setConfirmDelete(true)}
-                  className="text-[11px] text-fg-muted transition hover:text-danger"
+                  className="text-xs text-fg-muted transition hover:text-danger"
                 >
                   清除本机保存的配置
                 </button>
               )}
               {confirmDelete && (
                 <div className="flex items-center justify-between gap-2 rounded-control bg-sunken px-2.5 py-2">
-                  <span className="text-[11px] text-fg-muted">
+                  <span className="text-xs text-fg-muted">
                     确定删除本机保存的密钥与配置？
                   </span>
                   <span className="flex shrink-0 items-center gap-1">
                     <button
                       type="button"
                       onClick={() => setConfirmDelete(false)}
-                      className="rounded-md px-2 py-1 text-[11px] text-fg-muted transition hover:text-fg"
+                      className="rounded-md px-2 py-1 text-xs text-fg-muted transition hover:text-fg"
                     >
                       取消
                     </button>
                     <button
                       type="button"
                       onClick={remove}
-                      className="rounded-md bg-danger/10 px-2 py-1 text-[11px] font-medium text-danger transition hover:bg-danger/15"
+                      className="rounded-md bg-danger/10 px-2 py-1 text-xs font-medium text-danger transition hover:bg-danger/15"
                     >
                       删除
                     </button>
@@ -635,13 +635,13 @@ export function LocalApiForm({
             </span>
             <span className="min-w-0 flex-1">{testResult.message}</span>
             {testResult.latencyMs != null && (
-              <span className="shrink-0 text-[11px] text-fg-muted">
+              <span className="shrink-0 text-xs text-fg-muted">
                 {formatLatency(testResult.latencyMs)}
               </span>
             )}
           </p>
           {!testResult.ok && (
-            <p className="mt-1 pl-4 text-[11.5px] leading-5 text-fg-muted">
+            <p className="mt-1 pl-4 text-xs leading-5 text-fg-muted">
               {suggestionFor(testResult)}
             </p>
           )}
@@ -703,7 +703,7 @@ export function LocalApiForm({
         </button>
       </div>
       {isInline && showEnabledHint && (
-        <p className="text-[11px] text-accent">
+        <p className="text-xs text-accent">
           自定义 API 已启用（次数/冷却限制已解除）
         </p>
       )}

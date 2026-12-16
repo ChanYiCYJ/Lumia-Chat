@@ -84,7 +84,7 @@ function StepDots({ phase }: { phase: ActivityPhase }) {
               </span>
               <span
                 className={
-                  "text-[10px] font-medium " +
+                  "text-xs font-medium " +
                   (done || active
                     ? "text-fg-muted"
                     : "text-gray-300 dark:text-gray-600")
@@ -218,7 +218,7 @@ export const AgentActivityCard = memo(function AgentActivityCard({
                   : PHASE_LABEL[phase]}
             </p>
             {!running && (
-              <span className="shrink-0 text-[10px] text-fg-muted">
+              <span className="shrink-0 text-xs text-fg-muted">
                 {phase === "done" ? "完成" : "未完成"}
               </span>
             )}
@@ -231,7 +231,7 @@ export const AgentActivityCard = memo(function AgentActivityCard({
           )}
 
           {(count > 0 || chars || note) && (
-            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-fg-muted">
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fg-muted">
               {count > 0 && (
                 <span className="inline-flex items-center gap-1">
                   <svg
@@ -257,7 +257,7 @@ export const AgentActivityCard = memo(function AgentActivityCard({
               {activities.slice(-4).map((a, i) => (
                 <li
                   key={`${a.label}-${i}`}
-                  className="flex items-center gap-1.5 text-[10px]"
+                  className="flex items-center gap-1.5 text-xs"
                 >
                   <span
                     className={
@@ -295,7 +295,7 @@ export const AgentActivityCard = memo(function AgentActivityCard({
               {onOpen && phase === "done" && (
                 <button
                   onClick={onOpen}
-                  className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-1 text-[10px] font-medium text-fg-muted transition hover:border-line-strong hover:text-fg active:scale-95"
+                  className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg-muted transition hover:border-line-strong hover:text-fg active:scale-95"
                 >
                   {openLabel}
                   <svg
@@ -316,7 +316,7 @@ export const AgentActivityCard = memo(function AgentActivityCard({
               {onRetry && (
                 <button
                   onClick={onRetry}
-                  className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-1 text-[10px] font-medium text-fg-muted transition hover:border-line-strong hover:text-fg active:scale-95"
+                  className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg-muted transition hover:border-line-strong hover:text-fg active:scale-95"
                 >
                   重新执行
                 </button>

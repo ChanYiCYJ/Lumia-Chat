@@ -23,7 +23,7 @@ export function LocalApiModal({
   if (!open) return null;
 
   return createPortal(
-    <div className="fixed inset-0 z-[95] flex items-end justify-center sm:items-center sm:p-4">
+    <div className="fixed inset-0 z-[var(--z-modal)] flex items-end justify-center sm:items-center sm:p-4">
       <div
         className="absolute inset-0 bg-black/25 backdrop-blur-[1px] scrim-in"
         onClick={onClose}
@@ -34,7 +34,7 @@ export function LocalApiModal({
             <h3 className="text-[15px] font-semibold tracking-tight text-fg">
               连接模型 · {botName}
             </h3>
-            <p className="mt-0.5 text-[11.5px] leading-4 text-fg-muted">
+            <p className="mt-0.5 text-xs leading-4 text-fg-muted">
               选择服务商并填写密钥，配置只保存在本机
             </p>
           </div>
