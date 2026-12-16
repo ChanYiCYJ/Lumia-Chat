@@ -1,487 +1,479 @@
-# Agent 模式（档位）重新设计
+# Agent 无档位自适应编排设计
 
-> 状态：**设计稿，未落地**。本文只描述目标、接口与迁移，不包含业务代码改动。
-> 基线：`@earendil-works/pi-agent-core` 1.5.2、当前 `src/lib/agent/piRunner.ts`、`src/lib/skills`、`src/lib/contextMode.ts`。
+> 版本：**v2（无档位自适应编排）** ｜ 状态：设计稿，未落地，不改业务代码
+> **v1「三档重定义」已废弃**，原因：
+> 1. 档位本质是把「资源决策」外包给用户，而用户既不知道本轮要查几个网页，也不愿意为一句寒暄做模式选择；
+> 2. 三档 + 正交 `outputForm` 仍是二维选择，UI 与心智成本高，且 `deep` 的「文章生成」仍与资源绑死；
+> 3. 真实信号（是否联网、是否检索知识、上下文多大）在**请求前和运行中**都可得，编排层比用户更有条件判断；
+> 4. 取消档位后，预算从「用户承诺」变成「编排层承诺 + 全局安全上限」，反而更容易防止跑飞。
+>
+> 替代方案：**编排层按信号推断内部深度 D0–D3，用户不选档；预算分「硬上限」与「软分级」，可运行中升级/降级；收尾自适应并记录原因。**
 > 相关既有文档：[agent-design.md](./agent-design.md)、[agent-architecture-audit.md](./agent-architecture-audit.md)。
 
 ---
 
 ## 0. 结论先行
 
-1. **档位只表达「资源与风险契约」，不再表达「功能」**。功能（知识库 / 学习 / Anki / Notion / MCP / Live2D）由插件与工具策略组合，档位只决定「愿意为这次回答付出多少轮次、工具、上下文、成本，以及允许什么副作用」。
-2. 推荐 **三档重定义**：`quick`（速答）/ `standard`（标准）/ `research`（研究）。
-3. **「是否生成完整文章/产物」从档位里剥离**，变成正交的 `outputForm`（`chat` / `answer` / `document` / `cards`）；否则 `deep` 会继续同时背「联网深度」和「长文交付」两件事（现状 [AIChat.tsx#L3999](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L3999)、[L4234](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L4234)）。
-4. 预算从「轮次 + 工具次数」两个数，升级为 **五维**：轮次、工具次数、单轮工具数、单次请求上下文字符、运行累计 token；收尾判定引入 `finalizeReason`，可观测。
-5. 上下文裁剪从「三档共用一个 60k」改成 **按档位下发 `maxChars`**，并与预算联动（预算驱动裁剪），但仍是纯函数。
-6. 知识检索只定义 **编排接口 + 开关**（`KnowledgeProvider` / `KnowledgePolicy` / `planKnowledge`），默认关闭，不改知识库侧实现。
+1. **删除用户可见档位**（fast/auto/deep 单选），聊天输入区只剩「工具开关 / Live2D / 知识库选择」。
+2. 新增编排层 `src/lib/agent/orchestrator/`：`classify`（输入分类）→ `plan`（初始深度）→ `review`（每轮复核）→ `finalize`（收尾）。
+3. 内部深度 **D0 直答 / D1 轻工具 / D2 取证 / D3 交付**，只在日志与状态栏以中性文案出现（「自动 · 已检索 2 次」），不提供选择。
+4. 预算是**两层**：`RunLimits`（全局硬上限，防跑飞）+ `DepthBudget`（按深度分级软预算，可升级/降级）。
+5. 升级条件收敛为 5 个信号：空结果、工具连续失败、模型自述不确定、上下文被裁、用户追问；一次运行最多升级 2 次，带冷却。
+6. 收尾分 L1 收敛 / L2 总结 / L3 结构化兜底 / L4 硬停，`finalizeReason` 全量记录，用户只看到一句话提示。
+7. `outputForm` **默认交给编排层判断**，保留「长文三态（自动/总是/从不）」与对话内显式动词覆盖，不在主界面加选项。
+8. 插件不再读档位字符串（4 处硬编码），改读 `ToolPolicy` 能力位；`piRunner` 删除 `BUDGET` 与 `WRITE_TOOLS` 常量。
+9. 落地节奏：**先 shadow（只判定不改变行为）→ 再接管预算 → 最后删 UI**，避免一次性改动风险。
+10. 全程可观测：每次运行输出 `DecisionTrace`（判定依据、深度迁移、收尾原因、轮次、工具次数、token）。
 
 ---
 
-## 1. 事实基线（本次设计的输入）
+## 1. 现状与「档位假设」的残留
 
 | 事实 | 位置 |
 | --- | --- |
 | 三档只有两个数：`fast 5/8`、`auto 10/20`、`deep 16/36` | [piRunner.ts#L28-L32](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piRunner.ts#L28-L32) |
-| 档位从 `toolContext.mode` 取，缺省 `auto` | [piRunner.ts#L153](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piRunner.ts#L153) |
-| 轮次 +1 在 `finishTurn`；工具 +1 在 `beforeToolCall`（被 block 也计数） | [piRunner.ts#L241-L242](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piRunner.ts#L241-L242)、[L261-L265](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piRunner.ts#L261-L265) |
-| 收尾 = 轮次/工具接近上限时注入一条 system 消息 + 下一轮 `tools=[]`；三档同一套文案 | [piRunner.ts#L205-L220](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piRunner.ts#L205-L220)、[L226-L239](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piRunner.ts#L226-L239) |
-| 上下文裁剪三档共用 `contextMaxChars = 60_000` 字符 | [piRunner.ts#L145](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piRunner.ts#L145)、[L198-L200](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piRunner.ts#L198-L200)、[contextMode.ts#L59-L94](file:///workspace/LumiaChat-qfsvm8gx/src/lib/contextMode.ts#L59-L94) |
-| 已有字符→token 粗估函数 `estimateTokens` 但只被测试/工具使用，未参与预算 | [contextMode.ts#L21-L30](file:///workspace/LumiaChat-qfsvm8gx/src/lib/contextMode.ts#L21-L30) |
-| 联网开关按档位：`webOff = !webEnabled \|\| mode === "fast"`，工具直接不下发 | [plugins/index.ts#L123-L129](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/plugins/index.ts#L123-L129) |
-| 插件里**硬编码档位字符串**：`ctx.mode === "fast" / "deep"` 共 4 处 | [plugins/index.ts#L146](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/plugins/index.ts#L146)、[shared.ts#L52](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/plugins/shared.ts#L52)、[webPlugin.ts#L180-L181](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/plugins/webPlugin.ts#L180-L181)、[forgePlugin.ts#L33](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/plugins/forgePlugin.ts#L33) |
-| `ToolContext.permission` 已声明但**生产未传值**（只读守卫目前不会被触发） | [types.ts#L27](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/plugins/types.ts#L27)、[piRunner.ts#L250-L256](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piRunner.ts#L250-L256) |
-| 档位在 UI 只体现为状态栏文案 | [PowerlineFooter.tsx#L12-L22](file:///workspace/LumiaChat-qfsvm8gx/src/components/PowerlineFooter.tsx#L12-L22)、[L55-L60](file:///workspace/LumiaChat-qfsvm8gx/src/components/PowerlineFooter.tsx#L55-L60) |
-| 知识注入是「发消息时临时拼」：kb / memory / notion / view / 附件各拼各的，各自 clamp（kb 默认总 6000 字符 / 每条 600，web 6000，notion 4000，view 4000，summary 1500） | [AIChat.tsx#L3501-L3531](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L3501-L3531)、[L3544-L3563](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L3544-L3563)、[L3355-L3367](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L3355-L3367)、[kb.ts#L491-L509](file:///workspace/LumiaChat-qfsvm8gx/src/lib/kb.ts#L491-L509) |
-| 提示词按开关拼段：`webTools/autoMode/fastMode/browseMode` 等布尔 | [AIChat.tsx#L3587-L3610](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L3587-L3610)、[registry.ts#L35-L68](file:///workspace/LumiaChat-qfsvm8gx/src/lib/skills/registry.ts#L35-L68) |
-| 联网来源数/篇幅按「搜索速度 + 搜索深度」而非档位 | [AIChat.tsx#L4017-L4019](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L4017-L4019)、[AgentPanel.tsx#L843-L849](file:///workspace/LumiaChat-qfsvm8gx/src/components/AgentPanel.tsx#L843-L849) |
-| 档位由两个设置派生：`netMode` + `searchSpeed` | [AIChat.tsx#L2190-L2191](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L2190-L2191)、[chatSettings.ts#L70-L112](file:///workspace/LumiaChat-qfsvm8gx/src/lib/chatSettings.ts#L70-L112) |
+| 档位从 `toolContext.mode` 取，缺省 `auto` | [piRunner.ts#L153-L155](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piRunner.ts#L153-L155) |
+| 收尾只有布尔 `finalizing`，三档同一句提示词 | [piRunner.ts#L156-L157](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piRunner.ts#L156-L157)、[L205-L220](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piRunner.ts#L205-L220) |
+| 上下文三档共用 60k 字符 | [piRunner.ts#L145](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piRunner.ts#L145)、[L198-L200](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piRunner.ts#L198-L200) |
+| 写工具靠 `WRITE_TOOLS` 硬编码集合 | [piRunner.ts#L113-L130](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piRunner.ts#L113-L130) |
+| 档位派生自两个设置：`netMode` + `searchSpeed` | [AIChat.tsx#L2190-L2191](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L2190-L2191)、[chatSettings.ts#L70-L112](file:///workspace/LumiaChat-qfsvm8gx/src/lib/chatSettings.ts#L70-L112) |
+| `netMode==="search"` 同时决定浏览面板与「deep」语义 | [AIChat.tsx#L2169](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L2169) |
+| 联网工具按档位不下发 | [plugins/index.ts#L123-L129](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/plugins/index.ts#L123-L129) |
+| 插件内 4 处硬编码档位字符串 | [plugins/index.ts#L146](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/plugins/index.ts#L146)、[shared.ts#L52](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/plugins/shared.ts#L52)、[webPlugin.ts#L180-L181](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/plugins/webPlugin.ts#L180-L181)、[forgePlugin.ts#L33](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/plugins/forgePlugin.ts#L33) |
+| 已有的「本地判定器」可复用：`isInfoQuery`、`isSiteDocQuery`、`isNotionQuery`、`isPersonalKnowledgeQuery`、`isKnowledgeFusionQuery`、`detectKbSaveIntent`、`selectRelevantMemory` | [AIChat.tsx#L3427-L3435](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L3427-L3435)、[siteDoc.ts#L50](file:///workspace/LumiaChat-qfsvm8gx/src/lib/siteDoc.ts#L50)、[L94](file:///workspace/LumiaChat-qfsvm8gx/src/lib/siteDoc.ts#L94)、[notion.ts#L329](file:///workspace/LumiaChat-qfsvm8gx/src/lib/notion.ts#L329)、[L346](file:///workspace/LumiaChat-qfsvm8gx/src/lib/notion.ts#L346)、[kb.ts#L137](file:///workspace/LumiaChat-qfsvm8gx/src/lib/kb.ts#L137)、[memory.ts#L177-L200](file:///workspace/LumiaChat-qfsvm8gx/src/lib/context/memory.ts#L177-L200) |
+| 已有轻量模型路由（`fast` 角色）可做异步分类/关键词提炼 | [modelRouter.ts#L45-L88](file:///workspace/LumiaChat-qfsvm8gx/src/lib/modelRouter.ts#L45-L88)、[AIChat.tsx#L3465-L3469](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L3465-L3469) |
+| 已有运行 checkpoint（工具名 + 成败 + 耗时）可承载决策摘要 | [checkpoint.ts#L11-L33](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/checkpoint.ts#L11-L33)、[AIChat.tsx#L3704-L3711](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L3704-L3711) |
+| 已有字符→token 估算 `estimateTokens`，但未参与预算 | [contextMode.ts#L21-L30](file:///workspace/LumiaChat-qfsvm8gx/src/lib/contextMode.ts#L21-L30) |
 
-**问题归纳**（由上面事实直接推出）：
-
-- 计量口径单一：只看轮/次，长上下文、贵模型、大知识注入都不计入成本。
-- 收尾无原因、无分级：三档同一句提示词，`finalizing` 之后所有工具一起消失（包括「落盘产物」这种应该允许的最后一步）。
-- 档位语义混淆：`deep` = 联网深 + 生成文章；`auto` = 联网浅 + 禁止文章。于是「深研但不要文章」「要文章但不需要联网」都无法表达。
-- 功能维度不可组合：知识库/学习/Anki/Notion/MCP 是否可用，与档位无关，全部常开（或靠插件自己的 guard）。
-- 上下文与预算互不相干：预算用尽时上下文照样按 60k 发，钱花在无效 transcript 上。
-- 档位字符串渗进插件（4 处），任何档位调整都要改插件。
+**结论**：代码里已有一半的「判定零件」（意图正则、相关度打分、模型角色路由），缺的是**统一的判定出口**与**分级预算**；档位只是把这些零件的结果硬编码成 3 个用户选项。
 
 ---
 
-## 2. 模式要解决的维度
+## 2. 设计原则
 
-| 维度 | 现状承载方式 | 目标承载方式 |
+1. **用户只表达意图，不表达资源**：输入框里不应出现「花多少钱」的选择。
+2. **判定必须可解释**：每条决策都带 `signals`（命中了哪些信号）与 `reason`，可回放。
+3. **先保守后加深**：默认从 D0/D1 起步，只有拿到「信息不足」证据才升级，避免默认烧钱。
+4. **硬上限与软预算分离**：软预算可升可降，硬上限永不被任何规则突破。
+5. **判定不阻塞首字**：输入分类纯本地同步完成（≤50ms），可选的模型 refine 异步进行，结果只影响后续轮次。
+6. **降级不等于回退已发生的事**：只影响「后续还允不允许加深/继续调工具」。
+
+---
+
+## 3. 编排层架构
+
+```
+AIChat.send(userText, ctx)
+   │
+   ├─ Orchestrator.classify(inputSignals)        ← 纯本地正则/打分（复用现有判定器）
+   │      → TaskProfile { intent, needsWeb, needsKb, needsCards, size }
+   ├─ Orchestrator.plan(profile, limits)         ← 初始 Depth + 工具策略 + 上下文/知识预算
+   │      → RunPlan { depth: D0..D3, outputForm, toolPolicy, contextPolicy, knowledgePolicy }
+   │
+   └─ runAgentTurn(plan, hooks)
+          ├─ transformContext ── trim(messages, contextPolicy.maxRequestChars)
+          ├─ prepareRequest   ── toolsFor(plan.toolPolicy, depth)
+          ├─ beforeToolCall   ── perTurnCalls 上限 / permission / guard
+          ├─ message_end      ── usage 累计（piRunner.ts:291-313 现状）
+          ├─ finishTurn       ── 计数 + Orchestrator.review(state) → 升级/收敛/收尾
+          ├─ prepareNextTurn  ── 注入收尾或升级提示（替代现状 205-220）
+          └─ 结束 → RunReport + DecisionTrace
+```
+
+与 pi 钩子的映射（保留现状钩子，不新增钩子）：
+
+| 钩子 | 现状用途 | 新用途 |
 | --- | --- | --- |
-| 任务复杂度 | 仅 turns/calls | turns + calls + callsPerTurn |
-| 工具需求 | 只看「是否联网」 | 工具能力矩阵（web / kb 读写 / mcp / study / artifacts） |
-| 知识检索 | 每次发送无条件拼接 + 显式附件 | `KnowledgePolicy`（自动召回开关、条数、字符、延迟预算） |
-| 上下文长度 | 三档共用 60k 字符 | 每档 `maxRequestChars` + 预算驱动裁剪 |
-| 成本与延迟 | 不计 | 累计 token 软/硬预算 + 联网来源数与篇幅 + MCP 工具暴露上限 |
-| 输出形态 | 藏在档位里（deep=文章） | 正交 `outputForm`（chat / answer / document / cards） |
-
-**为什么是这几档**：上面 6 个维度里，前 5 个可以收敛成一个「愿意花多少资源」的连续刻度，用 3 档足够区分「不值得多花钱 / 正常对话 / 需要多步取证」；第 6 个维度（输出形态）与资源正交——同一篇长文可能来自研究型取证，也可能来自用户直接粘贴的资料，硬编码进档位会导致组合爆炸（3 档 × 4 形态 = 12 种语义，实际只需要 3 + 4）。
+| `transformContext` | [piRunner.ts#L198-L200](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piRunner.ts#L198-L200) 固定 60k | 读 `contextPolicy`，预算驱动裁剪 |
+| `prepareRequest` | [L226-L239](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piRunner.ts#L226-L239) 收尾清空工具 | 每轮按 `depth` 生成工具集 |
+| `prepareNextTurn` | [L205-L220](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piRunner.ts#L205-L220) 注入收尾 | 升级提示 / 收尾阶梯 |
+| `beforeToolCall` | [L240-L260](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piRunner.ts#L240-L260) 计数 + 守卫 | 单轮上限 + 重复调用拦截 + 权限 |
+| `finishTurn` | [L261-L265](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piRunner.ts#L261-L265) 轮次计数 | 计数 + `review()` |
+| `subscribe` | [L281-L333](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piRunner.ts#L281-L333) 流式/工具/usage | 采集运行中信号（工具结果、usage） |
 
 ---
 
-## 3. 模式划分与命名
+## 4. 判定信号
 
-### 3.1 推荐方案（方案 A）
+### 4.1 输入侧（请求前，同步、低成本）
 
-| 档位 id | 中文名 | 一句话定位 | 典型场景 |
+| 信号 | 来源 | 用途 | 初值/阈值 |
 | --- | --- | --- | --- |
-| `quick` | 速答 | 不联网、轻工具、最短上下文，先给答案 | 寒暄、常识、基于记忆/已选知识的问答、改写一段文字 |
-| `standard` | 标准 | 默认档：需要时才联网；知识/学习/MCP 只读可用 | 日常技术问答、查一下最新版本、整理笔记、今天复习什么 |
-| `research` | 研究 | 多步取证 + 全量工具 + 大上下文，产出「带证据的结论」 | 对比评测、方案调研、跨知识库+Notion+网页综合 |
+| 消息长度 | `userText.length` | 短消息倾向 D0 | `<15` 且无问句 → D0 |
+| 检索意图 | 复用 `isInfoQuery` 正则（[AIChat.tsx#L3427-L3435](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L3427-L3435)） | 允许联网/升级 | 命中 → D1 起步 |
+| URL | `urlMatch`（[L3414-L3424](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L3414-L3424)） | 抓页后直接回答，免检索 | 命中 → D1 + 预抓取 |
+| 站点操作 | `isSiteDocQuery`（[siteDoc.ts#L50](file:///workspace/LumiaChat-qfsvm8gx/src/lib/siteDoc.ts#L50)） | 注入站内文档，不联网 | 命中 → D1 |
+| Notion / 个人知识 | `isNotionQuery` / `isPersonalKnowledgeQuery`（[notion.ts#L329](file:///workspace/LumiaChat-qfsvm8gx/src/lib/notion.ts#L329)、[L346](file:///workspace/LumiaChat-qfsvm8gx/src/lib/notion.ts#L346)） | 打开 notion 知识源 | 命中 → D2（需多源） |
+| 知识融合 | `isKnowledgeFusionQuery`（[siteDoc.ts#L94](file:///workspace/LumiaChat-qfsvm8gx/src/lib/siteDoc.ts#L94)） | 多源合并 | 命中 → D2 |
+| 保存知识 | `detectKbSaveIntent`（[kb.ts#L137](file:///workspace/LumiaChat-qfsvm8gx/src/lib/kb.ts#L137)） | 强制暴露 kb_save | 命中 → D1 |
+| 学习/复习/出题 | 新增 `studyIntent`（现有仅工具名判定 [studyChat.ts#L55](file:///workspace/LumiaChat-qfsvm8gx/src/lib/studyChat.ts#L55)） | 暴露学习/Anki 工具，输出 `cards` | 「复习/背诵/出题/课件」命中 |
+| 长文/文章意图 | 新增 `articleIntent`（「写一篇/生成文章/整理成文档/报告/攻略/评测」） | 输出 `document` | 命中 → D3 |
+| 附件 / 选中知识条目 | `kbAttachments`（[AIChat.tsx#L3507-L3512](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L3507-L3512)） | 提升 `knowledgeChars`，避免再检索 | 有附件 → D1、知识预算 ×1.5 |
+| 上一轮选项 / 追问 | `selectedChoice` / pendingChoice（[L3296-L3305](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L3296-L3305)） | 「继续/再查/还有吗」→ 升级一级 | 连续同主题第 2 轮 |
+| 代码块 / 长粘贴 | 正则 ``` 或 `length>200` | 降低检索权重 | 命中 → 不允许 D3 |
 
-命名理由：
-- 用「资源语气」而非「功能语气」（不叫「知识模式 / 学习模式 / 写作模式」），因为功能可叠加，档位只能表达代价与风险。
-- `quick / standard / research` 与现有 `fast / auto / deep` 一一可映射，用户心智迁移成本最低（`fast→quick`、`auto→standard`、`deep→research`）。
-- 保留「三档」：四档以上在移动端单选控件与设置页都难以解释，且当前代码里没有第四种真实资源档需求（`deep` 的额外能力其实是输出形态）。
+### 4.2 运行中（每轮评估）
 
-### 3.2 正交策略（不属于档位）
-
-| 策略 | 取值 | 默认（按档位） | 说明 |
+| 信号 | 来源 | 用途 | 阈值 |
 | --- | --- | --- | --- |
-| `outputForm` | `chat` / `answer` / `document` / `cards` | quick→chat；standard/research→answer | `document` 复刻现 `deep` 的「生成完整文章并落产物」；`cards` 对应学习/复习卡片 |
-| `permission` | `read` / `write` / `auto` | quick/standard→write；research→auto | 复用已存在的 `ToolContext.permission`（当前生产未传值，实施时补上） |
-| `knowledgePolicy` | 见 §6 | quick→off；standard→onDemand；research→auto | 只定义接口，默认关闭实现 |
+| 工具失败 | `onToolEnd.isError`（[piRunner.ts#L321-L329](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piRunner.ts#L321-L329)） | 连续失败 → 升级换手段 | 同类连续 2 次 |
+| 空结果 | 工具返回 0 条（web_search / kb_search） | 升级或换源 | 1 次即升级（D0/D1→D2） |
+| 重复调用 | `(toolName, argsHash)` 相同 | 阻止空转 | 第 3 次 block |
+| 模型自述不确定 | 正文正则（不确定/无法确认/没找到/缺少/无法核实） | 升级；已 D2 则 L3 兜底 | 命中 1 次 |
+| 上下文压力 | `trim.dropped > 0`（[contextMode.ts#L86-L93](file:///workspace/LumiaChat-qfsvm8gx/src/lib/contextMode.ts#L86-L93)） | 同深度内扩上下文一次 | 连续 2 轮命中 |
+| token 速率 | `usage` 累计（[piRunner.ts#L291-L313](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piRunner.ts#L291-L313)） | 冻结升级/提前收尾 | 超过软预算 1.5 倍 |
+| 无工具轮 | `turnCallCount === 0` 且正文非空 | 收敛信号 | 连续 2 轮 |
+| 无新信息 | 工具结果新增 <200 字符且无新工具名 | 强制收尾 | 连续 2 轮 |
+| 工具通道不可用 | `toolsUnsupported`（[piRunner.ts#L165](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piRunner.ts#L165)、[L372-L374](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piRunner.ts#L372-L374)） | 直接收敛为纯文本 | 立即 |
+| 输出截断 | `rawStopReason === "length"`（[piLlm.ts#L578-L585](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piLlm.ts#L578-L585)） | 长文形态下分段续写 | 1 次 |
 
-### 3.3 备选方案与取舍
+### 4.3 输出形态
 
-| 方案 | 内容 | 优点 | 代价 / 风险 | 结论 |
-| --- | --- | --- | --- | --- |
-| A（推荐） | 3 档资源 + 正交 `outputForm` | 维度正交、无组合爆炸、迁移可保持行为等价 | 需要一次「deep 拆成 research + document」的 UI/存储迁移 | ✅ 采纳 |
-| B | 4 档：`quick / standard / research / deliver` | 档位即形态，用户不用理解两个开关 | 与 A 能力重叠；`research+document` 与 `deliver` 语义打架；设置页解释成本高 | 暂不采纳，作为 P4 可选 |
-| C | 只换数值，保留 `fast/auto/deep` 语义 | 改动最小，一周可完成 | `deep` 继续绑定文章生成；知识/上下文/成本仍无档位差异；问题 3 年后复现 | ❌ 不采纳 |
-| D | 按功能命名（本地/联网/写作/学习） | 直观 | 功能组合立刻破功（同时要 Notion + 联网 + 复习），且档位无法表达预算 | ❌ 不采纳 |
+| 信号 | 判为 |
+| --- | --- |
+| 「复习/出题/课件/背诵」 | `cards`（学习卡片） |
+| 「写一篇/生成文章/报告/攻略/评测」或 `articleIntent` 且任务量足够 | `document`（产物） |
+| 寒暄、短问答、代码片段解释 | `chat` |
+| 其余 | `answer`（带来源的对话回答） |
+| 模型主动调用 `write_artifact` | 升级为 `document`（以行为为准，覆盖前置判定） |
+
+### 4.4 负信号（抑制加深）
+
+- 用户明确说「简短/一句话/别搜索」；消息极短（<8 字）且非问句。
+- 本地可答：站内文档命中、附件已含答案、命中记忆条目（`selectRelevantMemory` 分数 ≥ 2）。
+- 成本不划算：`webEnabled` 关闭（用户关闭工具）或 MCP 未配置。
+- 已在该主题上失败过：同一会话内同名工具连续失败记录（checkpoint 可读，[checkpoint.ts#L43-L55](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/checkpoint.ts#L43-L55)）。
 
 ---
 
-## 4. 每个模式的完整行为
+## 5. 内部深度 D0–D3 与判定
 
-### 4.1 `ModeProfile`（替代 `BUDGET` 的唯一事实源）
+### 5.1 深度定义（不暴露给用户）
 
-建议新增 `src/lib/agent/modes.ts`，对外只暴露 profile 与归一化函数；`piRunner` 不再认识具体数字。
+| 深度 | 名称（内部） | 典型输入 | 行为 |
+| --- | --- | --- | --- |
+| D0 | 直答 | 寒暄、常识、改写、解释代码 | 无工具（或仅 Live2D），一次往返 |
+| D1 | 轻工具 | 单次检索、保存笔记、待办、查时间 | 工具 ≤8 次，允许一次联网 |
+| D2 | 取证 | 对比、调研、跨知识库/Notion/网页 | 多步检索 + 知识召回，允许 2 次升级 |
+| D3 | 交付 | 「写一份报告/攻略/文章」 | D2 + 产物落盘 + 分段续写 |
+
+### 5.2 打分（纯本地，可单测）
 
 ```ts
-// src/lib/agent/modes.ts（设计稿，非实现）
-export type ModeId = "quick" | "standard" | "research";
+// 设计稿：src/lib/agent/orchestrator/classify.ts
+export function scoreDepth(s: InputSignals): { depth: Depth; scores: Record<Depth, number>; signals: string[] } {
+  const score = { D0: 0, D1: 0, D2: 0, D3: 0 };
+  const hit: string[] = [];
+  if (s.len < 15 && !s.isQuestion) { score.D0 += 3; hit.push("short"); }
+  if (s.infoQuery) { score.D1 += 2; score.D2 += 1; hit.push("infoQuery"); }
+  if (s.hasUrl) { score.D1 += 3; hit.push("url"); }
+  if (s.siteDoc) { score.D1 += 2; hit.push("siteDoc"); }
+  if (s.kbIntent || s.attachments > 0) { score.D1 += 2; score.D2 += 1; hit.push("kb"); }
+  if (s.notion || s.fusion) { score.D2 += 3; hit.push("multiSource"); }
+  if (s.studyIntent) { score.D1 += 2; score.D3 += 1; hit.push("study"); }
+  if (s.articleIntent) { score.D3 += 4; hit.push("article"); }
+  if (s.followUp) { score.D1 += 1; score.D2 += 1; hit.push("followUp"); }
+  if (s.negative.length) hit.push(...s.negative.map((n) => `-${n}`));
+  const depth = (Object.entries(score).sort((a, b) => b[1] - a[1])[0][0]) as Depth;
+  return { depth, scores: score, signals: hit };
+}
+```
 
-export interface ModeProfile {
-  id: ModeId;
-  label: string;                       // 速答 / 标准 / 研究
+起步保守：默认取「最高分且 D2 与 D3 差值 ≤1 时取低者」；`negative` 命中时封顶 D1。
+
+### 5.3 与旧三档的对照（仅用于回归与迁移，不再作为 API）
+
+| 旧档位 | 新编排下的等价表现 |
+| --- | --- |
+| `fast` | D0 或 D1（无联网）+ `outputForm=chat` |
+| `auto` | D1/D2 + `outputForm=answer` |
+| `deep` | D3 + `outputForm=document` |
+
+---
+
+## 6. 预算：硬上限 + 分级软预算
+
+### 6.1 硬上限（任何规则都不可突破）
+
+| 项 | 值 | 说明 |
+| --- | --- | --- |
+| `maxTurns` | 24 | 模型往返总上限 |
+| `maxToolCalls` | 64 | 单次运行工具总次数 |
+| `maxCallsPerTurn` | 6 | 防单轮爆发 |
+| `maxRequestChars` | 96k | 单次请求 transcript 字符上限（≈48k tokens；模型窗口 128k，[piLlm.ts#L76](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piLlm.ts#L76)） |
+| `maxRunTokens` | 2.4M | 累计 in+out 硬上限 |
+| `maxUpgrades` | 2 | 单次运行深度升级次数 |
+| `wallClockMs` | 300_000 | 前端可中止的兜底时长 |
+| `maxSameCall` | 2 | 同名同参调用上限 |
+
+### 6.2 分级软预算（`DepthBudget`）
+
+| 深度 | turns | toolCalls | callsPerTurn | requestChars | knowledgeChars | softRunTokens |
+| --- | --- | --- | --- | --- | --- | --- |
+| D0 | 2 | 0 | 0 | 24k | 3k | 40k |
+| D1 | 5 | 8 | 2 | 40k | 6k | 150k |
+| D2 | 12 | 28 | 4 | 72k | 14k | 600k |
+| D3 | 20 | 48 | 5 | 96k | 20k | 1.2M |
+
+> 软预算可被「升级」抬高到目标深度的值，但永远小于 §6.1 的硬上限；D3 的 requestChars 已达硬上限。
+> token 累计口径 ≈ 每轮请求上下文 token × 轮数，所以 D3 的 1.2M 对应「20 轮 × ~40k tokens + 余量」。初值需用真实 `usage` 采样校准（见 §14）。
+
+### 6.3 升级规则
+
+| 触发 | 条件 | 动作 | 冷却 |
+| --- | --- | --- | --- |
+| 空结果 | 检索类工具返回 0 条 | D0/D1 → D2（换源：kb ↔ web） | 同原因 1 次 |
+| 工具失败 | 同类工具连续 2 次 `isError` 且原因非「未配置/权限」 | 升级一级 | 1 次 |
+| 模型不确定 | 正文命中不确定正则且深度 <D2 | 升级一级 | 1 次 |
+| 上下文被裁 | 连续 2 轮 `trim.dropped > 0` | 同深度内 `requestChars += 24k`（最多一次） | — |
+| 用户追问 | 同主题第 2 轮且上轮结论不完整 | 升级一级 | 1 次 |
+| 产物需求 | 模型调用 `write_artifact` 或 `articleIntent` | D2 → D3 | — |
+
+约束：
+- 一次运行最多升级 2 次；升级后**至少再跑 1 轮**才允许再次升级（抑制抖动）。
+- 若升级原因是「工具不可用（未配置/无权限）」，**不升级**，直接进入 L2 收尾并如实告知。
+- 升级只抬高预算，不改变已消耗的轮次/次数。
+
+### 6.4 降级与收敛
+
+| 触发 | 条件 | 动作 |
+| --- | --- | --- |
+| 已给出答案 | 连续 2 轮 `turnCallCount === 0` 且正文非空 | `converge`：冻结升级，允许结束 |
+| 无新信息 | 连续 2 轮工具结果新增 <200 字符且无新工具名 | 强制 L2 收尾（`noNewInfo`） |
+| 成本失控 | 累计 tokens > 软预算 ×1.5 | 冻结升级 + 提前 L2 |
+| 通道不可用 | `toolsUnsupported` 或全部工具被 guard 拒 | 收敛为纯文本回答（现有回退语义 [piRunner.ts#L372-L374](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piRunner.ts#L372-L374)） |
+| 用户关闭工具 | `webEnabled=false` 且无本地工具需求 | D0 |
+
+### 6.5 每轮决策
+
+```ts
+// 设计稿：finishTurn 内调用，返回下一轮计划
+export function review(state: RunState): Review {
+  if (state.turns >= LIMITS.maxTurns || state.tokens >= LIMITS.maxRunTokens)
+    return { kind: "finalize", ladder: "L4", reason: "hardLimit" };
+  if (state.noNewInfoStreak >= 2)
+    return { kind: "finalize", ladder: "L2", reason: "noNewInfo" };
+  const up = state.upgradeCandidate; // 由 §6.3 信号算出
+  if (up && state.upgrades < LIMITS.maxUpgrades && !state.frozen)
+    return { kind: "upgrade", to: nextDepth(state.depth), reason: up };
+  if (state.turnsNoTool >= 2 && state.hasAnswer)
+    return { kind: "converge", reason: "answered" };
+  return { kind: "continue" };
+}
+```
+
+---
+
+## 7. 收尾：自适应阶梯 + 原因 + 用户提示
+
+### 7.1 阶梯
+
+| 级 | 动作 | 触发 | 工具集 |
+| --- | --- | --- | --- |
+| L0 | 正常完成 | 模型自然结束 | 按深度 |
+| L1 | 收敛 | 连续无工具轮 / 成本速率过高 | 撤掉 web、MCP 写，保留 kb 只读 |
+| L2 | 总结 | 预算将尽 / 无新信息 | `[]`（D3 保留 `write_artifact` 一次） |
+| L3 | 结构化兜底 | L2 后仍空正文或模型仍调工具 | 注入「结论 / 依据 / 缺口」格式要求 |
+| L4 | 硬停 | 硬上限 / 用户中止 | `[]` |
+
+### 7.2 收尾原因（`finalizeReason`）
+
+`completed` / `budgetTurns` / `budgetCalls` / `budgetTokens` / `noNewInfo` / `toolUnavailable` / `repeatCall` / `toolsUnsupported` / `contextPressure` / `userAbort` / `hardLimit` / `error`
+
+同时记录 `ladder`（L1–L4）与触发轮次、工具次数，用于回放（§9）。
+
+### 7.3 用户可见提示（简短，不打断）
+
+原则：**只在「非自然完成」时出现**，一句话、≤20 字，位置在状态栏右侧或回复末尾小字；不出现「预算/档位」等术语。
+
+| 原因 | 文案 |
+| --- | --- |
+| `budgetCalls` / `budgetTurns` | `已尽量查完，先给你结论` |
+| `budgetTokens` | `内容较多，先答到这里` |
+| `noNewInfo` | `没有找到更多新信息` |
+| `toolUnavailable` | `这个功能当前不可用，先按已有信息回答` |
+| `repeatCall` | `同一个查询重复了，已停止` |
+| `toolsUnsupported` | `当前模型不支持工具，已改为直接回答` |
+| `contextPressure` | 不提示（开发者日志记录） |
+| `userAbort` | `已停止` |
+| `completed` | 不提示 |
+
+状态栏示例（替换现 [PowerlineFooter.tsx#L55-L60](file:///workspace/LumiaChat-qfsvm8gx/src/components/PowerlineFooter.tsx#L55-L60) 的档位文案）：`自动 · 检索 2 次 · 5/8 工具 · 已收尾`。
+
+---
+
+## 8. 输出形态：保留极简选项还是交给 AI
+
+| 方案 | 做法 | 优点 | 缺点 | 结论 |
+| --- | --- | --- | --- | --- |
+| A 全自动 | AI 通过工具决定是否落产物 | 零 UI 负担；行为以模型调用为准 | 误触发长文（贵、慢）；该写不写时用户困惑 | 作为默认行为 |
+| B 显式三选 | 输入区保留「对话 / 长文 / 卡片」 | 可控 | 又回到「用户选档」，与本次方向冲突 | ❌ |
+| C 混合（推荐） | 默认 A；`articleIntent` 命中则预置 `document`；设置页保留三态「长文：自动 / 总是 / 从不」；对话内显式动词可覆盖；面板「生成文章」按钮仍是硬入口 | 兼顾可控与省心；迁移旧 `deep` 只需把三态设为「总是」 | 多一个设置项 | ✅ 采纳 |
+
+判定顺序（以最后一个命中为准）：显式动词 > 设置三态 > `articleIntent` 打分 > 模型是否调用 `write_artifact`。
+
+`cards` 例外：学习卡片本身是工具产物（`anki_add_cards` 等，见 [ankiPlugin.ts#L44-L53](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/plugins/ankiPlugin.ts#L44-L53)），不需要独立开关，保留「工具可用即能出卡」。
+
+---
+
+## 9. 可观测性
+
+### 9.1 报告结构
+
+```ts
+// 设计稿：扩展 RunAgentResult，不破坏现有字段
+export interface DecisionTrace {
+  classify: { intent: Intent; depth: Depth; scores: Record<string, number>; signals: string[] };
+  depth: { initial: Depth; final: Depth; transitions: { turn: number; from: Depth; to: Depth; reason: string }[] };
+  output: { form: "chat" | "answer" | "document" | "cards"; reason: string };
   budget: {
-    turns: number;                     // 模型往返上限
-    toolCalls: number;                 // 本次运行工具调用上限
-    callsPerTurn: number;              // 单轮工具调用上限（新增）
-    softRunTokens: number;             // 累计 in+out 软预算（收尾触发）
-    hardRunTokens: number;             // 累计 in+out 硬预算（直接结束）
+    turns: number; turnLimit: number; toolCalls: number; callLimit: number;
+    softRunTokens: number; tokensUsed: number; upgrades: number; frozen: boolean;
   };
-  context: {
-    maxRequestChars: number;           // 单次请求 transcript 字符预算（取代共享 60k）
-    knowledgeChars: number;            // system 里知识/记忆/网页等上下文段总字符上限
-    minRecentMessages: number;         // 裁剪时至少保留的最近消息数
-  };
-  tools: ToolPolicy;                   // 见 §4.3
-  permission: "read" | "write" | "auto";
-  knowledge: KnowledgePolicy;          // 见 §6
-  finalize: FinalizePolicy;            // 见 §4.4
+  finalize?: { ladder: "L1" | "L2" | "L3" | "L4"; reason: FinalizeReason; atTurn: number; atCalls: number };
+  trim?: { dropped: number; beforeChars: number; afterChars: number; stage: 1 | 2 };
 }
-```
 
-### 4.2 数值（P2 目标初值）
-
-> P1 阶段先保持旧数值（quick 5/8、standard 10/20、research 16/36）做等价重构，下表是 P2 的目标值。
-
-| 项 | quick | standard | research | 依据 |
-| --- | --- | --- | --- | --- |
-| `turns` | 4 | 10 | 20 | quick/standard 沿现状（5/10）略微收紧与持平；research 相对 16 扩容，对应「搜索→读页→再搜→写产物」链路（[piRunner.ts#L24-L27](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piRunner.ts#L24-L27) 的注释即此痛点） |
-| `toolCalls` | 8 | 20 | 48 | 同上；research 放宽到 48 给「多源交叉验证」 |
-| `callsPerTurn` | 2 | 3 | 5 | 防单轮爆发（现状 36 次可集中在一轮） |
-| `softRunTokens` | 40k | 250k | 1.2M | 累计口径 ≈ 平均请求 token × 轮数：quick 4×~10k、standard 10×~24k、research 20×~40k，取 1.2~1.5 倍余量 |
-| `hardRunTokens` | 80k | 500k | 2.4M | soft × 2 |
-| `maxRequestChars` | 24k | 60k | 96k | standard 保持现状 60k；quick 收紧到 24k（≈12k tokens）；research 放到 96k（≈48k tokens，模型窗口 128k，见 [piLlm.ts#L76](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piLlm.ts#L76)） |
-| `knowledgeChars` | 3k | 10k | 20k | 现状各段上限相加已超过 10k（kb 6k + web 6k + notion 4k + view 4k + summary 1.5k），片段级：kb 每条 600（[kb.ts#L491-L509](file:///workspace/LumiaChat-qfsvm8gx/src/lib/kb.ts#L491-L509)） |
-| `minRecentMessages` | 2 | 2 | 3 | 与现 `fitMessages` 的「至少保留 2 条」一致（[contextMode.ts#L81-L82](file:///workspace/LumiaChat-qfsvm8gx/src/lib/contextMode.ts#L81-L82)） |
-
-> 这些数字是**设计初值**，P2 阶段用真实 `usage` 采样校准（见 §9 验收）。
-
-### 4.3 工具集与权限矩阵
-
-| 能力 | quick | standard | research | 现状对应 |
-| --- | --- | --- | --- | --- |
-| 联网工具（web_search / fetch_page / generate_article） | 不暴露 | 暴露，但提示词要求「无可靠数据才联网」 | 暴露，主动取证 | 现状 `mode==="fast"` 不暴露（[plugins/index.ts#L125](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/plugins/index.ts#L125)） |
-| 联网来源数 / 每源字符 | — | 4 / 1800 | 8 / 3000 | 现状按 speed/depth：3~7 / 1400~2600（[AIChat.tsx#L4017-L4019](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L4017-L4019)） |
-| 知识库读（kb_search / kb_read） | 仅显式附件/选中条目；工具可暴露但 budget 极小 | 可用 | 可用 + 自动召回 | 现状常开（[kbPlugin.ts#L21-L25](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/plugins/kbPlugin.ts#L21-L25)） |
-| 知识库写（kb_save / kb_delete） | 受 `permission` 控制（默认 write，保持现状） | 同 | 同 | 现状 `permission` 未传 → 写入始终允许（[piRunner.ts#L250](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piRunner.ts#L250)） |
-| MCP | 不暴露 | 只读工具（`readOnlyHint` 或白名单） | 全量，但 `maxTools` 限流 | 现状全量动态挂载（[mcpPlugin.ts#L57-L80](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/plugins/mcpPlugin.ts#L57-L80)） |
-| 学习 / 复习 / Anki | 不暴露 | 暴露 | 暴露 | 现状常开 |
-| 产物（write_artifact / delete_artifact） | 不暴露（`outputForm=chat`） | 暴露 | 暴露 | 现状常开 |
-| Live2D | 暴露（低延迟、本地） | 暴露 | 暴露 | 现状常开 |
-
-工具 schema 也要省 token：`tools.maxExposed`（quick 6 / standard 16 / research 32）+ 按需裁剪（MCP 工具名/描述命中关键词才暴露）。
-
-**接口方向**：把 `web: boolean` 升级为能力元数据，插件不再读档位字符串。
-
-```ts
-// plugins/types.ts（设计稿）
-export interface ToolCapabilities {
-  web?: boolean;                 // 兼容旧字段
-  sideEffect?: "none" | "write"; // 取代 WRITE_TOOLS 硬编码集合
-  cost?: "low" | "normal" | "high";
-  latencyMs?: number;            // 用于收尾阶段挑选「还值得调一次」的工具
-}
-```
-
-`piRunner` 不再维护 `WRITE_TOOLS` 常量（现状 [piRunner.ts#L113-L130](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piRunner.ts#L113-L130)），改由插件声明 + `permission` 统一判定。
-
-### 4.4 收尾与降级
-
-收尾从「一个布尔 `finalizing`」升级为**阶梯**，并记录原因：
-
-```ts
-// 设计稿
-export interface FinalizePolicy {
-  turnsBefore: number;      // 剩余轮次 <= 该值 → 收尾（quick 1 / standard 2 / research 4）
-  callsBefore: number;      // 剩余工具次数 <= 该值 → 收尾（quick 2 / standard 4 / research 8）
-  finalizeTools: string[];  // 收尾轮仍允许的工具（quick/standard 为空）
-  ladder: ("readOnly" | "summarize" | "structured")[]; // 允许走的降级级数
-}
-```
-
-```ts
-// 设计稿：判定在 prepareNextTurn（轮次之间），但原因会写进报告
-export type FinalizeReason =
-  | "none" | "nearTurns" | "nearCalls" | "softTokens"
-  | "perTurnCalls" | "hardTokens" | "hardTurns" | "aborted";
-```
-
-阶梯（三档的差异只在「允许走到第几级」）：
-
-| 级 | 动作 | quick | standard | research |
-| --- | --- | --- | --- | --- |
-| L0 | 正常循环 | ✔ | ✔ | ✔ |
-| L1 | **只读降级**：禁用写/MCP 写、禁联网（若已用满预算），保留 1 次检索 | — | ✔ | ✔ |
-| L2 | **强制总结**：注入收尾提示词，`tools` 只保留 `finalizeTools` | ✔ | ✔ | ✔ |
-| L3 | **结构化兜底**：要求按「结论 / 证据 / 未决问题」输出，仍空则用固定话术 | ✔ | ✔ | ✔ |
-| L4 | **硬结束**：`turnLimit` 或 `hardRunTokens` 达成，直接结束并回传 `finalizeReason` | ✔ | ✔ | ✔ |
-
-`finalizeTools` 设计（解决「收尾轮连落盘都不让」的问题）：
-- quick：`[]`
-- standard：`[]`
-- research：`["write_artifact"]`（只允许把已有结论落成产物，不允许再检索）
-
-收尾提示词按档位不同（不再是三档同一句）：
-
-- quick：`【收尾·速答】预算已尽（${turns}/${toolCalls}）。直接用已有信息给结论；缺信息就一句话说明缺什么，并建议升级到「标准」。`
-- standard：`【收尾·标准】工具预算即将用尽（已用 …）。基于已获得的信息给出完整回答，不再调用工具；信息不足请明确说明。`
-- research：`【收尾·研究】已用 ${turns} 轮 / ${toolCalls} 次工具。请停止取证，按「结论 → 证据（来源）→ 未决问题」输出最终结论；已确认的事实必须标注来源，未验证的推断要标为推断。`
-
-### 4.5 上下文与知识注入
-
-| 项 | quick | standard | research |
-| --- | --- | --- | --- |
-| transcript 预算 | 24k 字符 | 60k 字符 | 96k 字符 |
-| 超过预算时 | 更早地丢早期对话，保留最近 2 条 + 全部 tool 结果 | 同现状 | 同现状，但 `minRecentMessages=3` |
-| 知识段总预算 | 3k | 10k | 20k |
-| 自动召回 | 关闭 | 按需（本轮命中才注入） | 主动召回（多 provider 合并） |
-| 网页正文注入 | 不注入（不联网） | 命中主题时 ≤4000 | ≤8000 |
-| Notion | 不主动查 | 显式 Notion 意图才查 | 意图 + 相关实体自动查 |
-| 记忆 | 仅跨会话摘要 | 相关性 top-k | 相关性 top-k + 结构化偏好 |
-
-**预算驱动裁剪**（新增联动，仍保持纯函数）：
-
-1. 请求前先按 `maxRequestChars` 做基础裁剪（现 `fitMessages` 语义）；
-2. 若 `estimateTokens(system + messages) > context.maxRequestTokens`（由字符预算换算）→ 触发**二级裁剪**：先压 `knowledgeChars` 段（按段优先级：web < notion < view < kb < memory），再压 transcript；
-3. 二级裁剪结果写进 `trimTrace`，随报告回传（不改消息内容以外的状态）。
-
-### 4.6 提示词分层
-
-| 层 | 内容 | 按档位差异 |
-| --- | --- | --- |
-| L0 身份 | persona / lore / systemPrompt / role | 无差异 |
-| L1 模式契约 | 现 `modeSection` 改为参数化：`你当前处于「${label}」档，预算 …；该档允许 …` | 三档不同文案 |
-| L2 工具说明 | 插件 `promptLines`，只拼**已暴露**工具 | 按工具集裁剪 |
-| L3 知识/上下文 | knowledge / memory / notion / web / view，各段 clamp 到 `knowledgeChars` 子预算 | 三档不同 |
-| L4 输出契约 | `outputForm`：chat=不落产物；answer=结论+来源；document=产物+摘要；cards=卡片草稿 | 由 outputForm 决定 |
-| L5 质量要求 | 现 `answerQualitySection`；research 追加「必须标注来源与推断」 | 强度不同 |
-| L6 渠道 | Live2D / TTS / Browse | 无差异（quick 不注入 Browse） |
-
-`assembleSystem(ctx)` 签名保持向后兼容：`SkillContext` 新增 `mode?: ModeId`、`profile?: ModeProfile`、`outputForm?`，旧的 `fastMode/autoMode/browseMode` 保留一版作为别名，P3 后删除。
-
-### 4.7 可观测性
-
-`RunAgentResult` 扩展（旧字段全部保留）：
-
-```ts
-// 设计稿
 export interface RunReport {
-  mode: ModeId;
-  budget: {
-    turnLimit: number; turnUsed: number;
-    callLimit: number; callUsed: number;
-    softRunTokens: number; hardRunTokens: number; tokensUsed: number;
-  };
-  finalize?: { reason: FinalizeReason; atTurn: number; atCalls: number };
-  trim?: { beforeChars: number; afterChars: number; dropped: number; stage: 1 | 2 };
-  knowledge?: { providers: string[]; hits: number; chars: number; degraded?: "timeout" | "off" };
+  usage: TokenUsage;              // 沿用现有结构（piRunner.ts:34-41）
+  trace: DecisionTrace;
 }
 ```
 
-展示与落盘：
-- 状态栏（[PowerlineFooter.tsx#L30-L97](file:///workspace/LumiaChat-qfsvm8gx/src/components/PowerlineFooter.tsx#L30-L97)）：`速答 · 2/4 轮 · 5/8 工具 · 收尾:token`；token 与缓存比例保持现状。
-- 轮次日志 `TurnRecord.contextTrace`（[turns.ts#L9-L20](file:///workspace/LumiaChat-qfsvm8gx/src/lib/context/turns.ts#L9-L20)）追加 `mode / finalizeReason / dropped`，刷新或重试后仍能解释「为什么这次短」。
-- 调试：`import.meta.env.DEV` 下 `console.debug("[budget]", report)`，与现有 `[context]` 日志并列（[AIChat.tsx#L3309-L3318](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L3309-L3318)）。
+### 9.2 展示与落盘
+
+| 位置 | 内容 |
+| --- | --- |
+| 状态栏（[PowerlineFooter.tsx#L30-L97](file:///workspace/LumiaChat-qfsvm8gx/src/components/PowerlineFooter.tsx#L30-L97)） | `自动 · 检索 N 次 · 轮次 x/y · 工具 a/b · 缓存 %`；收尾时追加原因短语 |
+| 轮次日志（[turns.ts#L9-L20](file:///workspace/LumiaChat-qfsvm8gx/src/lib/context/turns.ts#L9-L20)） | `contextTrace` 写入 `depth/upgrades/finalizeReason/dropped`（只存标签与计数） |
+| checkpoint（[checkpoint.ts#L11-L33](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/checkpoint.ts#L11-L33)） | 现有步骤记录保持不变，新增 run 级 `depth` 摘要 |
+| DEV 控制台 | `console.debug("[decide]", trace)`，与现有 `[context]` 并列（[AIChat.tsx#L3309-L3318](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L3309-L3318)） |
+
+隐私：`signals` 只存信号名（`"url"`、`"emptyResult"`），不存用户原文；`goal` 现有 checkpoint 已落库，维持现状。
 
 ---
 
-## 5. 预算与收尾算法（伪代码）
+## 10. 删除与替换清单
 
-```ts
-// 设计稿：piRunner 内部，轮次之间判定；硬上限另在 finishTurn 检查
-function decideBudget(p: ModeProfile, s: BudgetState): BudgetDecision {
-  if (s.aborted) return { kind: "abort", reason: "aborted" };
-  const turnsLeft = p.budget.turns - s.turns;
-  const callsLeft = p.budget.toolCalls - s.toolCalls;
-  if (s.tokens >= p.budget.hardRunTokens || turnsLeft <= 0)
-    return { kind: "end", reason: "hardTokens" };
-  if (turnsLeft <= p.finalize.turnsBefore || callsLeft <= p.finalize.callsBefore)
-    return { kind: "finalize", reason: turnsLeft <= p.finalize.turnsBefore ? "nearTurns" : "nearCalls" };
-  if (s.tokens >= p.budget.softRunTokens)
-    return { kind: "finalize", reason: "softTokens" };
-  return { kind: "continue", reason: "none" };
-}
-```
-
-要点：
-- **token 只能在轮后得知**（`message_end` 的 `usage`，[piRunner.ts#L291-L313](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piRunner.ts#L291-L313)），所以 soft 判定在轮间；单轮超长靠「请求前字符预算」拦住。
-- `perTurnCalls` 在 `beforeToolCall` 内用 `turnCallCount` 判定（`finishTurn` 归零）；被 block 也计入总 `toolCalls`（保持现状语义，便于解释）。
-- 一次运行只收尾一次（保留现有 `finalizing` 幂等语义），但 `finalizeReason` 记录**首次触发**原因。
-
----
-
-## 6. 知识架构联动接口（只设计，不实现）
-
-### 6.1 为什么需要接口
-
-现状知识注入是「发送时各拼各的」：`kbKnowledge`（[AIChat.tsx#L3501-L3519](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L3501-L3519)）、`memoryForPrompt`（[L3355-L3367](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L3355-L3367)）、`viewArticle`（[L3522-L3531](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L3522-L3531)）、`notion`（[L3544-L3563](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L3544-L3563)），各自 `clamp`、各自决定是否查，档位无法统一控制「这轮愿意花多少字符/多少延迟在知识上」。
-
-### 6.2 接口草案
-
-```ts
-// src/lib/knowledge/types.ts（设计稿；本轮不新增实现）
-export type KnowledgeSource = "kb" | "memory" | "notion" | "view" | "web" | "mcp";
-
-export interface KnowledgePolicy {
-  mode: "off" | "onDemand" | "auto";
-  sources: KnowledgeSource[];        // 允许参与的 provider
-  maxItems: number;                  // 返回条数上限
-  maxChars: number;                  // 合并后字符上限（与 profile.context.knowledgeChars 对齐）
-  minScore?: number;                 // 相关度下限（provider 自定尺度）
-  latencyBudgetMs: number;           // 超时即降级
-  onTimeout: "skip" | "partial";     // 超时后丢弃还是返回已到部分
-}
-
-export interface KnowledgeRequest {
-  query: string;
-  intent: "chat" | "lookup" | "study" | "review" | "write";
-  policy: KnowledgePolicy;
-  signal: AbortSignal;
-}
-
-export interface KnowledgeHit {
-  source: KnowledgeSource;
-  id: string;
-  title: string;
-  snippet: string;
-  score?: number;
-  updatedAt?: number;
-}
-
-export interface KnowledgeProvider {
-  id: string;
-  sources: KnowledgeSource[];
-  isAvailable(ctx: { notionConfigured: boolean; kbEnabled: boolean; mcpEnabled: boolean }): boolean;
-  retrieve(req: KnowledgeRequest): Promise<KnowledgeHit[]>;
-}
-
-export interface KnowledgeBundle {
-  hits: KnowledgeHit[];
-  chars: number;
-  trace: { providers: string[]; hits: number; dropped: number; degraded?: "timeout" | "off" };
-}
-
-export function planKnowledge(req: KnowledgeRequest, providers: KnowledgeProvider[]): Promise<KnowledgeBundle>;
-```
-
-### 6.3 接入点（三处，全部是「留口」）
-
-| 接入点 | 位置 | 作用 |
+| 文件:行 | 现状 | 处理 |
 | --- | --- | --- |
-| A. 装配前召回 | `AIChat.send()` 在调用 `assembleSystem` 之前（[AIChat.tsx#L3587-L3610](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L3587-L3610) 之前） | 产出 `KnowledgeBundle`，映射到现有 `SkillContext.knowledge/memory/notion` 等字段；`assembleSystem` 签名不用改 |
-| B. 轮内按需检索 | `ToolContext` 新增 `knowledge?: KnowledgeOrchestrator`（[types.ts#L20-L52](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/plugins/types.ts#L20-L52)） | `kb_search`/未来的 MCP 检索工具复用同一编排器，避免两套排序逻辑 |
-| C. 报告回传 | `RunReport.knowledge` + `TurnRecord.contextTrace` | 让「模型为什么不知道」可排查 |
+| [piRunner.ts#L28-L32](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piRunner.ts#L28-L32) | `BUDGET` 三档常量 | 删除，改 `orchestrator/limits.ts` 的 `DepthBudget` + `RunLimits` |
+| [piRunner.ts#L153-L155](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piRunner.ts#L153-L155) | `BUDGET[mode]` 解析 | 改为 `plan.depth` → `budgetFor(depth)` |
+| [piRunner.ts#L145](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piRunner.ts#L145) | 默认 `contextMaxChars = 60_000` | 改由 `contextPolicy.maxRequestChars` 传入 |
+| [piRunner.ts#L156-L157](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piRunner.ts#L156-L157) | `finalizing` 布尔 | 改 `finalize: { ladder, reason }` |
+| [piRunner.ts#L205-L220](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piRunner.ts#L205-L220) | 三档同句收尾 | 按梯度生成提示词（§7） |
+| [piRunner.ts#L226-L239](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piRunner.ts#L226-L239) | 收尾即 `tools=[]` | 按 `depth` + `finalize` 计算工具集（D3 保留 `write_artifact`） |
+| [piRunner.ts#L113-L130](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piRunner.ts#L113-L130) | `WRITE_TOOLS` 硬编码 | 移到插件 `capabilities.sideEffect`，`permission` 统一判定 |
+| [plugins/index.ts#L123-L129](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/plugins/index.ts#L123-L129) | `webOff = !webEnabled \|\| mode==="fast"` | `toolsFor(toolPolicy)`，删档位字符串 |
+| [plugins/index.ts#L140-L149](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/plugins/index.ts#L140-L149) | `guardTool` 判 `mode==="fast"` | 判 `toolPolicy.web` |
+| [shared.ts#L52](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/plugins/shared.ts#L52) | `ctx.mode === "fast"` 拒绝 | `requireWeb(ctx)` 读能力位 |
+| [webPlugin.ts#L180-L181](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/plugins/webPlugin.ts#L180-L181) | 按 `mode==="deep"` 决定来源数 | 读 `ctx.toolPolicy.webDepth`（或参数 `deep`） |
+| [forgePlugin.ts#L33](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/plugins/forgePlugin.ts#L33) | Fast 禁用自建插件 | 读 `toolPolicy.forge` |
+| [types.ts#L24](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/plugins/types.ts#L24) | `mode: "fast" \| "auto" \| "deep"` | 删除；新增 `toolPolicy` / `permission`（`permission` 已声明未使用，[L27](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/plugins/types.ts#L27)） |
+| [AIChat.tsx#L2190-L2210](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L2190-L2210) | `searchMode` 派生 + `changeSearchMode` | 删除；改 `useOrchestrator()` 返回 plan |
+| [AIChat.tsx#L2169](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L2169) | `browseAgentOn = netMode==="search"` | 保留为「面板自动展开」偏好，不再决定预算/工具 |
+| [AIChat.tsx#L3460](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L3460) | 预搜索仅 `searchMode==="auto"` | `plan.depth >= D1 && plan.webPrefetch` |
+| [AIChat.tsx#L3587-L3610](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L3587-L3610) | `webTools/autoMode/fastMode/browseMode` 布尔 | 传 `plan`（含 `outputForm`），registry 内部派生 |
+| [AIChat.tsx#L3635](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L3635) | `toolContext.mode` | `toolContext.toolPolicy` + `permission` |
+| [AIChat.tsx#L3796-L3802](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L3796-L3802) | 旧通道按 `searchMode` 传布尔 | 传 plan 派生值，语义一版内不变 |
+| [AIChat.tsx#L3999](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L3999)、[L4234](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L4234)、[L4266-L4272](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L4266-L4272)、[L4387-L4390](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L4387-L4390) | `searchMode === "deep"` 文章门禁 | 改 `plan.outputForm === "document"` |
+| [AIChat.tsx#L4395](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L4395) | `auto + isInfoQuery` 的 [SEARCH:] 升级 | 改 `plan.depth <= D1 && isInfoQuery` |
+| [AIChat.tsx#L4017-L4019](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L4017-L4019) | 来源数按 speed/depth | 读 `plan.webSources/webCharsPerSource` |
+| [AIChat.tsx#L5429](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L5429)、[L5507](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L5507) | 传 `mode` 给 UI | 删除；状态栏改收 trace |
+| [PowerlineFooter.tsx#L12-L22](file:///workspace/LumiaChat-qfsvm8gx/src/components/PowerlineFooter.tsx#L12-L22)、[L30-L40](file:///workspace/LumiaChat-qfsvm8gx/src/components/PowerlineFooter.tsx#L30-L40) | `MODE_LABEL/MODE_DOT` + `mode` prop | 换「自动」+ 预算/收尾标签 |
+| [ChatPreferences.tsx#L4-L10](file:///workspace/LumiaChat-qfsvm8gx/src/components/ChatPreferences.tsx#L4-L10) | 三档单选 | 删除；保留知识库 / Live2D |
+| [SettingsTab.tsx#L309-L314](file:///workspace/LumiaChat-qfsvm8gx/src/components/SettingsTab.tsx#L309-L314)、[L455-L475](file:///workspace/LumiaChat-qfsvm8gx/src/components/SettingsTab.tsx#L455-L475) | 三档选择卡片 | 换「长文：自动/总是/从不」+ 「联网：允许/禁止」两个开关 |
+| [chatSettings.ts#L70-L112](file:///workspace/LumiaChat-qfsvm8gx/src/lib/chatSettings.ts#L70-L112) | `netMode / searchSpeed / searchDepth` | `netMode` 仅面板用；speed/depth 改为面板生成参数（[AgentPanel.tsx#L843-L849](file:///workspace/LumiaChat-qfsvm8gx/src/components/AgentPanel.tsx#L843-L849) 现有用法保留）；新增 `kimo_ai_output_form`（三态） |
+| 测试 8 处 | `mode: "auto"` / `mode: "fast"` 字面量 | 删除字段：`agentRunner.test.ts`（[L71](file:///workspace/LumiaChat-qfsvm8gx/src/lib/__tests__/agentRunner.test.ts#L71) 等）、`agentTools.test.ts#L108`、`agentPlugins.test.ts#L116-L117`、`forge.test.ts#L221`、`mcp.test.ts#L136`、`todos-context.test.ts#L17`、`anki.test.ts#L10`、`study.test.ts#L23` |
 
-### 6.4 开关与默认值
-
-| 开关 | 键 | 默认 | 行为 |
-| --- | --- | --- | --- |
-| 编排总开关 | `kimo_kb_orchestrator_v2` | `"0"`（关闭） | 关闭时完全走现状路径，零行为变化 |
-| 档位默认策略 | `ModeProfile.knowledge` | quick=off / standard=onDemand / research=auto | 仅在总开关开启时生效 |
-| 延迟预算 | `KnowledgePolicy.latencyBudgetMs` | 300 / 1200 / 2500 ms | 超时按 `onTimeout` 降级并记录 |
-| 会话级覆盖 | `session.knowledgePolicy` | 跟随档位 | 允许单会话关闭自动召回 |
-
-**不实现的部分**（明确写清）：检索打分算法、embedding/检索服务、知识库侧数据结构、Notion 同步策略、MCP 工具筛选算法。本轮只落接口、开关、trace 字段与默认关闭的 stub provider。
+**保留不改**：`searchAgent.ts` 的 `"auto" | "deep"`（[L615](file:///workspace/LumiaChat-qfsvm8gx/src/lib/searchAgent.ts#L615)、[L669](file:///workspace/LumiaChat-qfsvm8gx/src/lib/searchAgent.ts#L669)）属于浏览面板的**文章生成参数**，不是聊天档位；`modelRouter` 的 `fast/verifier` 是模型角色，与深度解耦。
 
 ---
 
-## 7. 兼容与迁移
+## 11. 兼容与迁移
 
-### 7.1 档位映射
+| 项 | 策略 |
+| --- | --- |
+| 存储 | 不新增档位键；`searchSpeed/searchDepth` 保留（面板用）；新增 `kimo_ai_output_form`（`auto\|always\|never`，默认 `auto`）；`kimo_ai_orchestrator_v1` 总开关（`"1"` 默认，`"0"` 回退旧派生逻辑，保留一个版本） |
+| 旧 `deep` 用户 | 首次进入提示一次「长文已设为自动」，并将 `output_form` 设为 `always`（等价旧行为），用户可改 |
+| 插件兼容 | `ToolContext.mode` 保留一个版本为只读常量 `"standard"`（编译兼容），文档标注 deprecate；`forge` 自建插件不因类型删除而失败 |
+| 旧 [TAG:] 通道 | 保留一版；`webTools` 等布尔由 plan 派生，语义不变 |
+| 行为对照 | 用旧三档各取 10 条历史提问做回归：D0/D1 应 ≤ old fast 成本、D2 ≤ auto、D3 ≈ deep；偏差超 30% 的样本人工复核 |
+| 测试 | 删除 `mode` 字面量；新增 `orchestrator.classify.test.ts`、`orchestrator.review.test.ts`、`limits.test.ts`、`outputForm.test.ts` |
 
-| 旧值 | 新档位 | `outputForm` | 行为差异 |
-| --- | --- | --- | --- |
-| `fast` | `quick` | `chat` | turns 5→4、calls 8 不变；上下文 60k→24k（更省，但更早忘事） |
-| `auto` | `standard` | `answer` | 数值不变（10/20）；新增单轮 3 次上限；知识注入封顶 10k |
-| `deep` | `research` | `document` | turns 16→20、calls 36→48；文章生成改由 `outputForm===document` 触发（保持现有「deep 才生成文章」体验） |
+---
 
-存储迁移：
-- 新键 `kimo_ai_mode_v2`（`quick|standard|research`）+ `kimo_ai_output_form_v1`。
-- 读路径 `normalizeMode(raw)`：`fast→quick`、`auto→standard`、`deep→research`、未知→`standard`；`outputForm` 缺省时按档位默认值补齐。
-- 旧键 `kimo_ai_search_speed` / `kimo_ai_search_depth` / `netMode` 保留一版只读兼容（[chatSettings.ts#L70-L112](file:///workspace/LumiaChat-qfsvm8gx/src/lib/chatSettings.ts#L70-L112)），P4 再清理；`netMode==="search"` 迁移为 `research + document`。
-
-### 7.2 调用点改造清单
-
-| 文件:行 | 现状 | 改成 |
-| --- | --- | --- |
-| [AIChat.tsx#L2190-L2210](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L2190-L2210) | 由 `netMode/searchSpeed` 派生 `searchMode` | 直接持有 `mode: ModeId` + `outputForm`；`changeMode` 写新键 |
-| [AIChat.tsx#L3602-L3605](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L3602-L3605) | `webTools/autoMode/fastMode` 三个布尔 | 传 `mode/profile/outputForm`，由 registry 内部派生 |
-| [AIChat.tsx#L3635](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L3635) | `toolContext.mode: searchMode` | `mode: modeId`，并补 `permission` |
-| [AIChat.tsx#L3796-L3802](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L3796-L3802) | 旧通道按 `searchMode` 传布尔 | 传 profile 派生值（旧通道一版内不改语义） |
-| [AIChat.tsx#L3999](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L3999)、[L4234](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L4234)、[L4266-L4272](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L4266-L4272) | `searchMode !== "deep"` 硬门禁 | `outputForm !== "document"` |
-| [AIChat.tsx#L4017-L4019](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx#L4017-L4019)、[AgentPanel.tsx#L843-L849](file:///workspace/LumiaChat-qfsvm8gx/src/components/AgentPanel.tsx#L843-L849) | 来源数按 speed/depth | 读 `profile.tools.webSources/webCharsPerSource` |
-| [plugins/index.ts#L125-L129](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/plugins/index.ts#L125-L129)、[L140-L149](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/plugins/index.ts#L140-L149) | `webOff` / `mode==="fast"` | 读 `ToolPolicy.web`，删除档位字符串 |
-| [shared.ts#L52](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/plugins/shared.ts#L52)、[webPlugin.ts#L180-L181](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/plugins/webPlugin.ts#L180-L181)、[forgePlugin.ts#L33](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/plugins/forgePlugin.ts#L33) | `ctx.mode === "fast"/"deep"` | 读 `ctx.toolPolicy`（`web` / `webDepth`），或插件元数据 |
-| [PowerlineFooter.tsx#L12-L22](file:///workspace/LumiaChat-qfsvm8gx/src/components/PowerlineFooter.tsx#L12-L22) | 三档文案/颜色 | 三档新文案 + 预算与收尾徽标 |
-| [SettingsTab.tsx#L309-L314](file:///workspace/LumiaChat-qfsvm8gx/src/components/SettingsTab.tsx#L309-L314)、[L455-L475](file:///workspace/LumiaChat-qfsvm8gx/src/components/SettingsTab.tsx#L455-L475)、[ChatPreferences.tsx#L4-L10](file:///workspace/LumiaChat-qfsvm8gx/src/components/ChatPreferences.tsx#L4-L10) | 三档单选 + 文案 | 档位单选 + `outputForm` 开关（文章/卡片） |
-| [piRunner.ts#L28-L32](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piRunner.ts#L28-L32) | `BUDGET` 常量 | 删除，改 `MODE_PROFILES[mode]` |
-| [piRunner.ts#L113-L130](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piRunner.ts#L113-L130) | `WRITE_TOOLS` 硬编码 | 插件 `capabilities.sideEffect` + `permission` |
-| [piRunner.ts#L145](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piRunner.ts#L145) | 默认 `contextMaxChars = 60_000` | `profile.context.maxRequestChars` |
-
-### 7.3 测试影响
-
-- `agentRunner.test.ts` 中 `mode: "auto"`（[L71](file:///workspace/LumiaChat-qfsvm8gx/src/lib/__tests__/agentRunner.test.ts#L71) 等 3 处）→ `standard`。
-- `agentTools.test.ts`（[L108](file:///workspace/LumiaChat-qfsvm8gx/src/lib/__tests__/agentTools.test.ts#L108)）、`agentPlugins.test.ts`（[L116-L117](file:///workspace/LumiaChat-qfsvm8gx/src/lib/__tests__/agentPlugins.test.ts#L116-L117)）、`forge.test.ts`（[L221](file:///workspace/LumiaChat-qfsvm8gx/src/lib/__tests__/forge.test.ts#L221)）等 8 个文件使用 `mode` 字段 → 跟随类型改名。
-- 新增：`modes.test.ts`（映射/数值完整性）、`budget.test.ts`（收尾原因与阶梯）、`trimPolicy.test.ts`（档位裁剪）、`knowledgePolicy.test.ts`（开关默认关闭、超时降级）。
-
-### 7.4 文档同步
+## 12. 文档同步
 
 | 文档 | 改动 |
 | --- | --- |
-| [agent-design.md#L43-L68](file:///workspace/LumiaChat-qfsvm8gx/docs/agent-design.md#L43-L68) | 钩子表补「预算五维 / finalizeReason / 二级裁剪」；`BUDGET` 表替换为 `ModeProfile` 表；生命周期图补 `planKnowledge` |
-| [agent-design.md#L17-L40](file:///workspace/LumiaChat-qfsvm8gx/docs/agent-design.md#L17-L40) | 时序图补「收尾阶梯 L1/L2/L3」 |
-| [agent-design.md#L124-L128](file:///workspace/LumiaChat-qfsvm8gx/docs/agent-design.md#L124-L128) | 用量章节补 `RunReport` 字段与 `cacheRead` 实际为 0 的事实 |
-| [agent-architecture-audit.md#L213](file:///workspace/LumiaChat-qfsvm8gx/docs/agent-architecture-audit.md#L213)、[L264-L266](file:///workspace/LumiaChat-qfsvm8gx/docs/agent-architecture-audit.md#L264-L266) | 把「有 fast/auto/deep 预算」改为「五维预算 + 三档 profile」 |
-| 本文 | 落地后把状态改为「已实施」，并回填实测数值 |
+| [agent-design.md#L17-L40](file:///workspace/LumiaChat-qfsvm8gx/docs/agent-design.md#L17-L40) | 时序图改为「classify → plan → 每轮 review → finalize」，去掉「档位」概念 |
+| [agent-design.md#L43-L68](file:///workspace/LumiaChat-qfsvm8gx/docs/agent-design.md#L43-L68) | 钩子表补 `review/finalize`；`BUDGET` 表替换为 `RunLimits` + `DepthBudget` |
+| [agent-design.md#L124-L128](file:///workspace/LumiaChat-qfsvm8gx/docs/agent-design.md#L124-L128) | 用量章节补 `DecisionTrace` 与 `finalizeReason` |
+| [agent-architecture-audit.md#L213](file:///workspace/LumiaChat-qfsvm8gx/docs/agent-architecture-audit.md#L213)、[L264-L266](file:///workspace/LumiaChat-qfsvm8gx/docs/agent-architecture-audit.md#L264-L266) | 「有 fast/auto/deep 预算」→「无档位自适应 + 双层预算」 |
+| 本文件 | 落地后回填实测阈值与判定准确率 |
 
 ---
 
-## 8. 分阶段实施计划
+## 13. 备选方案与取舍
 
-| 阶段 | 范围 | 明确不做 |
+| 方案 | 做法 | 优点 | 代价 | 结论 |
+| --- | --- | --- | --- | --- |
+| A 纯模型分类 | 首轮让模型输出「需要多深」 | 语义理解最强 | 多一次往返（延迟 + 成本）；弱模型分类不稳；难以解释 | 作为 D2/D3 的**异步 refine**，不作为唯一依据 |
+| B 本地规则 + 运行中信号（推荐） | 正则/打分定初始深度，运行中升级降级 | 无额外延迟、可单测、可解释 | 规则上限有限；需持续校准 | ✅ 采纳 |
+| C 保留一个「深度」滑块 | 用户可微调 1–3 | 有兜底控制感 | 与本次方向冲突，用户仍需理解资源 | ❌ |
+| D 双模型评审 | 用 `verifier` 角色判断是否够深 | 质量高 | 成本翻倍、链路复杂 | 仅作为可选增强（P5+） |
+
+---
+
+## 14. 分阶段实施计划与验收
+
+| 阶段 | 范围 | 不做 |
 | --- | --- | --- |
-| **P0 契约冻结** | 本文档评审；`ModeId/ModeProfile/ToolPolicy/FinalizePolicy/KnowledgePolicy` 类型草案；迁移表与测试清单 | 不写实现 |
-| **P1 等价重构** | 新增 `modes.ts`（数值与旧值等价：quick 5/8、standard 10/20、research 16/36）；`normalizeMode`；`piRunner` 改读 profile；AIChat 只接别名与存储迁移；插件改为读 `toolPolicy`；`outputForm` 仅承接 deep→document | 不改数值、不加 token 预算、不动收尾文案 |
-| **P2 预算扩展** | 五维预算（callsPerTurn、maxRequestChars、soft/hardRunTokens）；`finalizeReason`；收尾阶梯 L1/L2/L3；按档位裁剪与二级裁剪；`RunReport` + 状态栏/轮次日志 | 不改知识侧 |
-| **P3 知识编排接口** | `knowledge/types.ts` + `planKnowledge` stub（默认关闭）；`ToolContext.knowledge`；trace 字段；三档 `KnowledgePolicy` 默认值 | 不实现检索算法、不改 KB 存储 |
-| **P4 收尾与可选扩展** | 删除旧键与 `fastMode/autoMode/browseMode` 别名；视数据决定是否加第 4 档 `deliver`；清理 `WRITE_TOOLS` 残留 | 不引入新依赖、不动 Live2D/TTS |
+| **P0 契约冻结** | 本文档定稿；`InputSignals/TaskProfile/RunPlan/DecisionTrace/FinalizeReason` 类型；信号词典与阈值表 | 不写实现 |
+| **P1 Shadow 模式** | `orchestrator` 只做判定与记录，`runAgentTurn` 行为不变（仍读旧 `BUDGET`）；AIChat 并行计算 plan 但不使用 | 不改预算、不改工具集 |
+| **P2 接管预算** | 删除 `BUDGET`；`DepthBudget/RunLimits` 生效；`callsPerTurn`、重复调用拦截；收尾阶梯 L1–L4 与 `finalizeReason` | 不删 UI |
+| **P3 接管工具与输出** | 插件改读 `ToolPolicy`；`outputForm` 判定；D3 保留 `write_artifact`；`[TAG:]` 通道布尔改由 plan 派生 | 不删旧设置键 |
+| **P4 删除档位 UI** | 删 `searchMode` 派生/调用点、三档单选、`PowerlineFooter` 档位文案；设置页换两个开关；迁移提示 | 不动知识侧 |
+| **P5 知识编排接入** | `KnowledgeProvider/Policy` 接口与开关（默认关）、trace 字段 | 不实现检索算法 |
+| **P6 清理** | 删除 `ToolContext.mode`、旧键、`WRITE_TOOLS` 残留；文档回填实测值 | 不加新档位 |
+
+**验收标准**
+
+- **P1（Shadow）**：50 条真实提问下，`DecisionTrace` 全量产出；`fetch` 调用次数与改造前逐条一致；`npm run lint` / `npm test` / `npm run build` 全绿，用例数 ≥867。
+- **P2（预算）**：
+  - 构造同名同参连续调用：第 3 次被 block，`finalizeReason="repeatCall"`，总调用 ≤ `maxToolCalls`。
+  - 伪造 usage 超软预算：下一轮 L2 收尾，状态栏出现 `已尽量查完，先给你结论`。
+  - 硬上限压测（自动循环 mock）：`turns ≤ 24`、`toolCalls ≤ 64`、`tokens ≤ 2.4M`，无死循环。
+  - 单轮工具数 >6：被 block，原因含「单轮上限」。
+- **P3（工具/输出）**：
+  - D0 输入（"你好"）：`toolCalls=0`、`turns=1`、网络请求 1 次。
+  - D3 输入（"写一份 2026 年 X 对比评测"）：产出 `document`，且 `write_artifact` 在收尾轮仍可用一次。
+  - 插件测试中不再出现 `mode` 字段（`rg '"fast"|"deep"' src/lib/agent/plugins` 为空）。
+- **P4（UI）**：输入区与设置页无档位单选；`rg 'searchMode' src/components/AIChat.tsx` 为空；旧 `deep` 用户进入后长文生成行为与改造前一致（人工对照 3 例）。
+- **判定质量**：人工标注 100 条（寒暄/单点事实/多源调研/长文交付各 25），D0–D1 vs D2–D3 二分类 F1 ≥ 0.8；升级触发后「用户认为确实需要更深」的比例 ≥70%。
+- **性能**：`classify` 纯本地 ≤50ms，不阻塞首字；异步 refine 不影响首字时间（P95 与改造前差值 ≤100ms）。
 
 ---
 
-## 9. 验收标准
-
-**P1（等价重构）**
-- `npm run lint`、`npm test` 全绿；用例数不少于现有 867。
-- `normalizeMode("deep") === "research"`、`("fast") === "quick"`、`("auto") === "standard"`、未知值 → `standard`。
-- 三档各跑一次 `runAgentTurn`（fake streamFn）：`turns/toolCalls` 上限与旧值一致（quick 5/8、standard 10/20、research 16/36）。
-- 全仓 `rg '"fast"|"auto"|"deep"' src/lib/agent` 只剩 `modes.ts` 的别名表与测试。
-- `deep` 用户首次进入：仍能触发文章生成（`outputForm=document`）。
-
-**P2（预算扩展）**
-- 构造假模型连续 3 轮超 `callsPerTurn`：第 3 次调用被 block，原因含「单轮上限」；`turnCallCount` 下一轮归零。
-- 伪造 usage 使累计 token 超过 `softRunTokens`：下一次 `prepareNextTurn` 返回收尾消息且 `finalizeReason="softTokens"`，报告字段齐全。
-- `research` 收尾轮 `tools` 恰好只剩 `write_artifact`；quick/standard 为 `[]`。
-- transcript 超 `maxRequestChars`：`trim.dropped > 0` 且 `afterChars <= maxRequestChars + 单条最大值`。
-- 实测采样（≥50 次真实提问）后回填 §4.2 的 token 初值，误差目标：`softRunTokens` 触发率落在 5%~15%。
-
-**P3（知识接口）**
-- 总开关默认 `"0"` 时，`planKnowledge` 不被调用（可用 spy 断言），`RunReport.knowledge` 为 `{ degraded: "off" }`。
-- 注入一个假 provider（延迟 10ms）：`research` 档返回 top-k，`hits/chars` 与 `knowledgeChars` 上限一致。
-- 假 provider 延迟超过 `latencyBudgetMs`：`degraded="timeout"`，回答仍正常返回（不阻塞主链）。
-- `quick` 档自动召回关闭：显式附件仍生效（保持现状体验）。
-
-**通用**
-- `git` 无未完成合并/游离 HEAD；不新增运行时依赖；`npm run build` 通过。
-- 文档与代码一致：`agent-design.md` 中不再出现「三档共用 60k」的旧描述。
-
----
-
-## 10. 风险与边界
+## 15. 风险与边界
 
 | 风险 | 说明 | 缓解 |
 | --- | --- | --- |
-| 更早收尾被感知为「变笨」 | quick 轮次 5→4、上下文 60k→24k，长对话会忘更早内容 | 收尾话术明确建议升级档位；状态栏显示预算与原因 |
-| token 预算滞后一轮 | usage 只在 `message_end` 可得，单轮轰长无法及时阻止 | 请求前字符预算 + 二级裁剪兜底；token 仅作轮间成本护栏 |
-| 字符→token 估算误差 | `estimateTokens` 按「中文 1 字≈1 token、英文 4 字符≈1 token」粗估（[contextMode.ts#L21-L30](file:///workspace/LumiaChat-qfsvm8gx/src/lib/contextMode.ts#L21-L30)） | 只用它做「硬闸」，soft 预算用真实 `usage` |
-| research 上下文 96k 字符 | 长文 + 多工具结果可能顶到模型窗口（[piLlm.ts#L76](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piLlm.ts#L76) 设为 128k tokens） | 96k 字符≈48k tokens，留一半余量；超限走二级裁剪 |
-| MCP 工具 schema 膨胀 | 多服务动态工具会挤压上下文（[mcpPlugin.ts#L57-L80](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/plugins/mcpPlugin.ts#L57-L80)） | `maxExposed` + standard 只读筛选；工具描述截断沿用 300 字符 |
-| `outputForm` 与档位二维 UI 复杂 | 设置页要解释两个概念 | 默认值覆盖 90% 场景；高级项放「/」弹出菜单（现 [ChatPreferences.tsx](file:///workspace/LumiaChat-qfsvm8gx/src/components/ChatPreferences.tsx)） |
-| 迁移丢配置 | 旧键被提前删除 | P1 只读兼容一版，P4 才删；`normalizeMode` 兜底 `standard` |
-| 收尾允许 `write_artifact` | 与「收尾轮不调工具」原则冲突 | 仅 research、仅 1 次、提示词写死「只允许落盘已确认结论」 |
+| 判定过浅（该查不查） | 正则漏掉隐晦的信息需求 | 空结果/不确定信号触发升级；用户可显式说「搜一下」；shadow 期对照准确率 |
+| 判定过深（乱花钱） | 长问句被误判 D2 | D2/D3 需 ≥2 个正向信号；负信号封顶 D1；成本速率冻结 |
+| 升级抖动 | 反复升级/收敛 | 升级冷却 + 最多 2 次 + 升级后至少 1 轮观察 |
+| 成本不可预测 | 用户失去「选档」的心理预期 | 硬上限 + 状态栏实时预算 + 收尾提示；设置页可设「联网：禁止」 |
+| 可解释性 | 用户问「为什么又搜了一次」 | 状态栏显示检索次数；DEV 有 `[decide]` trace；收尾一句话说明 |
+| 插件生态 | 第三方插件依赖 `ctx.mode` | 兼容一版只读常量 + 发布插件协议变更说明（`toolPolicy`） |
+| 弱模型/无 tools | 分类与工具双失败 | 复用现有回退（[piRunner.ts#L372-L374](file:///workspace/LumiaChat-qfsvm8gx/src/lib/agent/piRunner.ts#L372-L374)），`toolsUnsupported` 直接收敛纯文本 |
+| 隐私 | 决策日志可能含用户原文 | `signals` 只存标签；`goal` 沿用现有 checkpoint 策略 |
 
 ---
 
-## 11. 待你确认的 3 个决策点
+## 16. 待确认
 
-1. **档位数量**：按方案 A（3 档 + `outputForm`）还是方案 B（4 档，多一个 `deliver`）？
-2. **quick 的上下文**：24k 字符（更省、更健忘）还是保持 60k（体验不变、省不了钱）？
-3. **知识编排开关默认值**：`"0"`（默认关，P3 后灰度打开）还是 `"1"`（默认开，出问题回滚）？
+1. **首字延迟**：`classify` 是否允许调用 `fast` 角色模型异步 refine（会增加一次小请求）？还是 P1 只做纯本地规则？
+2. **长文默认值**：旧 `deep` 用户迁移时是否自动设为「长文：总是」（等价旧行为），还是统一「自动」并提示？
+3. **联网总开关**：设置页是否提供「联网：禁止」，作为用户对成本的最终否决权？
+4. **D3 收尾轮保留 `write_artifact`** 是否可接受（与「收尾轮不调工具」原则的例外）？
