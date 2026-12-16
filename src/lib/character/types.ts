@@ -102,10 +102,20 @@ export type CharacterVoiceVolume = "low" | "medium" | "high";
 export interface CharacterVoice {
   readonly enabled?: boolean;
   readonly ttsSource?: CharacterTtsSource;
+  /** 供应商 voice id；与 ttsVoice 二选一，voiceId 优先。 */
+  readonly voiceId?: string;
   readonly ttsVoice?: string;
   readonly ttsTemplate?: string;
   readonly volume?: CharacterVoiceVolume;
+  /** 0..1 数值音量；优先于 volume 枚举。 */
+  readonly volumeLevel?: number;
   readonly speed?: number;
+  /** 语速倍率，默认 1。 */
+  readonly rate?: number;
+  /** 语调（半音），默认 0。 */
+  readonly pitch?: number;
+  /** 可选音色映射：emotion/style → voiceId 或供应商音色名。 */
+  readonly timbreMap?: Readonly<Record<string, string>>;
   readonly emotionMotions?: Readonly<Record<string, string>>;
 }
 
