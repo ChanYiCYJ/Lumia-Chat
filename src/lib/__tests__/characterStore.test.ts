@@ -7,6 +7,7 @@ import {
   CHARACTER_MIGRATION_BACKUP_KEY,
   CHARACTER_MIGRATION_KEY,
   CHARACTER_STATE_KEY,
+  ensureCharacterGalleryStore,
   ensureCharacterStore,
   loadCharacterCollection,
   loadCharacterState,
@@ -267,6 +268,91 @@ describe("load / save", () => {
     const record = loadMigrationRecord();
     expect(record?.characterCount).toBe(0);
     expect(record?.legacyKeys).toEqual([]);
+  });
+});
+
+describe("ensureCharacterGalleryStore", () => {
+  function recordWithModels(
+    models: readonly string[],
+    description = "",
+  ): CharacterRecord {
+    return {
+      schemaVersion: CHARACTER_SCHEMA_VERSION,
+      identity: {
+        characterId: "official-001",
+        name: "户山 香澄",
+        source: "official",
+        version: "1.0.0",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+      profile: description ? { description } : {},
+      persona: {},
+      knowledge: {},
+      appearance: {
+        models: models.map((model) => ({
+          modelId: model,
+          source: { type: "bestdori" as const, modelName: model },
+        })),
+        defaultModelId: models[0],
+      },
+      voice: {},
+      relationships: {},
+      metadata: { revision: 1, origin: { provider: "lumia" } },
+    };
+  }
+
+  it("新用户打开角色页时补齐官方名册", () => {
+    const collection = ensureCharacterGalleryStore({ now: NOW });
+    expect(collection?.characters).toHaveLength(25);
+    const kasumi = collection?.characters.find(
+      (character) => character.identity.characterId === "official-001",
+    );
+    expect(kasumi?.identity.name).toBe("户山 香澄");
+    expect(kasumi?.appearance.models[0]?.modelId).toBe("001_casual");
+    expect(loadCharacterCollection()?.characters).toHaveLength(25);
+  });
+
+  it("幂等：完整集合不会重复写入", () => {
+    ensureCharacterGalleryStore({ now: NOW });
+    const raw = localStorage.getItem(CHARACTERS_KEY);
+    ensureCharacterGalleryStore({ now: NOW + 1 });
+    expect(localStorage.getItem(CHARACTERS_KEY)).toBe(raw);
+  });
+
+  it("保留已有资料，只补缺失模型", () => {
+    saveCharacterCollection({
+      schemaVersion: CHARACTER_SCHEMA_VERSION,
+      characters: [recordWithModels(["001_casual"], "已有介绍")],
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    });
+    localStorage.setItem(
+      LIVE2D_CUSTOM_KEY,
+      JSON.stringify([{ model: "001_summer", name: "夏日香澄" }]),
+    );
+
+    const collection = ensureCharacterGalleryStore({ now: NOW });
+    const kasumi = collection?.characters.find(
+      (character) => character.identity.characterId === "official-001",
+    );
+    expect(kasumi?.profile.description).toBe("已有介绍");
+    expect(kasumi?.appearance.models.map((model) => model.modelId)).toEqual([
+      "001_casual",
+      "001_summer",
+    ]);
+  });
+
+  it("自定义模型生成可被事务解析的记录", () => {
+    localStorage.setItem(
+      LIVE2D_CUSTOM_KEY,
+      JSON.stringify([{ model: "026_casual", name: "自定义角色" }]),
+    );
+    const collection = ensureCharacterGalleryStore({ now: NOW });
+    const custom = collection?.characters.find(
+      (character) => character.identity.characterId === "custom-026",
+    );
+    expect(custom?.identity.name).toBe("自定义角色");
+    expect(custom?.appearance.models[0]?.modelId).toBe("026_casual");
   });
 });
 

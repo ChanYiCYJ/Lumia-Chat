@@ -28,6 +28,7 @@ import {
   CHARACTER_SCHEMA_VERSION,
   type CharacterCollectionRecord,
   type CharacterMigrationRecord,
+  type CharacterModelRef,
   type CharacterRecord,
   type CharacterStateRecord,
 } from "./types";
@@ -325,12 +326,93 @@ export function ensureCharacterStore(options: CharacterMigrationOptions = {}): C
   }
 }
 
+function modelSourceKey(model: CharacterModelRef): string {
+  const source = model.source;
+  if (source.type === "bestdori") return `bestdori:${source.modelName}`;
+  if (source.type === "url") return `url:${source.url}`;
+  return `local:${source.path}`;
+}
+
+/** 保留已有角色资料，仅把新出现的模型补进 appearance.models。 */
+function mergeCharacterModels(
+  existing: CharacterRecord,
+  candidate: CharacterRecord,
+): CharacterRecord {
+  const known = new Set(existing.appearance.models.map(modelSourceKey));
+  const additions = candidate.appearance.models.filter(
+    (model) => !known.has(modelSourceKey(model)),
+  );
+  if (additions.length === 0) return existing;
+  return {
+    ...existing,
+    appearance: {
+      ...existing.appearance,
+      models: [...existing.appearance.models, ...additions],
+      defaultModelId:
+        existing.appearance.defaultModelId || candidate.appearance.defaultModelId,
+    },
+    metadata: {
+      ...existing.metadata,
+      revision: existing.metadata.revision + 1,
+    },
+  };
+}
+
+/**
+ * Character Gallery / Profile 的懒初始化：把官方名册与自定义模型补进 CharacterStore。
+ *
+ * 为什么需要：Phase 4 `switch_character` 只接受已在 CharacterStore 中的 characterId；
+ * 全新用户启动时没有旧 Live2D 数据，`ensureCharacterStore` 不会写库，详情页会无法切换。
+ * 这里复用同一份迁移逻辑生成真实记录（不编造资料），只在打开角色页时写入一次；
+ * 已存在的记录（含 Studio 修改、旧档案迁移结果）保持原样，只补缺失模型。
+ */
+export function ensureCharacterGalleryStore(
+  options: CharacterMigrationOptions = {},
+): CharacterCollectionRecord | null {
+  try {
+    const now = options.now ?? Date.now();
+    const snapshot = readLegacySnapshot();
+    const seed = migrateLegacyCharacters(snapshot, LIVE2D_CHARACTERS, now);
+    const existing = loadCharacterCollection();
+
+    const byId = new Map<string, CharacterRecord>();
+    for (const character of existing?.characters ?? []) {
+      byId.set(character.identity.characterId, character);
+    }
+
+    let changed = existing === null;
+    for (const candidate of seed.collection.characters) {
+      const current = byId.get(candidate.identity.characterId);
+      if (!current) {
+        byId.set(candidate.identity.characterId, candidate);
+        changed = true;
+        continue;
+      }
+      const merged = mergeCharacterModels(current, candidate);
+      if (merged !== current) {
+        byId.set(candidate.identity.characterId, merged);
+        changed = true;
+      }
+    }
+
+    if (!changed && existing) return existing;
+
+    const collection: CharacterCollectionRecord = {
+      schemaVersion: CHARACTER_SCHEMA_VERSION,
+      characters: [...byId.values()],
+      updatedAt: new Date(now).toISOString(),
+    };
+    return saveCharacterCollection(collection) ? collection : existing;
+  } catch {
+    return loadCharacterCollection();
+  }
+}
+
 /**
  * 回滚：删除新 key，旧 key 原样保留，旧版页面立即回到迁移前行为。
  * 返回是否至少删除了一个 key。
  */
-export function rollbackCharacterMigration(): boolean {
-  const existed =
+export function rollbackCharacterMigration(): boolean {  const existed =
     safeGet(CHARACTERS_KEY) !== null ||
     safeGet(CHARACTER_STATE_KEY) !== null ||
     safeGet(CHARACTER_MIGRATION_KEY) !== null ||
