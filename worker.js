@@ -285,6 +285,121 @@ async function safebooruSearch(query, limit) {
   }
 }
 
+// ── 普通图源：Wikimedia Commons / DuckDuckGo ────────────────────────────────
+// Wikimedia 的 CirrusSearch 高峰会返回 HTTP 200 + { error: { code:
+// "cirrussearch-too-busy-error" } }（限流信息在响应体里，状态码仍是 200），
+// 旧实现把这种响应当成「没搜到图」静默返回空列表；这里短退避重试一次。
+// UA 带项目地址，符合 Wikimedia 的 User-Agent 政策（描述性标识）。
+const WIKI_UA =
+  "LumiaChat/1.0 (https://lumia.yogofor.top; image search proxy; +https://github.com/ChanYiCYJ/lumia-chat)";
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Wikimedia Commons 图片搜索；返回 { items, ok, reason? } */
+async function wikimediaSearch(query, limit, type) {
+  if (limit <= 0) return { items: [], ok: true };
+  const target =
+    "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=" +
+    encodeURIComponent(query) +
+    "&gsrnamespace=6&gsrlimit=" +
+    Math.min(30, limit * 3) +
+    "&prop=imageinfo&iiprop=url%7Csize%7Cmime&iiurlwidth=640&format=json&origin=*";
+  let reason = "";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    // 只有「已收到响应且属于限流/繁忙」才值得重试；网络超时重试只会白等一个超时周期
+    let retryable = false;
+    try {
+      const res = await fetchT(
+        target,
+        { headers: { Accept: "application/json", "User-Agent": WIKI_UA } },
+        8000,
+      );
+      if (!res.ok) {
+        reason = "http " + res.status;
+        retryable = res.status === 429 || res.status >= 500;
+      } else {
+        const j = await res.json();
+        if (j && j.error) {
+          // 限流/后端繁忙藏在 200 响应体的 error 字段里，必须显式识别
+          reason = "upstream " + (j.error.code || "error");
+          retryable = /too-busy|ratelimit|rate limit|timeout|busy/i.test(
+            String(j.error.code || j.error.info || ""),
+          );
+        } else {
+          const pages = (j && j.query && j.query.pages) || {};
+          const items = [];
+          for (const p of Object.values(pages)) {
+            if (items.length >= limit) break;
+            const ii = (p.imageinfo && p.imageinfo[0]) || {};
+            if (!ii.url) continue;
+            if (ii.mime && ii.mime.startsWith("image/svg")) continue;
+            if ((ii.width || 0) < 400) continue;
+            items.push({
+              title: p.title || "",
+              url: ii.thumburl || ii.url,
+              thumbnail: ii.thumburl || ii.url,
+              source: "wikimedia",
+              type,
+              width: ii.width || 0,
+              height: ii.height || 0,
+              tags: [],
+            });
+          }
+          return { items, ok: true };
+        }
+      }
+    } catch (e) {
+      reason = String((e && e.message) || e);
+    }
+    if (!retryable) break;
+    await sleep(150);
+  }
+  return { items: [], ok: false, reason };
+}
+
+/** DuckDuckGo i.js 图片搜索（无 key；数据中心 IP 会被反爬挑战）；返回 { items, ok, reason? } */
+async function duckduckgoSearch(query, limit, type) {
+  if (limit <= 0) return { items: [], ok: true };
+  try {
+    const res = await fetchT(
+      "https://duckduckgo.com/i.js?o=json&q=" +
+        encodeURIComponent(query) +
+        "&f=,,,&p=1&s=0",
+      {
+        headers: {
+          Accept: "application/json",
+          "User-Agent": UA,
+          Referer: "https://duckduckgo.com/",
+        },
+      },
+      8000,
+    );
+    if (!res.ok) return { items: [], ok: false, reason: "http " + res.status };
+    const j = await res.json();
+    // DDG 对数据中心出口返回 {"challenge":{...}} 而不是结果，属于被拒而非无结果
+    if (j && j.challenge) return { items: [], ok: false, reason: "bot challenge" };
+    const results = Array.isArray(j && j.results) ? j.results : [];
+    const items = [];
+    for (const r of results) {
+      if (items.length >= limit) break;
+      if (!r.image || r.image.startsWith("data:")) continue;
+      items.push({
+        title: r.title || "",
+        url: r.image,
+        thumbnail: r.thumbnail || r.image,
+        source: "duckduckgo",
+        type,
+        width: r.width || 0,
+        height: r.height || 0,
+        tags: [],
+      });
+    }
+    return { items, ok: true };
+  } catch (e) {
+    return { items: [], ok: false, reason: String((e && e.message) || e) };
+  }
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -582,78 +697,42 @@ export default {
         return json({ items: out, sources });
       }
 
-      // ── 普通图（photo/product）：Wikimedia Commons（免费、无 key、图质高）──
-      try {
-        const res = await fetch(
-          "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=" +
-            encodeURIComponent(query) +
-            "&gsrnamespace=6&gsrlimit=" +
-            Math.min(30, limit * 3) +
-            "&prop=imageinfo&iiprop=url%7Csize%7Cmime&iiurlwidth=640&format=json&origin=*",
+      // ── 普通图（photo/product）：Wikimedia Commons → DuckDuckGo 兜底 ──
+      // 两路都记录 sources / failures：上游限流、反爬挑战、真的没结果要能区分，
+      // 不再用空 catch 把真实错误吞成「没搜到图」。
+      const sources = { wikimedia: "skipped", duckduckgo: "skipped" };
+      const failures = {};
+      const wm = await wikimediaSearch(query, limit, type);
+      sources.wikimedia = wm.ok ? "ok" : "failed";
+      if (!wm.ok) failures.wikimedia = wm.reason;
+      for (const r of wm.items) push(r);
+      if (out.length < limit) {
+        const ddg = await duckduckgoSearch(query, limit - out.length, type);
+        sources.duckduckgo = ddg.ok ? "ok" : "failed";
+        if (!ddg.ok) failures.duckduckgo = ddg.reason;
+        for (const r of ddg.items) push(r);
+      }
+      const statuses = Object.values(sources);
+      if (
+        !out.length &&
+        !statuses.includes("ok") &&
+        statuses.includes("failed")
+      ) {
+        return json(
           {
-            headers: {
-              "User-Agent": "Mozilla/5.0 (compatible; KimoBot/1.0)",
+            items: [],
+            sources,
+            failures,
+            error: {
+              code: "photo_sources_unavailable",
+              message:
+                "图片源暂不可用（Wikimedia / DuckDuckGo 均失败），请稍后重试",
             },
           },
+          503,
         );
-        if (res.ok) {
-          const j = await res.json();
-          const pages = (j && j.query && j.query.pages) || {};
-          for (const p of Object.values(pages)) {
-            if (out.length >= limit) break;
-            const ii = (p.imageinfo && p.imageinfo[0]) || {};
-            if (!ii.url) continue;
-            if (ii.mime && ii.mime.startsWith("image/svg")) continue;
-            if ((ii.width || 0) < 400) continue;
-            push({
-              title: p.title || "",
-              url: ii.thumburl || ii.url,
-              thumbnail: ii.thumburl || ii.url,
-              source: "wikimedia",
-              type,
-              width: ii.width || 0,
-              height: ii.height || 0,
-              tags: [],
-            });
-          }
-        }
-      } catch {}
-      // DuckDuckGo i.js 兜底
-      if (out.length < limit) {
-        try {
-          const res = await fetch(
-            "https://duckduckgo.com/i.js?o=json&q=" +
-              encodeURIComponent(query) +
-              "&f=,,,&p=1&s=0",
-            {
-              headers: {
-                "User-Agent":
-                  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-                Referer: "https://duckduckgo.com/",
-              },
-            },
-          );
-          if (res.ok) {
-            const j = await res.json();
-            const results = Array.isArray(j && j.results) ? j.results : [];
-            for (const r of results) {
-              if (out.length >= limit) break;
-              if (!r.image || r.image.startsWith("data:")) continue;
-              push({
-                title: r.title || "",
-                url: r.image,
-                thumbnail: r.thumbnail || r.image,
-                source: "duckduckgo",
-                type,
-                width: r.width || 0,
-                height: r.height || 0,
-                tags: [],
-              });
-            }
-          }
-        } catch {}
       }
-      return json({ items: out });
+      return json({ items: out, sources, failures });
     }
 
     // ── 2.6) 图片代理：/api/image/raw?u=...（Pixiv i.pximg.net 需 Referer）──
