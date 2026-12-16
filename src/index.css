@@ -2,35 +2,89 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* ===== 设计 token（Still 设计语言 · 自然纸感 · 低饱和灰绿）=====
-   色彩取自 Still：暖白纸面、灰绿品牌色、自然深灰文字、柔和分割线。
-   约定：页面用 bg，卡片用 surface，凹陷/选中用 sunken，描边用 line，
-   文字 fg / fg-muted，强调色 accent 仅用于链接、focus、选中态。
-   所有组件只允许引用这里的变量与派生 utility，不写死色值。 */
-@theme {
+/* ===== Token 分层（L0 原始值 → L1 语义）=====
+   L0：唯一允许出现裸像素的地方，只描述"多大"，不带用途。
+   L1：组件里唯一允许使用的名字，只描述"用来做什么"。
+   改规格时只动 L0；改语义时只动 L1 的映射，两边互不牵连。 */
+@theme static {
+  /* ---- L0 字号原始值（12 为下限，禁止 9/10/11/半像素） ---- */
+  --fs-12: 12px;
+  --fs-13: 13px;
+  --fs-15: 15px;
+  --fs-19: 19px;
+  --fs-23: 23px;
+
+  /* ---- L1 字号阶梯：meta 元信息 / sub 次级 / body 正文 / title ---- */
+  --text-meta: var(--fs-12);
+  --text-sub: var(--fs-13);
+  --text-body: var(--fs-15);
+  --text-title-sm: var(--fs-19);
+  --text-title: var(--fs-23);
+
+  /* ---- L0 间距原始值（4px 基准） ---- */
+  --space-1: 4px;
+  --space-1-5: 6px;
+  --space-2: 8px;
+  --space-2-5: 10px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* ---- L1 语义间距 ---- */
+  --space-row: var(--space-1-5); /* 同一行内元素之间（图标与文字） */
+  --space-field: var(--space-2-5); /* 字段与说明之间 */
+  --space-block: var(--space-4); /* 内容块之间 */
+  --space-section: var(--space-6); /* 页面分区之间 */
+
+  /* ---- L0 圆角原始值 ---- */
+  --r-8: 8px;
+  --r-10: 10px;
+  --r-12: 12px;
+  --r-16: 16px;
+  --r-20: 20px;
+  --r-22: 22px;
+  --r-26: 26px;
+  --r-full: 999px;
+
+  /* ---- L1 圆角语义（内层遵守 R_inner = R_outer − padding） ---- */
+  --radius-sm: var(--r-8);
+  --radius-control: var(--r-12);
+  --radius-card: var(--r-20);
+  --radius-sheet: var(--r-26);
+  --radius-pill: var(--r-full);
+
+  /* ===== 色彩（L1，语义角色） ===== */
+
   --color-bg: #f7f6f2;
   --color-surface: #fffdf9;
   --color-surface-raised: #fdfbf5;
   --color-sunken: #efede5;
   --color-line: #e7e4db;
   --color-line-strong: #d5d1c6;
+  /* 可交互控件边界：装饰线 line 只有 1.18:1，表单/开关必须用这一档（WCAG 1.4.11 ≥3:1） */
+  --color-border-control: #8f8d86;
   --color-fg: #2c2e2b;
-  --color-fg-muted: #7c7e77;
-  --color-accent: #657561;
+  /* 文字三层：fg 12.7:1 / muted 5.8:1 / faint 4.9:1（均 ≥ AA 4.5:1）
+     旧值 #7c7e77 只有 3.80:1，是全站 306 处小字不达标的根因。 */
+  --color-fg-muted: #5f615a;
+  --color-fg-faint: #6b6c66;
+  /* 强调色：旧 #657561 在 accent-soft 上仅 3.97:1，收紧到 4.59:1 */
+  --color-accent: #5c6b58;
   --color-accent-soft: #e2e9e0;
   --color-lavender: #e8e5ed;
   --color-sand: #eee4d9;
   --color-brand: #243b32;
   --color-on-brand: #f7f6f2;
   --color-success: #5c8068;
-  --color-warning: #b0853f;
-  --color-danger: #9b6961;
-
-  --radius-sm: 8px;
-  --radius-control: 12px;
-  --radius-card: 20px;
-  --radius-sheet: 26px;
-  --radius-pill: 999px;
+  /* 图形档：图标/边框/圆点，需 ≥3:1（含 sunken 底）；#b0853f 在 sunken 上只有 2.86:1，收深一档 */
+  --color-warning: #a67c37;
+  --color-danger: #8f5d55;
+  /* 文字档：语义色当文字时必须用这一组（≥4.5:1，含 sunken 底） */
+  --color-success-strong: #4a6b56;
+  --color-warning-strong: #8a6420;
+  --color-danger-strong: #8f5d55;
 
   --shadow-soft:
     0 1px 2px rgba(31, 58, 45, 0.04), 0 10px 30px -18px rgba(31, 58, 45, 0.22);
@@ -48,8 +102,10 @@
   --color-sunken: #2a312c;
   --color-line: #333b35;
   --color-line-strong: #46514a;
+  --color-border-control: #7a7c72;
   --color-fg: #efeee8;
-  --color-fg-muted: #a3aba3;
+  --color-fg-muted: #b4bcb4;
+  --color-fg-faint: #a3aba3;
   --color-accent: #a8b8a0;
   --color-accent-soft: #303a33;
   --color-lavender: #34323c;
@@ -59,6 +115,9 @@
   --color-success: #8fb99b;
   --color-warning: #d0a86a;
   --color-danger: #d09a91;
+  --color-success-strong: #9dc4a8;
+  --color-warning-strong: #e0bd85;
+  --color-danger-strong: #d09a91;
 
   --shadow-soft:
     0 1px 2px rgba(0, 0, 0, 0.24), 0 12px 32px -20px rgba(0, 0, 0, 0.55);
@@ -81,6 +140,19 @@
   --dur-quick: 160ms;
   --dur-base: 240ms;
   --dur-slow: 360ms;
+  /* 按压是非对称的：进快出慢（90 / 230），换手感的唯一来源 */
+  --dur-press-in: 90ms;
+  --dur-press-out: 230ms;
+
+  /* 层级阶梯：只允许这 7 档，新增浮层必须复用，禁止再出现 z-[71]/z-[80] 这类特例 */
+  --z-base: 0;
+  --z-sticky: 10;
+  --z-content: 20;
+  --z-dropdown: 30;
+  --z-backdrop: 40;
+  --z-modal: 50;
+  --z-popover: 60;
+  --z-toast: 70;
 
   /* 代码与代码块：暖褐 + 深林绿，替代刺眼的品红 / 藏蓝 */
   --color-code: #8a5f50;
@@ -519,10 +591,12 @@ body {
     transform var(--dur-base) var(--ease-standard);
 }
 
-.card-hover:hover {
-  border-color: var(--color-line-strong);
-  box-shadow: var(--shadow-soft);
-  transform: translateY(-1px);
+@media (hover: hover) {
+  .card-hover:hover {
+    border-color: var(--color-line-strong);
+    box-shadow: var(--shadow-soft);
+    transform: translateY(-1px);
+  }
 }
 
 /* ===== 分类 / 标签 徽标 ===== */
@@ -588,8 +662,10 @@ body {
   border-bottom: 1px solid color-mix(in oklab, var(--color-accent) 30%, transparent);
   transition: border-color var(--dur-quick) var(--ease-standard);
 }
-.markdown-body a:hover {
-  border-bottom-color: var(--color-accent);
+@media (hover: hover) {
+  .markdown-body a:hover {
+    border-bottom-color: var(--color-accent);
+  }
 }
 .markdown-body strong {
   font-weight: 700;
@@ -676,9 +752,11 @@ body {
     transform var(--dur-base) var(--ease-soft),
     box-shadow var(--dur-base) var(--ease-soft);
 }
-.markdown-body img:hover {
-  transform: translateY(-3px);
-  box-shadow: var(--shadow-card);
+@media (hover: hover) {
+  .markdown-body img:hover {
+    transform: translateY(-3px);
+    box-shadow: var(--shadow-card);
+  }
 }
 .markdown-body hr {
   border: 0;
@@ -736,7 +814,7 @@ body {
   margin-bottom: 0;
 }
 .chat-md p {
-  margin: 0.55em 0;
+  margin: 0.75em 0;
 }
 .chat-md h1,
 .chat-md h2,
@@ -827,27 +905,33 @@ body {
   margin: 1em 0;
 }
 
-/* ===== 知识融合：<details> 折叠块 + callout 引用块 ===== */
+/* ===== 知识融合：<details> 折叠块 + callout 引用块 =====
+   折叠块是「次级信息」（模型自述/思考/补充说明），视觉权重必须低于正文：
+   无卡片底、无圆角、只用 2px 左轨 + 12px 标题 + 13px 弱化正文。 */
 .chat-md details.chat-details,
 .chat-md > details.chat-details {
-  margin: 0.6em 0;
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-control);
-  background: var(--color-surface-raised);
-  overflow: hidden;
-  transition: border-color var(--dur-base) var(--ease-standard);
+  margin: 0.75em 0;
+  border: 0;
+  border-left: 2px solid var(--color-line-strong);
+  border-radius: 0;
+  background: transparent;
+  padding-left: 0.7em;
 }
 .chat-md details.chat-details > summary {
   cursor: pointer;
   list-style: none;
-  padding: 0.55em 0.9em;
-  font-size: 0.9em;
-  font-weight: 600;
-  color: var(--color-fg);
+  padding: 0.15em 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-fg-muted);
   user-select: none;
   display: flex;
   align-items: center;
-  gap: 0.45em;
+  gap: 0.4em;
+  transition: color var(--dur-quick) var(--ease-standard);
+}
+.chat-md details.chat-details > summary:hover {
+  color: var(--color-fg);
 }
 .chat-md details.chat-details > summary::-webkit-details-marker {
   display: none;
@@ -855,17 +939,20 @@ body {
 .chat-md details.chat-details > summary::before {
   content: "▸";
   display: inline-block;
-  color: var(--color-fg-muted);
-  font-size: 0.85em;
-  transition: transform var(--dur-base) var(--ease-standard);
+  color: var(--color-fg-faint);
+  font-size: 11px;
+  transform: translateY(0.5px);
+  transition: transform var(--dur-quick) var(--ease-soft);
 }
 .chat-md details.chat-details[open] > summary::before {
-  transform: rotate(90deg);
+  transform: rotate(90deg) translateX(0.5px);
 }
 .chat-md details.chat-details .chat-details-body {
-  border-top: 1px solid var(--color-line);
-  padding: 0.5em 0.9em 0.7em;
-  font-size: 0.9em;
+  border-top: 0;
+  padding: 0.35em 0 0.15em;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--color-fg-faint);
 }
 /* callout：💡 等标记开头的引用块 → 柔和沙色左边条 */
 .chat-md blockquote.callout {
@@ -1345,7 +1432,7 @@ body {
   height: 18px;
   margin: 0 0.25rem 0.25rem;
   border-radius: var(--radius-sm);
-  font-size: 10px;
+  font-size: 12px;
   line-height: 18px;
   text-align: center;
   color: transparent;
@@ -1382,9 +1469,12 @@ body {
     border-color var(--dur-quick) var(--ease-standard),
     color var(--dur-quick) var(--ease-standard);
 }
-.kimo-kb-tree-row:hover {
-  background: var(--color-sunken);
-  border-color: transparent;
+/* hover 只在真正有指针的设备生效：触屏上避免"点完仍高亮"的粘连态 */
+@media (hover: hover) {
+  .kimo-kb-tree-row:hover {
+    background: var(--color-sunken);
+    border-color: transparent;
+  }
 }
 .kimo-kb-tree-row.active {
   background: var(--color-accent-soft);
@@ -1443,8 +1533,10 @@ body {
   border-radius: 4px;
   color: var(--color-fg-muted);
 }
-.kimo-kb-tree-chev button:hover {
-  background: var(--color-sunken);
+@media (hover: hover) {
+  .kimo-kb-tree-chev button:hover {
+    background: var(--color-sunken);
+  }
 }
 .kimo-kb-tree-chev svg {
   display: block;
@@ -1467,7 +1559,7 @@ body {
 .kimo-kb-tree-moving {
   margin-left: auto;
   flex: none;
-  font-size: 10px;
+  font-size: 12px;
   color: var(--color-accent);
 }
 /* 内联重命名 */
@@ -1493,7 +1585,11 @@ body {
   opacity: 0.35;
   transition: opacity var(--dur-quick) var(--ease-standard);
 }
-.kimo-kb-tree-row:hover .kimo-kb-tree-actions,
+@media (hover: hover) {
+  .kimo-kb-tree-row:hover .kimo-kb-tree-actions {
+    opacity: 1;
+  }
+}
 .kimo-kb-tree-actions:focus-within {
   opacity: 1;
 }
@@ -1508,16 +1604,18 @@ body {
     background var(--dur-quick) var(--ease-standard),
     color var(--dur-quick) var(--ease-standard);
 }
-.kimo-kb-tree-act:hover {
-  background: var(--color-sunken);
-  color: var(--color-fg);
+@media (hover: hover) {
+  .kimo-kb-tree-act:hover {
+    background: var(--color-sunken);
+    color: var(--color-fg);
+  }
 }
 /* ⋯ 菜单 */
 .kimo-kb-tree-menu {
   position: absolute;
   right: 6px;
   top: calc(100% - 4px);
-  z-index: 40;
+  z-index: var(--z-dropdown);
   min-width: 128px;
   padding: 4px;
   border-radius: var(--radius-control);
@@ -1536,14 +1634,18 @@ body {
   color: var(--color-fg);
   text-align: left;
 }
-.kimo-kb-tree-menu button:hover {
-  background: var(--color-sunken);
+@media (hover: hover) {
+  .kimo-kb-tree-menu button:hover {
+    background: var(--color-sunken);
+  }
 }
 .kimo-kb-tree-menu button.danger {
   color: var(--color-danger);
 }
-.kimo-kb-tree-menu button.danger:hover {
-  background: color-mix(in oklab, var(--color-danger) 12%, transparent);
+@media (hover: hover) {
+  .kimo-kb-tree-menu button.danger:hover {
+    background: color-mix(in oklab, var(--color-danger) 12%, transparent);
+  }
 }
 /* 空态 */
 .kimo-kb-tree-empty {
@@ -1563,9 +1665,17 @@ body {
   *,
   *::before,
   *::after {
-    animation-duration: 0.001ms !important;
+    animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.001ms !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
     scroll-behavior: auto !important;
+  }
+  /* 例外：进度类动画（转圈）是"信息"而不是"装饰"，放慢而不是停掉，
+     否则用户会以为界面卡死。 */
+  .animate-spin,
+  .animate-pulse {
+    animation-duration: 2s !important;
+    animation-iteration-count: infinite !important;
   }
 }

@@ -1,18 +1,8 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
-type SearchMode = "fast" | "auto" | "deep";
-
-const MODES: { value: SearchMode; label: string; desc: string }[] = [
-  { value: "fast", label: "Fast", desc: "本地快速：不联网、不生成文章" },
-  { value: "auto", label: "Auto", desc: "适当联网搜索快速回答，不生成文章" },
-  { value: "deep", label: "Deep", desc: "联网并生成完整文章（仅此模式）" },
-];
-
-/** 输入区收缩菜单：保持原有模式 / Live2D / 知识库入口，知识库选择另行弹出 */
+/** 输入区收缩菜单：Live2D / 知识库入口（P4 起不再提供三档模式选择，深度由编排层决定） */
 export function ChatPreferences({
-  mode,
-  onModeChange,
   live2dOn,
   onToggleLive2d,
   onOpenKb,
@@ -20,8 +10,6 @@ export function ChatPreferences({
   anchorRef,
   onClose,
 }: {
-  mode: SearchMode;
-  onModeChange: (mode: SearchMode) => void;
   live2dOn: boolean;
   onToggleLive2d: () => void;
   onOpenKb: () => void;
@@ -69,31 +57,12 @@ export function ChatPreferences({
 
   return createPortal(
     <>
-      <div className="fixed inset-0 z-[100]" onClick={onClose} />
+      <div className="fixed inset-0 z-[var(--z-popover)]" onClick={onClose} />
       <section
         aria-label="聊天选项"
-        className="fixed z-[110] animate-[kpop_0.2s_var(--ease-soft)] rounded-card border border-line bg-surface p-3 shadow-float"
+        className="fixed z-[var(--z-popover)] animate-[kpop_0.2s_var(--ease-soft)] rounded-card border border-line bg-surface p-3 shadow-float"
         style={pos ?? { display: "none" }}
       >
-        <div className="flex items-center gap-1 rounded-control bg-sunken p-1">
-          {MODES.map((item) => (
-            <button
-              key={item.value}
-              type="button"
-              onClick={() => onModeChange(item.value)}
-              title={item.desc}
-              aria-pressed={mode === item.value}
-              className={
-                "flex flex-1 items-center justify-center rounded-[9px] px-2 py-1.5 text-xs font-medium transition duration-200 " +
-                (mode === item.value
-                  ? "bg-surface text-fg shadow-soft"
-                  : "text-fg-muted hover:text-fg")
-              }
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
         <div className="mt-1.5 flex items-center justify-between rounded-xl px-2 py-1.5">
           <span className="text-sm font-medium text-fg-muted">Live2D</span>
           <button
@@ -103,13 +72,13 @@ export function ChatPreferences({
             aria-label="Live2D 人物"
             onClick={onToggleLive2d}
             className={
-              "relative h-5 w-9 shrink-0 cursor-pointer rounded-full transition-colors duration-200 " +
+              "relative h-5 w-9 shrink-0 cursor-pointer rounded-full transition-colors duration-[var(--dur-quick)] " +
               (live2dOn ? "bg-accent" : "bg-line-strong")
             }
           >
             <span
               className={
-                "absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all duration-200 " +
+                "absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all duration-[var(--dur-quick)] " +
                 (live2dOn ? "left-[18px]" : "left-0.5")
               }
             />
@@ -136,13 +105,13 @@ export function ChatPreferences({
             </svg>
             知识库条目
             {selectedKbCount > 0 && (
-              <span className="text-[11px] font-normal text-fg-muted/70">
+              <span className="text-xs font-normal text-fg-faint">
                 已选 {selectedKbCount}
               </span>
             )}
           </span>
           <svg
-            className="h-4 w-4 text-fg-muted/70"
+            className="h-4 w-4 text-fg-faint"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"

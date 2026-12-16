@@ -9,7 +9,7 @@
  *   - 视觉：一条分隔线 + 文字，不堆彩色胶囊
  */
 import { memo, useMemo, useState } from "react";
-import { FusionMarkdown } from "../lib/FusionMarkdown";
+import { FusionMarkdownLazy } from "../lib/FusionMarkdownLazy";
 import {
   NODE_TYPE_LABEL,
   loadSubjects,
@@ -93,7 +93,7 @@ function DraftBody({
 
   if (dropped) {
     return (
-      <p className="text-[11px] text-fg-muted">
+      <p className="text-xs text-fg-muted">
         已丢弃这批草稿，复习队列没有变化。
       </p>
     );
@@ -106,18 +106,18 @@ function DraftBody({
   const unsaved = valid.filter((r) => !existing.has(frontKey(r.front)));
 
   if (!rows.length) {
-    return <p className="text-[11px] text-fg-muted">这次没有可保存的卡片。</p>;
+    return <p className="text-xs text-fg-muted">这次没有可保存的卡片。</p>;
   }
   if (!unsaved.length) {
     return (
       <div className="flex items-center justify-between gap-2">
-        <p className="min-w-0 flex-1 text-[11px] text-fg-muted">
+        <p className="min-w-0 flex-1 text-xs text-fg-muted">
           已保存 {valid.length} 张到「{node.title}」，可在复习卡里评分。
         </p>
         <button
           disabled={busy}
           onClick={() => onAsk(`练习：${subject.name} / ${node.title}`)}
-          className="shrink-0 cursor-pointer text-[10px] text-fg-muted underline underline-offset-2 transition hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
+          className="shrink-0 cursor-pointer text-xs text-fg-muted underline underline-offset-2 transition hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
         >
           去练习
         </button>
@@ -167,17 +167,17 @@ function DraftBody({
                   value={r.front}
                   onChange={(e) => updateRow(i, { front: e.target.value })}
                   placeholder="问题"
-                  className="min-w-0 flex-1 bg-transparent text-[12px] font-medium text-fg outline-none placeholder:text-fg-muted/60"
+                  className="min-w-0 flex-1 bg-transparent text-meta font-medium text-fg outline-none placeholder:text-fg-faint"
                 />
                 {saved ? (
-                  <span className="shrink-0 text-[9px] text-emerald-600">
+                  <span className="shrink-0 text-xs text-emerald-600">
                     已存在
                   </span>
                 ) : (
                   <button
                     onClick={() => removeRow(i)}
                     title="移除这张"
-                    className="shrink-0 cursor-pointer px-0.5 text-[12px] leading-none text-fg-muted transition hover:text-danger"
+                    className="shrink-0 cursor-pointer px-0.5 text-meta leading-none text-fg-muted transition hover:text-danger"
                   >
                     ×
                   </button>
@@ -188,7 +188,7 @@ function DraftBody({
                 onChange={(e) => updateRow(i, { back: e.target.value })}
                 rows={2}
                 placeholder="答案"
-                className={`mt-1 w-full resize-none bg-transparent text-[11.5px] leading-relaxed outline-none placeholder:text-fg-muted/60 ${
+                className={`mt-1 w-full resize-none bg-transparent text-xs leading-relaxed outline-none placeholder:text-fg-faint ${
                   bad ? "text-danger/80" : "text-fg-muted"
                 }`}
               />
@@ -197,7 +197,7 @@ function DraftBody({
         })}
       </div>
       <div className="mt-1.5 flex items-center justify-between gap-2">
-        <span className="text-[10px] text-fg-muted tabular-nums">
+        <span className="text-xs text-fg-muted tabular-nums">
           {invalid
             ? `${invalid} 张问题/答案不完整`
             : `${unsaved.length} 张待保存`}
@@ -206,21 +206,21 @@ function DraftBody({
           <button
             disabled={busy}
             onClick={() => setDropped(true)}
-            className="cursor-pointer text-[10px] text-fg-muted transition hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
+            className="cursor-pointer text-xs text-fg-muted transition hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
           >
             丢弃
           </button>
           <button
             disabled={busy || !unsaved.length}
             onClick={save}
-            className="cursor-pointer rounded-control border border-line px-2.5 py-1 text-[11px] text-fg transition hover:bg-sunken disabled:cursor-not-allowed disabled:opacity-40"
+            className="cursor-pointer rounded-control border border-line px-2.5 py-1 text-xs text-fg transition hover:bg-sunken disabled:cursor-not-allowed disabled:opacity-40"
           >
             保存到复习队列
           </button>
         </div>
       </div>
       {notice && (
-        <p className="mt-1 text-[10px] text-danger" role="alert">
+        <p className="mt-1 text-xs text-danger" role="alert">
           {notice}
         </p>
       )}
@@ -243,11 +243,11 @@ function PlanBody({
   return (
     <div>
       {subject.goal && (
-        <p className="text-[11px] leading-relaxed text-fg-muted">
+        <p className="text-xs leading-relaxed text-fg-muted">
           {subject.goal}
         </p>
       )}
-      <p className="mt-1 text-[10px] tabular-nums text-fg-muted">
+      <p className="mt-1 text-xs tabular-nums text-fg-muted">
         {progress.done}/{progress.total} 完成
         {progress.current ? ` · 当前：${progress.current.title}` : " · 已全部完成"}
       </p>
@@ -260,13 +260,13 @@ function PlanBody({
                 onClick={() => onAsk(`讲课件：${subject.name} / ${n.title}`)}
                 className="flex w-full cursor-pointer items-center gap-2 py-1.5 text-left transition hover:text-accent disabled:cursor-not-allowed disabled:opacity-50"
               >
-                <span className="w-4 shrink-0 text-center text-[9px] text-fg-muted">
+                <span className="w-4 shrink-0 text-center text-xs text-fg-muted">
                   {n.status === "done" ? "✓" : i + 1}
                 </span>
-                <span className="min-w-0 flex-1 truncate text-[11.5px] text-fg">
+                <span className="min-w-0 flex-1 truncate text-xs text-fg">
                   {n.title}
                 </span>
-                <span className="shrink-0 text-[9px] text-fg-muted">
+                <span className="shrink-0 text-xs text-fg-muted">
                   {NODE_TYPE_LABEL[n.type]}
                 </span>
               </button>
@@ -275,7 +275,7 @@ function PlanBody({
         </ul>
       )}
       {subject.nodes.length > shown.length && (
-        <p className="mt-1 text-[9px] text-fg-muted">
+        <p className="mt-1 text-xs text-fg-muted">
           还有 {subject.nodes.length - shown.length} 个知识点，见学习库
         </p>
       )}
@@ -285,7 +285,7 @@ function PlanBody({
           onClick={() =>
             onAsk(`讲课件：${subject.name} / ${progress.current!.title}`)
           }
-          className="mt-2 w-full cursor-pointer rounded-control border border-line py-1.5 text-[11px] text-fg-muted transition hover:bg-sunken hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
+          className="mt-2 w-full cursor-pointer rounded-control border border-line py-1.5 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
         >
           开始学「{progress.current.title}」
         </button>
@@ -308,11 +308,11 @@ function LessonBody({
   if (!node.content.trim()) {
     return (
       <div className="flex items-center justify-between gap-2">
-        <p className="text-[11px] text-fg-muted">课件还没生成。</p>
+        <p className="text-xs text-fg-muted">课件还没生成。</p>
         <button
           disabled={busy}
           onClick={() => onAsk(`讲课件：${subject.name} / ${node.title}`)}
-          className="shrink-0 cursor-pointer rounded-control border border-line px-2 py-1 text-[11px] text-fg-muted transition hover:bg-sunken hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
+          className="shrink-0 cursor-pointer rounded-control border border-line px-2 py-1 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
         >
           生成课件
         </button>
@@ -321,13 +321,13 @@ function LessonBody({
   }
   return (
     <div>
-      <div className="chat-md text-[13px] leading-6">
-        <FusionMarkdown content={node.content} />
+      <div className="chat-md text-sub leading-6">
+        <FusionMarkdownLazy content={node.content} />
       </div>
       <button
         disabled={busy}
         onClick={() => onAsk(`练习：${subject.name} / ${node.title}`)}
-        className="mt-2.5 cursor-pointer rounded-control border border-line px-2.5 py-1 text-[11px] text-fg-muted transition hover:bg-sunken hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
+        className="mt-2.5 cursor-pointer rounded-control border border-line px-2.5 py-1 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
       >
         出题练习
       </button>
@@ -353,11 +353,11 @@ function PracticeBody({
   if (!cards.length) {
     return (
       <div className="flex items-center justify-between gap-2">
-        <p className="text-[11px] text-fg-muted">这个知识点还没有练习卡。</p>
+        <p className="text-xs text-fg-muted">这个知识点还没有练习卡。</p>
         <button
           disabled={busy}
           onClick={() => onAsk(`练习：${subject.name} / ${node.title}`)}
-          className="shrink-0 cursor-pointer rounded-control border border-line px-2 py-1 text-[11px] text-fg-muted transition hover:bg-sunken hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
+          className="shrink-0 cursor-pointer rounded-control border border-line px-2 py-1 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
         >
           出 3 道题
         </button>
@@ -394,7 +394,7 @@ function ReviewBody({
   const progress = subject ? subjectProgress(subject) : undefined;
   return (
     <div className="flex items-center justify-between gap-2">
-      <p className="text-[11px] text-fg-muted">
+      <p className="text-xs text-fg-muted">
         今天没有到期卡片
         {nextDue ? `，下一张 ${untilText(nextDue)}` : "。"}
       </p>
@@ -404,7 +404,7 @@ function ReviewBody({
           onClick={() =>
             onAsk(`讲课件：${subject!.name} / ${progress.current!.title}`)
           }
-          className="shrink-0 cursor-pointer rounded-control border border-line px-2 py-1 text-[11px] text-fg-muted transition hover:bg-sunken hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
+          className="shrink-0 cursor-pointer rounded-control border border-line px-2 py-1 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
         >
           继续学
         </button>
@@ -458,15 +458,15 @@ export const StudyChatCard = memo(function StudyChatCard({
   return (
     <section className="mt-2.5 overflow-hidden rounded-card border border-line bg-surface">
       <header className="flex items-center gap-2 border-b border-line/70 px-3 py-1.5">
-        <span className="shrink-0 text-[10px] text-fg-muted">
+        <span className="shrink-0 text-xs text-fg-muted">
           {KIND_LABEL[card.kind]}
         </span>
-        <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-fg">
+        <span className="min-w-0 flex-1 truncate text-xs font-medium text-fg">
           {title}
         </span>
         <button
           onClick={() => onOpen(subject?.id)}
-          className="shrink-0 cursor-pointer text-[10px] text-fg-muted underline-offset-2 transition hover:text-fg hover:underline"
+          className="shrink-0 cursor-pointer text-xs text-fg-muted underline-offset-2 transition hover:text-fg hover:underline"
           title="打开学习库（后台数据）"
         >
           学习库
@@ -475,18 +475,18 @@ export const StudyChatCard = memo(function StudyChatCard({
 
       <div className="px-3 py-2.5">
         {card.pending ? (
-          <p className="animate-pulse text-[11px] text-fg-muted">
+          <p className="animate-pulse text-xs text-fg-muted">
             {PENDING_TEXT[card.kind]}
           </p>
         ) : card.error ? (
           <div className="flex items-center justify-between gap-2">
-            <p className="min-w-0 flex-1 truncate text-[11px] text-danger">
+            <p className="min-w-0 flex-1 truncate text-xs text-danger">
               {card.error}
             </p>
             <button
               disabled={busy}
               onClick={() => onAsk(askText)}
-              className="shrink-0 cursor-pointer text-[10px] text-fg-muted underline underline-offset-2 transition hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
+              className="shrink-0 cursor-pointer text-xs text-fg-muted underline underline-offset-2 transition hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
             >
               重试
             </button>
@@ -494,12 +494,12 @@ export const StudyChatCard = memo(function StudyChatCard({
         ) : card.kind === "review" ? (
           <ReviewBody subject={subject} busy={busy} onAsk={onAsk} />
         ) : !subject ? (
-          <p className="text-[11px] text-fg-muted">
+          <p className="text-xs text-fg-muted">
             这张卡片对应的内容已从学习库删除。
           </p>
         ) : card.kind === "draft" ? (
           !node || !card.draft?.length ? (
-            <p className="text-[11px] text-fg-muted">
+            <p className="text-xs text-fg-muted">
               没有可保存的草稿（可能已保存或知识点已被删除）。
             </p>
           ) : (
@@ -529,7 +529,7 @@ export const StudyChatCard = memo(function StudyChatCard({
             onAsk={onAsk}
           />
         ) : (
-          <p className="text-[11px] text-fg-muted">
+          <p className="text-xs text-fg-muted">
             这个知识点已不在科目里，打开学习库查看最新内容。
           </p>
         )}

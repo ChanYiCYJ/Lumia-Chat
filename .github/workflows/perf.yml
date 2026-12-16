@@ -1,0 +1,42 @@
+name: perf
+
+# 可选性能基线：只支持手动触发与每周定时，不参与 push/PR 的必过 check。
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 2 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  perf:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    # 基线用于观察趋势；预算超限只标记失败，不阻塞仓库现有的 lint/build/test。
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+
+      - run: npm ci
+
+      - name: Run performance baseline
+        continue-on-error: true
+        run: node perf/run.mjs --label ci --out perf/baseline.ci.json --fail-on-budget
+
+      - name: Upload baseline
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: perf-baseline
+          path: perf/baseline.ci.json
+          if-no-files-found: warn

@@ -48,13 +48,23 @@ export function Live2DBackground() {
   };
 
   return (
-    <div className="absolute inset-0 z-0 animate-[kfade_0.4s_ease-out] bg-bg">
+    <div className="absolute inset-0 z-[var(--z-base)] animate-[kfade_0.4s_ease-out] bg-bg">
       {/* 角色填满独立展示区（高度由父级 flex 动态分配，不写死）
           touch-none：保留角色点按/拖拽交互，同时避免手势被浏览器滚动抢走 */}
       <div ref={ref} className="absolute inset-0 touch-none">
+        {/* 静态立绘兜底：加载失败 / WebGL 上下文丢失时立刻出图（贴图已在 HTTP 缓存，无额外请求） */}
+        {core.poster && (core.degraded || core.status === "error") && (
+          <img
+            data-live2d-poster="1"
+            src={core.poster}
+            alt={core.modelName || "角色立绘"}
+            draggable={false}
+            className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain"
+          />
+        )}
         {core.status === "error" ? (
           /* 加载失败：不再无限显示“正在召唤角色”，给出柔和提示 + 重试 */
-          <div className="pointer-events-auto absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 animate-[kfade_0.2s_ease-out] bg-bg/95">
+          <div className="pointer-events-auto absolute inset-0 z-[var(--z-content)] flex flex-col items-center justify-center gap-3 animate-[kfade_0.2s_ease-out] bg-bg/95">
             <p className="text-sm text-fg-muted">
               {core.error || "角色加载失败"}
             </p>
@@ -65,7 +75,7 @@ export function Live2DBackground() {
               点击重试
             </button>
           </div>
-        ) : core.status !== "ready" ? (
+        ) : core.status !== "ready" && !core.degraded ? (
           <Live2DLoading text="正在召唤角色…" />
         ) : null}
       </div>

@@ -46,10 +46,19 @@ export function isProxyableUrl(raw: string): boolean {
   }
 }
 
-/** 代理响应头；返回 null = 该内容类型不可代理（HTML / XML / SVG 可执行） */
+/** Live2D 模型静态资源（贴图/moc/动作/物理）在 bestdori 上内容不变，可长期缓存 */
+export const IMMUTABLE_CACHE = "public, max-age=31536000, immutable";
+/** Live2D 元数据（buildData / model.json）可能随版本更新，给较短的边缘/浏览器缓存 */
+export const LIVE2D_META_CACHE = "public, max-age=3600";
+
+/**
+ * 代理响应头；返回 null = 该内容类型不可代理（HTML / XML / SVG 可执行）。
+ * @param cacheControl 覆盖默认 Cache-Control（Live2D 资源走 immutable 长缓存）
+ */
 export function proxyHeaders(
   type: string | null,
   fallback: string,
+  cacheControl = "public, max-age=86400",
 ): Record<string, string> | null {
   const ct = (type || fallback).toLowerCase();
   if (/text\/html|application\/xhtml|(text|application)\/xml|image\/svg/.test(ct))
@@ -58,6 +67,6 @@ export function proxyHeaders(
     "Content-Type": ct,
     "X-Content-Type-Options": "nosniff",
     "Access-Control-Allow-Origin": "*",
-    "Cache-Control": "public, max-age=86400",
+    "Cache-Control": cacheControl,
   };
 }

@@ -9,6 +9,8 @@ import {
   listArtifacts,
   loadArtifactMap,
   migrateArtifactsFromSearchCache,
+  previewEmbedUrl,
+  isHttpUrl,
   removeArtifact,
   upsertArtifact,
 } from "../artifacts";
@@ -227,5 +229,82 @@ describe("artifactSnippet 列表摘要清洗", () => {
     const text = artifactSnippet(long, 30);
     expect(text.length).toBeLessThanOrEqual(31);
     expect(text.endsWith("…")).toBe(true);
+  });
+});
+
+/** iframe 沙箱预览的地址白名单：必须跨源、公网、http(s) */
+describe("previewEmbedUrl / isHttpUrl", () => {
+  const APP = "https://chat.lumia.app";
+  const web = (url?: string, sourceUrl?: string): Artifact => ({
+    id: "a1",
+    sessionId: "s1",
+    kind: "web",
+    title: "网页",
+    content: "",
+    url,
+    sources: sourceUrl ? [{ title: "来源", url: sourceUrl }] : undefined,
+    createdAt: 1,
+    updatedAt: 1,
+  });
+
+  it("放行跨源公网 http(s) 地址", () => {
+    expect(previewEmbedUrl(web("https://example.com/a"), APP)).toBe(
+      "https://example.com/a",
+    );
+    expect(previewEmbedUrl(web(undefined, "http://docs.example.org/b"), APP)).toBe(
+      "http://docs.example.org/b",
+    );
+  });
+
+  it("拒绝同源地址（否则 allow-scripts 可越权读宿主 localStorage）", () => {
+    for (const url of [
+      "https://chat.lumia.app/",
+      "https://chat.lumia.app/artifact/1",
+      "https://CHAT.lumia.app/x",
+    ]) {
+      expect(previewEmbedUrl(web(url), APP), url).toBe("");
+    }
+  });
+
+  it("拒绝本机 / 内网地址（防借预览探测内网服务）", () => {
+    for (const url of [
+      "http://localhost:8787/x",
+      "http://127.0.0.1/x",
+      "http://192.168.1.1/admin",
+      "http://169.254.169.254/latest/meta-data",
+      "http://10.0.0.2/x",
+    ]) {
+      expect(previewEmbedUrl(web(url), APP), url).toBe("");
+    }
+  });
+
+  it("壳内 file:// 来源（origin 为 null）仍放行跨源 http(s)", () => {
+    expect(previewEmbedUrl(web("https://example.com/a"), "null")).toBe(
+      "https://example.com/a",
+    );
+    expect(previewEmbedUrl(web("https://example.com/a"), "")).toBe(
+      "https://example.com/a",
+    );
+  });
+
+  it("拒绝非 http(s) 与相对地址", () => {
+    for (const url of [
+      "javascript:alert(1)",
+      "data:text/html,<script>alert(1)</script>",
+      "file:///etc/passwd",
+      "/relative/path",
+      "not a url",
+      "",
+    ]) {
+      expect(previewEmbedUrl(web(url), APP), url).toBe("");
+    }
+  });
+
+  it("isHttpUrl 只认绝对 http(s)", () => {
+    expect(isHttpUrl("https://example.com")).toBe(true);
+    expect(isHttpUrl("http://example.com")).toBe(true);
+    expect(isHttpUrl("javascript:alert(1)")).toBe(false);
+    expect(isHttpUrl("//example.com")).toBe(false);
+    expect(isHttpUrl("")).toBe(false);
   });
 });

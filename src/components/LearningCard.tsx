@@ -55,7 +55,7 @@ export function LearningCard({
   const done = s.status === "completed";
 
   const header = (
-    <div className="flex items-center gap-2 text-[10px] text-fg-muted">
+    <div className="flex items-center gap-2 text-xs text-fg-muted">
       <span className="min-w-0 flex-1 truncate font-medium text-fg/90">
         {s.title}
       </span>
@@ -64,7 +64,7 @@ export function LearningCard({
       </span>
       <button
         onClick={() => endLearning(conversationId)}
-        className="shrink-0 rounded-md px-1 py-0.5 text-[10px] text-fg-muted/70 transition hover:bg-sunken hover:text-fg"
+        className="shrink-0 rounded-md px-1 py-0.5 text-xs text-fg-faint transition hover:bg-sunken hover:text-fg"
         title="结束本轮学习"
       >
         结束
@@ -76,15 +76,15 @@ export function LearningCard({
     return (
       <div className="rounded-card border border-line/60 bg-surface p-3">
         {header}
-        <p className="mt-2 text-[13px] leading-relaxed text-fg">
+        <p className="mt-2 text-sub leading-relaxed text-fg">
           本轮完成 {s.ratings} 张卡片，复习记录已保存。
         </p>
-        <p className="mt-1 text-[11px] text-fg-muted">
+        <p className="mt-1 text-xs text-fg-muted">
           可以继续向 Agent 提问，或结束本轮学习。
         </p>
         <button
           onClick={() => endLearning(conversationId)}
-          className="mt-3 rounded-control bg-brand px-3 py-1.5 text-[12px] font-medium text-on-brand transition hover:opacity-90"
+          className="mt-3 rounded-control bg-brand px-3 py-1.5 text-meta font-medium text-on-brand transition hover:opacity-90"
         >
           完成
         </button>
@@ -96,7 +96,7 @@ export function LearningCard({
     return (
       <div className="rounded-card border border-line/60 bg-surface p-3">
         {header}
-        <p className="mt-2 text-[11px] text-fg-muted">
+        <p className="mt-2 text-xs text-fg-muted">
           当前卡片已不在复习库中，请结束本轮后重新开始。
         </p>
       </div>
@@ -109,11 +109,11 @@ export function LearningCard({
 
       {/* 正面：单词/题目是视觉主体 */}
       <div className="mt-2 rounded-control bg-sunken/40 px-3 py-2.5">
-        <p className="text-[15px] font-semibold leading-relaxed tracking-tight whitespace-pre-wrap break-words text-fg">
+        <p className="text-body font-semibold leading-relaxed tracking-tight whitespace-pre-wrap break-words text-fg">
           {card.front}
         </p>
         {s.revealed && (
-          <p className="mt-2 w-full border-t border-line/60 pt-3 text-left text-[12px] leading-relaxed whitespace-pre-wrap break-words text-fg-muted">
+          <p className="mt-2 w-full border-t border-line/60 pt-3 text-left text-meta leading-relaxed whitespace-pre-wrap break-words text-fg-muted">
             {card.back}
           </p>
         )}
@@ -123,7 +123,7 @@ export function LearningCard({
       {!s.revealed ? (
         <button
           onClick={() => revealAnswer(conversationId)}
-          className="mt-2 w-full cursor-pointer rounded-control border border-line bg-sunken/50 py-2 text-[11.5px] font-medium text-fg transition duration-150 hover:bg-sunken hover:text-fg"
+          className="mt-2 w-full cursor-pointer rounded-control border border-line bg-sunken/50 py-2 text-xs font-medium text-fg transition duration-[var(--dur-quick)] hover:bg-sunken hover:text-fg"
         >
           显示答案
         </button>
@@ -135,18 +135,18 @@ export function LearningCard({
                 key={g.grade}
                 onClick={() => rateCurrent(g.grade, conversationId)}
                 className={
-                  "cursor-pointer rounded-control border bg-surface px-0.5 py-2 text-center transition duration-150 active:scale-[0.98] " +
+                  "cursor-pointer rounded-control border bg-surface px-0.5 py-2 text-center transition duration-[var(--dur-quick)] active:scale-[0.98] " +
                   g.cls
                 }
               >
-                <span className="block text-[11px] font-medium">{g.label}</span>
-                <span className="block text-[9px] tabular-nums opacity-70">
+                <span className="block text-xs font-medium">{g.label}</span>
+                <span className="block text-xs tabular-nums opacity-70">
                   {intervalLabel(card, g.grade)}
                 </span>
               </button>
             ))}
           </div>
-          <div className="mt-1.5 flex items-center justify-between text-[10px] text-fg-muted/70">
+          <div className="mt-1.5 flex items-center justify-between text-xs text-fg-faint">
             <span className="truncate pr-2">
               {s.feedback || "按实际回忆程度选择"}
             </span>

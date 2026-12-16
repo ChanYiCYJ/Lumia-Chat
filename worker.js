@@ -11,14 +11,24 @@
 //
 // 环境变量：
 //  - API_BACKEND           后端地址，不带尾部斜杠，例如 https://api.yogofor.top
-//  - PIXIV_REFRESH_TOKEN   Pixiv OAuth refresh token（可选；配置后二次元图片优先走 Pixiv）
+//  - PIXIV_REFRESH_TOKEN   Pixiv OAuth refresh token（可选；配置后二次元图片优先走 Pixiv，
+//                          缺失时自动降级 Danbooru / Safebooru，不报错）
+//  - PIXIV_CLIENT_ID / PIXIV_CLIENT_SECRET  Pixiv OAuth 客户端凭据（可选，默认用官方 App 公开常量）
 //  - DEEPSEEK_API_KEY      可选；配置后前端可不传 x-deepseek-key（共享部署兜底）
+//  - CORS_ALLOWED_ORIGINS  可选；逗号分隔的额外跨源白名单（内置壳源见 src/lib/cors.ts）
 //
 // 本地预览：npx wrangler dev
 // 部署：    npm run deploy:cf   （或 npx wrangler deploy）
 
 // 代理目标/响应类型守卫（src/lib/proxyGuard.ts，带单测）
-import { isProxyableUrl, proxyHeaders } from "./src/lib/proxyGuard.ts";
+import {
+  IMMUTABLE_CACHE,
+  LIVE2D_META_CACHE,
+  isProxyableUrl,
+  proxyHeaders,
+} from "./src/lib/proxyGuard.ts";
+// CORS 白名单（src/lib/cors.ts，带单测）：同源不加头，壳协议回显具体 Origin
+import { applyCors, preflightHeaders, resolveCors } from "./src/lib/cors.ts";
 
 const UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
@@ -61,8 +71,222 @@ function corsPreflight(allowedHeaders) {
   });
 }
 
+// ── 二次元图源：Pixiv / Danbooru / Safebooru ────────────────────────────────
+// Pixiv app-api 换票需要 OAuth 客户端凭据；这里是 Pixiv 官方 App 的公开常量
+// （pixivpy 等开源客户端同款，不是账号凭证），可用 env 覆盖。
+// refresh token 只从 Secret 读，绝不写进仓库。
+const PIXIV_CLIENT_ID = "MOBrBDS8blbauoSck0Zf";
+const PIXIV_CLIENT_SECRET = "lsACyCD94FhDUtGTXi3QzcFE2uU1hqtDaKeqrdwj";
+
+/** Pixiv access token 缓存（同一 Worker 实例内复用，提前 5 分钟过期；按 refresh token 区分） */
+let pixivTokenCache = { key: "", token: "", exp: 0 };
+
+/**
+ * Pixiv refresh token → access token。
+ * 未配置 PIXIV_REFRESH_TOKEN、换票失败、上游异常一律返回 ""：调用方据此降级到
+ * Danbooru / Safebooru，保证「没配 token」不会变成 500。
+ */
+async function pixivToken(env) {
+  const refreshToken = ((env && env.PIXIV_REFRESH_TOKEN) || "").trim();
+  if (!refreshToken) return "";
+  if (
+    pixivTokenCache.key === refreshToken &&
+    pixivTokenCache.token &&
+    Date.now() < pixivTokenCache.exp
+  ) {
+    return pixivTokenCache.token;
+  }
+  try {
+    const res = await fetchT(
+      "https://oauth.secure.pixiv.net/auth/token",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          "User-Agent": UA,
+          "App-OS": "ios",
+          "App-OS-Version": "13.0",
+          "App-Language": "zh-cn",
+        },
+        body: new URLSearchParams({
+          grant_type: "refresh_token",
+          refresh_token: refreshToken,
+          client_id:
+            String(env.PIXIV_CLIENT_ID || "").trim() || PIXIV_CLIENT_ID,
+          client_secret:
+            String(env.PIXIV_CLIENT_SECRET || "").trim() || PIXIV_CLIENT_SECRET,
+        }).toString(),
+      },
+      8000,
+    );
+    if (!res.ok) return "";
+    const payload = await res.json();
+    const body = (payload && payload.response) || {};
+    const token = String(body.access_token || "");
+    if (!token) return "";
+    const ttl = Number(body.expires_in) || 3600;
+    pixivTokenCache = {
+      key: refreshToken,
+      token,
+      exp: Date.now() + Math.max(60, ttl - 300) * 1000,
+    };
+    return token;
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Pixiv 插画搜索（app-api，需 Bearer token）。
+ * 返回 { items, ok }：ok=false 表示上游失败（token 失效 / 限流 / 超时）。
+ * 图片统一改写成 /api/image/raw 代理链接：i.pximg.net 校验 Referer，直链在浏览器会 403。
+ */
+async function pixivSearch(token, query, limit, proxyBase) {
+  if (!token || limit <= 0) return { items: [], ok: true };
+  const toProxy = (raw) => {
+    const src = String(raw || "");
+    if (!src) return "";
+    return /^https?:\/\/i\.pximg\.net\//i.test(src)
+      ? (proxyBase || "") + "/api/image/raw?u=" + encodeURIComponent(src)
+      : src;
+  };
+  try {
+    const res = await fetchT(
+      "https://app-api.pixiv.net/v1/search/illust?word=" +
+        encodeURIComponent(query) +
+        "&search_target=partial_match_for_tags&sort=date_desc&filter=for_ios",
+      {
+        headers: {
+          Authorization: "Bearer " + token,
+          "User-Agent": UA,
+          "App-OS": "ios",
+          "App-OS-Version": "13.0",
+          "App-Language": "zh-cn",
+          Accept: "application/json",
+        },
+      },
+      8000,
+    );
+    if (!res.ok) return { items: [], ok: false };
+    const j = await res.json();
+    const illusts = Array.isArray(j && j.illusts) ? j.illusts : [];
+    const items = [];
+    for (const it of illusts) {
+      if (items.length >= limit) break;
+      const imgs = (it && it.image_urls) || {};
+      const url = toProxy(imgs.large || imgs.medium || imgs.square_medium);
+      if (!url) continue;
+      items.push({
+        title: String((it && it.title) || ""),
+        url,
+        thumbnail:
+          toProxy(imgs.medium || imgs.square_medium || imgs.large) || url,
+        source: "pixiv",
+        type: "anime",
+        width: Number(it.width) || 0,
+        height: Number(it.height) || 0,
+        tags: Array.isArray(it.tags)
+          ? it.tags.map((t) => String((t && t.name) || "")).filter(Boolean)
+          : [],
+      });
+    }
+    return { items, ok: true };
+  } catch {
+    return { items: [], ok: false };
+  }
+}
+
+/** Danbooru 公共 API（无需 key）；返回 { items, ok } */
+async function danbooruSearch(query, limit) {
+  if (limit <= 0) return { items: [], ok: true };
+  try {
+    const res = await fetchT(
+      "https://danbooru.donmai.us/posts.json?limit=" +
+        Math.min(20, limit) +
+        "&tags=" +
+        encodeURIComponent(query),
+      { headers: { Accept: "application/json", "User-Agent": UA } },
+      8000,
+    );
+    if (!res.ok) return { items: [], ok: false };
+    const arr = await res.json();
+    if (!Array.isArray(arr)) return { items: [], ok: true };
+    const items = [];
+    for (const p of arr) {
+      if (items.length >= limit) break;
+      // 受限/已删除的 post 没有 file_url，跳过以免返回 403 死链
+      const url = String((p && (p.file_url || p.large_file_url)) || "");
+      if (!/^https?:\/\//i.test(url)) continue;
+      items.push({
+        title: String((p && p.tag_string_character) || ""),
+        url,
+        thumbnail: String(
+          (p && (p.preview_file_url || p.large_file_url)) || url,
+        ),
+        source: "danbooru",
+        type: "anime",
+        width: Number(p && p.image_width) || 0,
+        height: Number(p && p.image_height) || 0,
+        tags: String((p && p.tag_string) || "").split(" ").filter(Boolean),
+      });
+    }
+    return { items, ok: true };
+  } catch {
+    return { items: [], ok: false };
+  }
+}
+
+/** Safebooru 公共 API（dapi json，无需 key）；返回 { items, ok } */
+async function safebooruSearch(query, limit) {
+  if (limit <= 0) return { items: [], ok: true };
+  try {
+    const res = await fetchT(
+      "https://safebooru.org/index.php?page=dapi&s=post&q=index&json=1&limit=" +
+        Math.min(20, limit) +
+        "&tags=" +
+        encodeURIComponent(query),
+      { headers: { Accept: "application/json", "User-Agent": UA } },
+      8000,
+    );
+    if (!res.ok) return { items: [], ok: false };
+    const arr = await res.json();
+    if (!Array.isArray(arr)) return { items: [], ok: true };
+    const items = [];
+    for (const p of arr) {
+      if (items.length >= limit) break;
+      // 实测 dapi&json=1 会直接给绝对 file_url / preview_url；缺失时才用 directory+image 拼
+      const abs = String((p && p.file_url) || "");
+      const image = String((p && p.image) || "");
+      const dir = String((p && p.directory) || "")
+        .replace(/^\/+|\/+$/g, "")
+        .replace(/^images\/?/, "");
+      let url = "";
+      if (/^https?:\/\//i.test(abs)) url = abs;
+      else if (/^https?:\/\//i.test(image)) url = image;
+      else if (image) {
+        url = "https://safebooru.org/images/" + (dir ? dir + "/" : "") + image;
+      }
+      if (!url) continue;
+      const preview = String((p && p.preview_url) || "");
+      items.push({
+        title: "",
+        url,
+        thumbnail: /^https?:\/\//i.test(preview) ? preview : url,
+        source: "safebooru",
+        type: "anime",
+        width: Number(p && p.width) || 0,
+        height: Number(p && p.height) || 0,
+        tags: String((p && p.tags) || "").split(" ").filter(Boolean),
+      });
+    }
+    return { items, ok: true };
+  } catch {
+    return { items: [], ok: false };
+  }
+}
+
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const pathname = url.pathname;
     const backend = (env.API_BACKEND || "").trim().replace(/\/+$/, "");
@@ -308,21 +532,54 @@ export default {
         }
       };
 
-      // ── 二次元（anime）：Pixiv 独家优先 → Danbooru → Safebooru ──
+      // ── 二次元（anime）：Pixiv（有 token 时）→ Danbooru → Safebooru ──
+      // 逐个降级，任何单源失败都只记 sources 状态、不抛错；若三路无一成功且确实
+      // 有上游失败，则返回 503 + 错误体，避免前端把「上游全挂」当成「没有这张图」。
       if (type === "anime") {
+        const sources = {
+          pixiv: "skipped",
+          danbooru: "skipped",
+          safebooru: "skipped",
+        };
         const token = await pixivToken(env);
         if (token) {
-          const pix = await pixivSearch(token, query, limit);
-          for (const r of pix) push(r);
+          const pix = await pixivSearch(token, query, limit, url.origin);
+          sources.pixiv = pix.ok ? "ok" : "failed";
+          for (const r of pix.items) push(r);
+        } else if (String((env && env.PIXIV_REFRESH_TOKEN) || "").trim()) {
+          // 配了 refresh token 但换票失败（过期/被吊销/上游异常）：标 failed 便于排查
+          sources.pixiv = "failed";
         }
         if (out.length < limit) {
           const dan = await danbooruSearch(query, limit - out.length);
-          for (const r of dan) push(r);
+          sources.danbooru = dan.ok ? "ok" : "failed";
+          for (const r of dan.items) push(r);
         }
         if (out.length < limit) {
           const safe = await safebooruSearch(query, limit - out.length);
-          for (const r of safe) push(r);
+          sources.safebooru = safe.ok ? "ok" : "failed";
+          for (const r of safe.items) push(r);
         }
+        const statuses = Object.values(sources);
+        if (
+          !out.length &&
+          !statuses.includes("ok") &&
+          statuses.includes("failed")
+        ) {
+          return json(
+            {
+              items: [],
+              sources,
+              error: {
+                code: "anime_sources_unavailable",
+                message:
+                  "二次元图源暂不可用（Pixiv / Danbooru / Safebooru 均失败），请稍后重试",
+              },
+            },
+            503,
+          );
+        }
+        return json({ items: out, sources });
       }
 
       // ── 普通图（photo/product）：Wikimedia Commons（免费、无 key、图质高）──
@@ -440,6 +697,9 @@ export default {
 
     // ── 2.7) Live2D 资源反代：/api/live2d/asset/* → bestdori.com/assets/* 、/api/live2d/api/* → bestdori.com/api/* ──
     // bestdori 不返回 CORS 头，浏览器无法跨域直连加载 Live2D 模型，必须经此同源代理。
+    // 边缘缓存（P1-5）：asset 下的贴图/moc/动作/物理在 bestdori 上内容不变 → `immutable` 长缓存，
+    // 用 Cache API 在边缘留存，命中时 0 次回源（省一次跨洋 RTT，bestdori 抖动时也能出图）；
+    // api 下的 buildData/model.json 可能随版本变化 → 1 小时缓存。
     if (
       pathname.startsWith("/api/live2d/asset/") ||
       pathname.startsWith("/api/live2d/api/")
@@ -453,6 +713,20 @@ export default {
         ? "https://bestdori.com/api"
         : "https://bestdori.com/assets";
       const target = base + "/" + rest + url.search;
+      const cacheControl = isApi ? LIVE2D_META_CACHE : IMMUTABLE_CACHE;
+      const cache =
+        request.method === "GET" && typeof caches !== "undefined"
+          ? caches.default
+          : null;
+      const cacheKey = cache ? new Request(url.toString(), { method: "GET" }) : null;
+      if (cache && cacheKey) {
+        try {
+          const hit = await cache.match(cacheKey);
+          if (hit) return hit;
+        } catch {
+          /* 边缘缓存不可用时直接回源 */
+        }
+      }
       try {
         const res = await fetch(target, {
           headers: {
@@ -468,15 +742,29 @@ export default {
         const headers = proxyHeaders(
           res.headers.get("content-type"),
           "application/octet-stream",
+          cacheControl,
         );
         if (!headers)
           return new Response("Unsupported content type", { status: 415 });
-        return new Response(res.body, { headers });
+        const out = new Response(res.body, {
+          headers: { ...headers, "X-L2D-Cache": "miss" },
+        });
+        if (cache && cacheKey) {
+          try {
+            // 写边缘缓存不阻塞响应（cache.put 需要独立 Response 副本）
+            const put = cache.put(cacheKey, out.clone());
+            if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(put);
+            else await put;
+          } catch {
+            /* 写缓存失败不影响响应 */
+          }
+        }
+        return out;
       } catch (e) {
         return new Response(JSON.stringify({ error: e.message }), {
           status: 502,
           headers: {
-            "Content-Type": "application/json",
+            "Content-Type": "application/json; charset=utf-8",
             "Access-Control-Allow-Origin": "*",
           },
         });
@@ -521,20 +809,64 @@ export default {
     }
 
     // ── 3) API / 静态资源反代到后端 ──
+    // CORS：Web 部署同源 → 不加任何头（行为不变）；桌面/移动壳（tauri://localhost、
+    // capacitor://localhost…）跨源 → 按白名单回显 Origin，否则 WebView 读不到响应体；
+    // 白名单外的 Origin 直接 403 且不转发。白名单 = src/lib/cors.ts 内置壳源 +
+    // 环境变量 CORS_ALLOWED_ORIGINS（逗号分隔，可选追加）。
     if (pathname.startsWith("/api/") || pathname.startsWith("/static/")) {
+      const cors = resolveCors(
+        request.headers.get("Origin"),
+        url.origin,
+        env.CORS_ALLOWED_ORIGINS,
+      );
+      if (cors.kind === "denied") {
+        return new Response(
+          JSON.stringify({ error: { message: "Origin not allowed" } }),
+          {
+            status: 403,
+            headers: { "Content-Type": "application/json; charset=utf-8" },
+          },
+        );
+      }
       if (!backend) {
-        return new Response("API_BACKEND not configured", { status: 502 });
+        const msg = "API_BACKEND not configured";
+        if (cors.kind !== "allowed")
+          return new Response(msg, { status: 502 });
+        return new Response(msg, {
+          status: 502,
+          headers: applyCors(new Headers(), cors.origin),
+        });
+      }
+      // 预检：仅白名单内的跨源请求需要，直接答复，不转发到后端
+      if (request.method === "OPTIONS" && cors.kind === "allowed") {
+        return new Response(null, {
+          status: 204,
+          headers: preflightHeaders(
+            cors.origin,
+            request.headers.get("Access-Control-Request-Headers"),
+          ),
+        });
       }
       const target = backend + pathname + url.search;
       const headers = new Headers(request.headers);
       headers.set("Host", new URL(backend).host);
-      return fetch(target, {
+      const upstream = await fetch(target, {
         method: request.method,
         headers,
         body: ["GET", "HEAD"].includes(request.method)
           ? undefined
           : request.body,
         redirect: "follow",
+      });
+      if (cors.kind !== "allowed") return upstream;
+      // 回传响应补 CORS（上游自带的 ACAO 会被白名单值覆盖）
+      // 204/205/304 属「无响应体状态」，重建时必须传 null，否则 Response 构造抛错
+      const noBody =
+        upstream.body === null || [204, 205, 304].includes(upstream.status);
+      return new Response(noBody ? null : upstream.body, {
+        status: upstream.status,
+        statusText: upstream.statusText,
+        headers: applyCors(new Headers(upstream.headers), cors.origin),
       });
     }
 

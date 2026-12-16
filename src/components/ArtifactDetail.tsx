@@ -9,7 +9,12 @@ import {
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Artifact, ArtifactKind } from "../lib/artifacts";
-import { artifactKindLabel, artifactUrl } from "../lib/artifacts";
+import {
+  artifactKindLabel,
+  artifactUrl,
+  isHttpUrl,
+  previewEmbedUrl,
+} from "../lib/artifacts";
 
 /** 产物类型图标（列表/详情共用，尺寸由 className 控制） */
 export function ArtifactKindIcon({
@@ -211,6 +216,10 @@ export const ArtifactDetail = memo(function ArtifactDetail({
   const hasText = !!artifact.content.trim();
   /** 网页产物可打开的地址（原网页 / 阅读模式切换） */
   const pageUrl = artifactUrl(artifact);
+  /** 可外链打开的地址：只认绝对 http(s)，挡掉 javascript: / data: 等协议 */
+  const openUrl = isHttpUrl(pageUrl) ? pageUrl : "";
+  /** 可在 iframe 内嵌预览的地址：必须是跨源公网地址，否则回退「打开原网页」 */
+  const embedUrl = previewEmbedUrl(artifact);
   /** 网页产物视图：read=抓取正文，web=嵌入原网页 */
   const [view, setView] = useState<"read" | "web">("read");
   const [copied, setCopied] = useState(false);
@@ -288,11 +297,11 @@ export const ArtifactDetail = memo(function ArtifactDetail({
       disabled: busy,
     });
   }
-  if (pageUrl) {
+  if (openUrl) {
     menuItems.push({
       label: "打开原网页",
       onSelect: () =>
-        window.open(pageUrl, "_blank", "noopener,noreferrer"),
+        window.open(openUrl, "_blank", "noopener,noreferrer"),
     });
   }
   if (onDelete) {
@@ -302,7 +311,7 @@ export const ArtifactDetail = memo(function ArtifactDetail({
   return (
     <article className="flex min-h-full flex-col">
       {/* 顶部：返回 + 产物 + 常用操作 / 更多菜单 */}
-      <header className="sticky top-0 z-20 flex h-11 shrink-0 items-center gap-1 border-b border-line/50 bg-surface px-2">
+      <header className="sticky top-0 z-[var(--z-content)] flex h-11 shrink-0 items-center gap-1 border-b border-line/50 bg-surface px-2">
         {onBack ? (
           <ToolButton label="返回产物列表" onClick={onBack}>
             <path d="M15 18l-6-6 6-6" />
@@ -310,7 +319,7 @@ export const ArtifactDetail = memo(function ArtifactDetail({
         ) : (
           <span className="w-2" />
         )}
-        <span className="text-[11.5px] font-medium text-fg-muted">产物</span>
+        <span className="text-xs font-medium text-fg-muted">产物</span>
         <div className="ml-auto flex items-center gap-0.5">
           {hasText && (
             <ToolButton
@@ -361,7 +370,7 @@ export const ArtifactDetail = memo(function ArtifactDetail({
               {menuOpen && (
                 <div
                   role="menu"
-                  className="absolute right-0 top-[calc(100%+4px)] z-30 w-40 overflow-hidden rounded-lg border border-line bg-surface p-1 shadow-[0_10px_28px_-10px_rgba(0,0,0,0.22)]"
+                  className="absolute right-0 top-[calc(100%+4px)] z-[var(--z-dropdown)] w-40 overflow-hidden rounded-lg border border-line bg-surface p-1 shadow-[0_10px_28px_-10px_rgba(0,0,0,0.22)]"
                 >
                   {menuItems.map((item, i) => (
                     <button
@@ -374,7 +383,7 @@ export const ArtifactDetail = memo(function ArtifactDetail({
                         item.onSelect();
                       }}
                       className={
-                        "flex w-full cursor-pointer items-center rounded-control px-2.5 py-1.5 text-left text-[12px] transition disabled:cursor-default disabled:opacity-40 " +
+                        "flex w-full cursor-pointer items-center rounded-control px-2.5 py-1.5 text-left text-meta transition disabled:cursor-default disabled:opacity-40 " +
                         (item.danger
                           ? "text-danger hover:bg-danger/10"
                           : "text-fg hover:bg-sunken")
@@ -392,60 +401,72 @@ export const ArtifactDetail = memo(function ArtifactDetail({
 
       <div
         className={
-          view === "web" && artifact.kind === "web" && pageUrl
+          view === "web" && artifact.kind === "web" && embedUrl
             ? "flex-1 px-3 pb-5 pt-4"
             : "kimo-artifact mx-auto w-full max-w-[70ch] flex-1 px-4 pb-10 pt-5 sm:px-6"
         }
       >
         {/* 标题与元信息：类型只出现一次，正文保持自然的阅读层级 */}
         <header className="mb-4">
-          <h1 className="break-words text-[19px] font-semibold leading-[1.45] tracking-[-0.01em] text-fg">
+          <h1 className="break-words text-title-sm font-semibold leading-[1.45] tracking-[-0.01em] text-fg">
             {artifact.title || "未命名产物"}
           </h1>
-          <p className="mt-1.5 text-[10.5px] text-fg-muted">{meta}</p>
+          <p className="mt-1.5 text-xs text-fg-muted">{meta}</p>
 
-          {/* 网页产物：阅读 / 原网页（纯文字切换，不再套卡片） */}
-          {artifact.kind === "web" && pageUrl && (
-            <div className="mt-3 flex items-center gap-3 text-[11.5px]">
-              {(
-                [
-                  ["read", "阅读"],
-                  ["web", "原网页"],
-                ] as const
-              ).map(([k, label]) => (
-                <button
-                  key={k}
-                  type="button"
-                  onClick={() => setView(k)}
-                  className={
-                    "cursor-pointer pb-0.5 transition " +
-                    (view === k
-                      ? "border-b border-fg font-medium text-fg"
-                      : "text-fg-muted hover:text-fg")
-                  }
-                >
-                  {label}
-                </button>
-              ))}
-              <span className="min-w-0 flex-1 truncate text-right text-[10px] text-fg-muted">
+          {/* 网页产物：阅读 / 原网页（纯文字切换，不再套卡片；仅有可沙箱内嵌的地址时才提供预览切换） */}
+          {artifact.kind === "web" && (embedUrl || openUrl) && (
+            <div className="mt-3 flex items-center gap-3 text-xs">
+              {embedUrl &&
+                (
+                  [
+                    ["read", "阅读"],
+                    ["web", "原网页"],
+                  ] as const
+                ).map(([k, label]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setView(k)}
+                    className={
+                      "cursor-pointer pb-0.5 transition " +
+                      (view === k
+                        ? "border-b border-fg font-medium text-fg"
+                        : "text-fg-muted hover:text-fg")
+                    }
+                  >
+                    {label}
+                  </button>
+                ))}
+              <span className="min-w-0 flex-1 truncate text-right text-xs text-fg-muted">
                 {hostOf(pageUrl)}
               </span>
             </div>
           )}
         </header>
 
-        {view === "web" && artifact.kind === "web" && pageUrl ? (
+        {view === "web" && artifact.kind === "web" && embedUrl ? (
           <div className="flex flex-col gap-1.5">
+            {/*
+              安全约束（改动前请先读）：
+              1. sandbox 绝不授予 allow-same-origin —— 与 allow-scripts 同时开启时，
+                 同源内容可摘掉自身 sandbox 并直读父页 localStorage（模型 Key / Notion Token）。
+                 去掉后跨源页面是不透明来源：拿不到 Cookie / localStorage / parent.document。
+              2. 不授予 allow-popups / allow-top-navigation，避免预览页劫持宿主窗口。
+              3. allow 显式关掉强能力（摄像头 / 麦克风 / 定位 / 支付 / USB 等）。
+              4. src 由 previewEmbedUrl 兜底：只放行跨源公网 http(s)，同源与内网一律不内嵌。
+            */}
             <iframe
-              src={pageUrl}
+              src={embedUrl}
               title={artifact.title || "网页预览"}
-              sandbox="allow-scripts allow-same-origin allow-popups allow-forms"
+              sandbox="allow-scripts allow-forms"
+              allow="camera 'none'; microphone 'none'; geolocation 'none'; payment 'none'; usb 'none'; display-capture 'none'; serial 'none'; midi 'none'; hid 'none'; bluetooth 'none'"
               referrerPolicy="no-referrer"
+              loading="lazy"
               className="h-[62vh] min-h-[360px] w-full rounded-control border border-line bg-white"
             />
-            <p className="px-0.5 text-[10px] leading-relaxed text-fg-muted">
-              若预览区空白或提示拒绝连接，说明该站点禁止被嵌入，请从右上角
-              ⋯ 菜单打开原网页。
+            <p className="px-0.5 text-xs leading-relaxed text-fg-muted">
+              预览在独立沙箱中运行：不共享本站登录态与存储，站点若禁止被嵌入会显示空白。
+              需要完整功能请从右上角 ⋯ 菜单打开原网页。
             </p>
           </div>
         ) : artifact.kind === "image" && images.length > 0 ? (
@@ -462,7 +483,7 @@ export const ArtifactDetail = memo(function ArtifactDetail({
                   src={src}
                   alt={artifact.title}
                   loading="lazy"
-                  className="aspect-[4/3] w-full object-cover transition duration-300 group-hover:scale-[1.02]"
+                  className="aspect-[4/3] w-full object-cover transition duration-[var(--dur-base)] group-hover:scale-[1.02]"
                 />
               </a>
             ))}
@@ -470,7 +491,7 @@ export const ArtifactDetail = memo(function ArtifactDetail({
         ) : hasText ? (
           <PanelMarkdown content={artifact.content} />
         ) : (
-          <p className="py-10 text-center text-[11.5px] text-fg-muted">
+          <p className="py-10 text-center text-xs text-fg-muted">
             这个产物还没有正文
           </p>
         )}
@@ -478,7 +499,7 @@ export const ArtifactDetail = memo(function ArtifactDetail({
         {/* 参考来源：放在正文之后，轻量列表而非卡片堆叠 */}
         {sources.length > 0 && (
           <section className="mt-8 border-t border-line/50 pt-4">
-            <h2 className="text-[10.5px] font-medium text-fg-muted">
+            <h2 className="text-xs font-medium text-fg-muted">
               参考来源 · {sources.length}
             </h2>
             <ul className="mt-1 divide-y divide-line/40">
@@ -490,10 +511,10 @@ export const ArtifactDetail = memo(function ArtifactDetail({
                     rel="noreferrer"
                     className="group flex items-baseline gap-2 py-2"
                   >
-                    <span className="min-w-0 flex-1 truncate text-[12px] text-fg group-hover:underline">
+                    <span className="min-w-0 flex-1 truncate text-meta text-fg group-hover:underline">
                       {s.title || s.url}
                     </span>
-                    <span className="shrink-0 text-[10px] text-fg-muted">
+                    <span className="shrink-0 text-xs text-fg-muted">
                       {hostOf(s.url)}
                     </span>
                   </a>

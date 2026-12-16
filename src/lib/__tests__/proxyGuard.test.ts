@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { isProxyableUrl, proxyHeaders } from "../proxyGuard";
+import {
+  IMMUTABLE_CACHE,
+  LIVE2D_META_CACHE,
+  isProxyableUrl,
+  proxyHeaders,
+} from "../proxyGuard";
 
 describe("isProxyableUrl", () => {
   it("allows public http/https targets", () => {
@@ -59,5 +64,19 @@ describe("proxyHeaders", () => {
     expect(proxyHeaders(null, "image/jpeg")).toMatchObject({
       "Content-Type": "image/jpeg",
     });
+  });
+
+  it("默认 1 天缓存，Live2D 资源可覆盖为 immutable / 元数据 1 小时", () => {
+    expect(proxyHeaders("image/png", "image/png")?.["Cache-Control"]).toBe(
+      "public, max-age=86400",
+    );
+    expect(
+      proxyHeaders("image/png", "image/png", IMMUTABLE_CACHE)?.["Cache-Control"],
+    ).toBe("public, max-age=31536000, immutable");
+    expect(
+      proxyHeaders("application/json", "application/json", LIVE2D_META_CACHE)?.[
+        "Cache-Control"
+      ],
+    ).toBe("public, max-age=3600");
   });
 });

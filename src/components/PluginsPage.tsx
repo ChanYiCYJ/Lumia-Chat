@@ -83,12 +83,12 @@ export function PluginsPanel({
   return (
     <div>
       <div className="flex items-center justify-between gap-2">
-        <p className="text-[11px] text-fg-muted">
+        <p className="text-xs text-fg-muted">
           共 {plugins.length} 个 · 已启用 {enabledCount} 个
         </p>
         <div className="flex items-center gap-1.5">
           <button
-            className="cursor-pointer rounded-control border border-line bg-surface px-2.5 py-1 text-[11px] text-fg-muted transition hover:bg-sunken hover:text-fg"
+            className="cursor-pointer rounded-control border border-line bg-surface px-2.5 py-1 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg"
             onClick={() => {
               setTick((t) => t + 1);
               toast("已刷新");
@@ -98,7 +98,7 @@ export function PluginsPanel({
           </button>
           <button
             disabled={!onAsk}
-            className="cursor-pointer rounded-control bg-fg px-2.5 py-1 text-[11px] font-medium text-surface transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+            className="cursor-pointer rounded-control bg-fg px-2.5 py-1 text-xs font-medium text-surface transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
             onClick={() =>
               onAsk?.(
                 "帮我创建一个自定义插件：先看看现有工具缺什么，再用 plugin_forge_create 建一个能重复使用的小能力。",
@@ -129,7 +129,7 @@ export function PluginsPanel({
             >
               <span
                 className={
-                  "grid h-8 w-8 shrink-0 place-items-center rounded-xl text-[13px] font-semibold " +
+                  "grid h-8 w-8 shrink-0 place-items-center rounded-xl text-sub font-semibold " +
                   (TONE[p.id] || "bg-gray-100 text-gray-600 dark:bg-gray-800")
                 }
               >
@@ -137,23 +137,23 @@ export function PluginsPanel({
               </span>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5">
-                  <span className="truncate text-[12.5px] font-medium text-fg">
+                  <span className="truncate text-meta font-medium text-fg">
                     {p.name}
                   </span>
-                  <span className="shrink-0 text-[9.5px] text-fg-muted/70">
+                  <span className="shrink-0 text-xs text-fg-faint">
                     {p.id}
                   </span>
                 </div>
-                <p className="mt-0.5 truncate text-[10.5px] text-fg-muted">
+                <p className="mt-0.5 truncate text-xs text-fg-muted">
                   {DESC[p.id] || `${Object.keys(p.ui || {}).length} 个工具`}
                 </p>
               </div>
               <span
-                className={`flex shrink-0 items-center gap-1 text-[9.5px] ${connected ? "text-emerald-600 dark:text-emerald-400" : "text-fg-muted/60"}`}
+                className={`flex shrink-0 items-center gap-1 text-xs ${connected ? "text-emerald-600 dark:text-emerald-400" : "text-fg-faint"}`}
                 title={p.id === "notion" ? "Notion Token 配置状态" : status}
               >
                 <span
-                  className={`h-1.5 w-1.5 rounded-full ${connected ? "bg-emerald-500" : "bg-fg-muted/35"}`}
+                  className={`h-1.5 w-1.5 rounded-full ${connected ? "bg-emerald-500" : "bg-border-control"}`}
                 />
                 {status}
               </span>
@@ -162,10 +162,10 @@ export function PluginsPanel({
                 aria-checked={enabled}
                 aria-label={`${enabled ? "停用" : "启用"}${p.name}`}
                 onClick={() => toggle(p.id)}
-                className={`relative h-5 w-9 shrink-0 cursor-pointer rounded-full transition-colors duration-200 ease-out ${enabled ? "bg-accent" : "bg-line-strong"}`}
+                className={`relative h-5 w-9 shrink-0 cursor-pointer rounded-full transition-colors duration-[var(--dur-quick)] ease-out ${enabled ? "bg-accent" : "bg-line-strong"}`}
               >
                 <span
-                  className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-200 ease-out ${enabled ? "translate-x-[18px]" : "translate-x-0.5"}`}
+                  className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-[var(--dur-quick)] ease-out ${enabled ? "translate-x-[18px]" : "translate-x-0.5"}`}
                 />
               </button>
             </div>
@@ -174,14 +174,14 @@ export function PluginsPanel({
       </div>
 
       <div className="mt-3 flex items-center justify-between">
-        <h4 className="text-[11px] font-semibold text-fg-muted">自定义插件</h4>
-        <span className="text-[9.5px] tabular-nums text-fg-muted/50">
+        <h4 className="text-xs font-semibold text-fg-muted">自定义插件</h4>
+        <span className="text-xs tabular-nums text-fg-faint">
           {specs.length}
         </span>
       </div>
       {specs.length === 0 ? (
         <div className="mt-1.5 rounded-control border border-dashed border-line px-3 py-4 text-center">
-          <p className="text-[10.5px] leading-relaxed text-fg-muted">
+          <p className="text-xs leading-relaxed text-fg-muted">
             还没有自定义插件。点「添加插件」，AI 会用声明式 JSON 创建一个
             （不执行任意代码）。
           </p>
@@ -190,24 +190,24 @@ export function PluginsPanel({
         <div className="mt-1 divide-y divide-line/60">
           {specs.map((spec) => (
             <div key={spec.id} className="flex items-center gap-2.5 py-2">
-              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-gray-100 text-[13px] font-semibold text-gray-600 dark:bg-gray-800 dark:text-gray-300">
+              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-gray-100 text-sub font-semibold text-gray-600 dark:bg-gray-800 dark:text-gray-300">
                 {spec.name.slice(0, 1)}
               </span>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5">
-                  <span className="truncate text-[12.5px] font-medium text-fg">
+                  <span className="truncate text-meta font-medium text-fg">
                     {spec.name}
                   </span>
-                  <span className="shrink-0 text-[9.5px] text-fg-muted/70">
+                  <span className="shrink-0 text-xs text-fg-faint">
                     {spec.id}
                   </span>
                 </div>
-                <p className="mt-0.5 truncate text-[10.5px] text-fg-muted">
+                <p className="mt-0.5 truncate text-xs text-fg-muted">
                   {spec.description || `${spec.tools.length} 个工具`}
                 </p>
               </div>
               <button
-                className="shrink-0 cursor-pointer rounded-[8px] px-2 py-1 text-[10.5px] text-fg-muted transition hover:bg-sunken hover:text-fg"
+                className="shrink-0 cursor-pointer rounded-[8px] px-2 py-1 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg"
                 onClick={() =>
                   setReadme({ name: spec.name, text: pluginReadme(spec) })
                 }
@@ -215,7 +215,7 @@ export function PluginsPanel({
                 使用说明
               </button>
               <button
-                className="shrink-0 cursor-pointer rounded-[8px] px-2 py-1 text-[10.5px] text-danger transition hover:bg-danger/10"
+                className="shrink-0 cursor-pointer rounded-[8px] px-2 py-1 text-xs text-danger transition hover:bg-danger/10"
                 onClick={() => setConfirm({ id: spec.id, name: spec.name })}
               >
                 删除
@@ -226,7 +226,7 @@ export function PluginsPanel({
       )}
 
       {readme && (
-        <div className="fixed inset-0 z-[97] flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center p-4">
           <div
             className="absolute inset-0 bg-black/30"
             onClick={() => setReadme(null)}
@@ -243,7 +243,7 @@ export function PluginsPanel({
                 关闭
               </button>
             </div>
-            <pre className="min-h-0 flex-1 overflow-y-auto whitespace-pre-wrap px-4 py-3 font-sans text-[11px] leading-relaxed text-fg-muted">
+            <pre className="min-h-0 flex-1 overflow-y-auto whitespace-pre-wrap px-4 py-3 font-sans text-xs leading-relaxed text-fg-muted">
               {readme.text}
             </pre>
           </div>
@@ -251,7 +251,7 @@ export function PluginsPanel({
       )}
 
       {confirm && (
-        <div className="fixed inset-0 z-[97] flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center p-4">
           <div
             className="absolute inset-0 bg-black/30"
             onClick={() => setConfirm(null)}

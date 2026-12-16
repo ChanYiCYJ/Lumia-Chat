@@ -112,7 +112,7 @@ function NodeCards({
 
   return (
     <div className="mt-2">
-      <div className="flex items-center justify-between gap-2 text-[10px] text-fg-muted">
+      <div className="flex items-center justify-between gap-2 text-xs text-fg-muted">
         <span className="tabular-nums">卡片 {cards.length} 张</span>
         <label className="cursor-pointer underline-offset-2 transition hover:text-fg hover:underline">
           导入 JSON
@@ -139,7 +139,7 @@ function NodeCards({
                     onChange={(e) =>
                       setEditing({ ...editing, front: e.target.value })
                     }
-                    className="w-full bg-transparent text-[11.5px] font-medium text-fg outline-none"
+                    className="w-full bg-transparent text-xs font-medium text-fg outline-none"
                   />
                   <textarea
                     value={editing.back}
@@ -147,9 +147,9 @@ function NodeCards({
                       setEditing({ ...editing, back: e.target.value })
                     }
                     rows={2}
-                    className="mt-1 w-full resize-none bg-transparent text-[11px] leading-relaxed text-fg-muted outline-none"
+                    className="mt-1 w-full resize-none bg-transparent text-xs leading-relaxed text-fg-muted outline-none"
                   />
-                  <div className="mt-1 flex justify-end gap-2 text-[10px]">
+                  <div className="mt-1 flex justify-end gap-2 text-xs">
                     <button
                       onClick={() => setEditing(null)}
                       className="cursor-pointer text-fg-muted transition hover:text-fg"
@@ -167,13 +167,13 @@ function NodeCards({
               ) : (
                 <div className="flex items-start gap-1.5">
                   <div className="min-w-0 flex-1">
-                    <p className="text-[11.5px] leading-relaxed text-fg">
+                    <p className="text-xs leading-relaxed text-fg">
                       {c.front}
                     </p>
-                    <p className="line-clamp-2 text-[10.5px] leading-relaxed text-fg-muted">
+                    <p className="line-clamp-2 text-xs leading-relaxed text-fg-muted">
                       {c.back}
                     </p>
-                    <p className="mt-0.5 text-[9px] tabular-nums text-fg-muted">
+                    <p className="mt-0.5 text-xs tabular-nums text-fg-muted">
                       复习 {c.reps} 次
                       {c.lapses ? ` · 遗忘 ${c.lapses}` : ""} ·{" "}
                       {c.due <= Date.now() ? "待复习" : "已排期"}
@@ -183,7 +183,7 @@ function NodeCards({
                     onClick={() =>
                       setEditing({ id: c.id, front: c.front, back: c.back })
                     }
-                    className="shrink-0 cursor-pointer px-1 text-[10px] text-fg-muted transition hover:text-fg"
+                    className="shrink-0 cursor-pointer px-1 text-xs text-fg-muted transition hover:text-fg"
                   >
                     改
                   </button>
@@ -300,11 +300,11 @@ export function StudyWorkspace({
       <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line px-4 py-3 sm:px-6">
         <div className="min-w-0">
           <h1 className="text-base font-semibold text-fg">学习库</h1>
-          <p className="mt-0.5 truncate text-[11px] text-fg-muted">
+          <p className="mt-0.5 truncate text-xs text-fg-muted">
             科目 · 知识点 · 卡片（课件与练习在对话里生成）
           </p>
         </div>
-        <div className="flex shrink-0 items-center gap-2 text-[11px] tabular-nums text-fg-muted">
+        <div className="flex shrink-0 items-center gap-2 text-xs tabular-nums text-fg-muted">
           <div className="flex rounded-control border border-line p-0.5">
             {(
               [
@@ -333,7 +333,7 @@ export function StudyWorkspace({
           {dueAll > 0 && <span className="text-accent">{dueAll} 待复习</span>}
           <button
             onClick={() => onAsk("今天要复习什么")}
-            className="cursor-pointer rounded-control border border-line px-2 py-1 text-[11px] text-fg-muted transition hover:bg-sunken hover:text-fg"
+            className="cursor-pointer rounded-control border border-line px-2 py-1 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg"
           >
             在对话里复习
           </button>
@@ -354,12 +354,12 @@ export function StudyWorkspace({
                       setReview(null);
                       refresh();
                     }}
-                    className="shrink-0 cursor-pointer text-[11px] text-fg-muted transition hover:text-fg"
+                    className="shrink-0 cursor-pointer text-xs text-fg-muted transition hover:text-fg"
                   >
                     返回牌组
                   </button>
                 </div>
-                <p className="mt-0.5 text-[11px] tabular-nums text-fg-muted">
+                <p className="mt-0.5 text-xs tabular-nums text-fg-muted">
                   本轮 {review.cards.length} 张 · 评分即时保存，退出后重进会从剩余到期卡继续
                 </p>
                 <div className="mt-3">
@@ -375,7 +375,7 @@ export function StudyWorkspace({
             ) : (
               <>
                 <h2 className="text-base font-semibold text-fg">复习</h2>
-                <p className="mt-0.5 text-[11px] text-fg-muted">
+                <p className="mt-0.5 text-xs text-fg-muted">
                   选一个牌组开始；评分会写进复习记录并安排下次到期。
                 </p>
                 <ul className="mt-3 divide-y divide-line/60">
@@ -387,7 +387,7 @@ export function StudyWorkspace({
                       <span className="min-w-0 flex-1 truncate text-xs text-fg">
                         全部科目
                       </span>
-                      <span className="shrink-0 text-[10px] tabular-nums text-fg-muted">
+                      <span className="shrink-0 text-xs tabular-nums text-fg-muted">
                         {dueAll} 待复习
                       </span>
                     </button>
@@ -404,7 +404,7 @@ export function StudyWorkspace({
                           <span className="min-w-0 flex-1 truncate text-xs text-fg">
                             {s.name}
                           </span>
-                          <span className="shrink-0 text-[10px] tabular-nums text-fg-muted">
+                          <span className="shrink-0 text-xs tabular-nums text-fg-muted">
                             {due ? `${due} 待复习` : "无到期"} ·{" "}
                             {srsStats(s.id).total} 卡
                           </span>
@@ -414,7 +414,7 @@ export function StudyWorkspace({
                   })}
                 </ul>
                 {!subjects.length && (
-                  <p className="mt-4 text-[11px] leading-relaxed text-fg-muted">
+                  <p className="mt-4 text-xs leading-relaxed text-fg-muted">
                     还没有牌组。先在对话里学一会儿，AI 会把练习卡存进对应科目。
                   </p>
                 )}
@@ -427,7 +427,7 @@ export function StudyWorkspace({
         {/* 科目 */}
         <aside className="shrink-0 overflow-y-auto border-b border-line p-2.5 lg:w-52 lg:border-b-0 lg:border-r">
           {subjects.length === 0 ? (
-            <p className="px-1 py-3 text-[11px] leading-relaxed text-fg-muted">
+            <p className="px-1 py-3 text-xs leading-relaxed text-fg-muted">
               还没有内容。回到对话说「我想学线性代数」，AI
               会建科目、排路线并生成课件卡片。
             </p>
@@ -453,12 +453,12 @@ export function StudyWorkspace({
                     >
                       <span className="flex items-center justify-between gap-2">
                         <span className="truncate text-xs">{s.name}</span>
-                        <span className="shrink-0 text-[10px] tabular-nums opacity-70">
+                        <span className="shrink-0 text-xs tabular-nums opacity-70">
                           {p.done}/{p.total}
                         </span>
                       </span>
                       {due > 0 && (
-                        <span className="mt-0.5 block text-[9px] text-accent">
+                        <span className="mt-0.5 block text-xs text-accent">
                           {due} 张待复习
                         </span>
                       )}
@@ -489,7 +489,7 @@ export function StudyWorkspace({
                 </p>
                 <button
                   onClick={() => onAsk("我想学线性代数")}
-                  className="mt-3 cursor-pointer rounded-control border border-line px-2.5 py-1 text-[11px] text-fg-muted transition hover:bg-sunken hover:text-fg"
+                  className="mt-3 cursor-pointer rounded-control border border-line px-2.5 py-1 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg"
                 >
                   让 AI 建一个科目
                 </button>
@@ -503,11 +503,11 @@ export function StudyWorkspace({
                     {subject.name}
                   </h2>
                   {subject.goal && (
-                    <p className="mt-0.5 text-[11px] text-fg-muted">
+                    <p className="mt-0.5 text-xs text-fg-muted">
                       {subject.goal}
                     </p>
                   )}
-                  <p className="mt-1 text-[11px] tabular-nums text-fg-muted">
+                  <p className="mt-1 text-xs tabular-nums text-fg-muted">
                     {progress?.done}/{progress?.total} 完成 ·{" "}
                     {srsStats(subject.id).total} 张卡 ·{" "}
                     {dueCards(subject.id).length} 待复习
@@ -522,7 +522,7 @@ export function StudyWorkspace({
                           : `继续学：${subject.name}`,
                       )
                     }
-                    className="cursor-pointer rounded-control border border-line px-2 py-1 text-[11px] text-fg-muted transition hover:bg-sunken hover:text-fg"
+                    className="cursor-pointer rounded-control border border-line px-2 py-1 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg"
                   >
                     {progress?.current
                       ? `学「${progress.current.title}」`
@@ -530,13 +530,13 @@ export function StudyWorkspace({
                   </button>
                   <button
                     onClick={() => exportDeck(subject)}
-                    className="cursor-pointer rounded-control border border-line px-2 py-1 text-[11px] text-fg-muted transition hover:bg-sunken hover:text-fg"
+                    className="cursor-pointer rounded-control border border-line px-2 py-1 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg"
                   >
                     导出卡片
                   </button>
                   <button
                     onClick={() => askDeleteSubject(subject)}
-                    className="cursor-pointer rounded-control px-2 py-1 text-[11px] text-danger transition hover:bg-danger/10"
+                    className="cursor-pointer rounded-control px-2 py-1 text-xs text-danger transition hover:bg-danger/10"
                   >
                     删除
                   </button>
@@ -555,13 +555,13 @@ export function StudyWorkspace({
                           onClick={() => setOpenNodeId(open ? undefined : n.id)}
                           className="flex w-full cursor-pointer items-center gap-2 px-1 py-2 pr-20 text-left transition hover:bg-sunken"
                         >
-                          <span className="w-5 shrink-0 text-center text-[10px] text-fg-muted">
+                          <span className="w-5 shrink-0 text-center text-xs text-fg-muted">
                             {n.status === "done" ? "✓" : i + 1}
                           </span>
                           <span className="min-w-0 flex-1 truncate text-xs text-fg">
                             {n.title}
                           </span>
-                          <span className="shrink-0 text-[10px] tabular-nums text-fg-muted">
+                          <span className="shrink-0 text-xs tabular-nums text-fg-muted">
                             {NODE_TYPE_LABEL[n.type]}
                             {n.content ? " · 课件" : ""}
                             {nCards.length ? ` · ${nCards.length} 卡` : ""}
@@ -574,7 +574,7 @@ export function StudyWorkspace({
                               onAsk(`讲课件：${subject.name} / ${n.title}`)
                             }
                             title="让 AI 讲这节"
-                            className="cursor-pointer rounded-[6px] px-1.5 py-1 text-[10px] text-fg-muted transition hover:bg-sunken hover:text-fg"
+                            className="cursor-pointer rounded-[6px] px-1.5 py-1 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg"
                           >
                             学
                           </button>
@@ -603,13 +603,13 @@ export function StudyWorkspace({
                       {open && (
                         <div className="mb-2 ml-7 mr-1 rounded-control border border-line/70 bg-sunken/40 px-3 py-2">
                           {n.content ? (
-                            <p className="line-clamp-4 text-[11px] leading-relaxed whitespace-pre-wrap text-fg-muted">
+                            <p className="line-clamp-4 text-xs leading-relaxed whitespace-pre-wrap text-fg-muted">
                               {n.content
                                 .replace(/[#*`>]/g, "")
                                 .slice(0, 400)}
                             </p>
                           ) : (
-                            <p className="text-[11px] text-fg-muted">
+                            <p className="text-xs text-fg-muted">
                               还没有课件，点「学」让 AI 生成。
                             </p>
                           )}
@@ -625,13 +625,13 @@ export function StudyWorkspace({
                   );
                 })}
                 {subject.nodes.length === 0 && (
-                  <li className="px-1 py-6 text-center text-[11px] text-fg-muted">
+                  <li className="px-1 py-6 text-center text-xs text-fg-muted">
                     还没有知识点。对 AI 说「给「{subject.name}」加几个知识点」。
                   </li>
                 )}
               </ul>
 
-              <p className="mt-4 text-[10px] leading-relaxed text-fg-muted">
+              <p className="mt-4 text-xs leading-relaxed text-fg-muted">
                 数据页只管理内容；要连续刷题切到「复习」，课件与出题仍在对话卡片里完成。
               </p>
             </div>

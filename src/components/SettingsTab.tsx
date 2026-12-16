@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 import type { ChangeEvent, ReactNode } from "react";
 import {
   loadTtsAudioUrl,
@@ -14,8 +14,18 @@ import { LocalApiForm } from "./LocalApiForm";
 import { NotionForm } from "./NotionForm";
 import { McpSettings } from "./McpSettings";
 import { PluginsPanel } from "./PluginsPage";
-import { NotionIcon, SegmentedControl, btnSoft, inputCls } from "./ui";
+import {
+  isKnowledgeContractEnabled,
+  setKnowledgeContractEnabled,
+} from "../lib/knowledge/flag";
+import { NotionIcon, SegmentedControl, Switch, btnSoft, inputCls } from "./ui";
 import type { KnowledgeStoreMode } from "../lib/kbStore";
+
+/** 实验视图按需加载：默认关闭时不进入设置页 chunk */
+const KnowledgeContractPanel = lazy(async () => {
+  const mod = await import("./KnowledgeContractPanel");
+  return { default: mod.KnowledgeContractPanel };
+});
 
 /** 设置页是否展示「MCP 服务」与「插件与集成」卡片：当前按需求隐藏，实现保留 */
 const SHOW_INTEGRATIONS = false;
@@ -33,9 +43,6 @@ export interface AgentSettingsProps {
   avatar?: string;
   onSetAvatar?: (v: string) => void;
   onClearAvatar?: () => void;
-  /** 搜索模式（设置页与「/」弹窗共用同一单选，双向同步） */
-  searchMode: "fast" | "auto" | "deep";
-  onSetSearchMode: (m: "fast" | "auto" | "deep") => void;
   /** 是否已配置 DeepSeek API Key（联网搜索依赖它） */
   deepseekReady?: boolean;
   chatFontSize?: ChatFontSize;
@@ -180,7 +187,7 @@ const SECTION_ICON: Record<string, ReactNode> = {
   ),
 };
 
-/** 设置分区：图标 + 标题 + 内容；扁平无卡片，用发丝线分隔 */
+/** 设置分区：标题 + 内容；扁平无卡片，用发丝线分隔 */
 function Section({
   title,
   icon,
@@ -192,9 +199,9 @@ function Section({
 }) {
   return (
     <section className="border-b border-line/60 pb-5 last:border-0 last:pb-0">
-      <div className="mb-2.5 flex items-center gap-1.5 text-fg-muted">
-        {icon && <span className="shrink-0 text-accent">{SECTION_ICON[icon]}</span>}
-        <h3 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-fg-muted">
+      <div className="mb-2.5 flex items-center gap-1.5">
+        {icon && <span className="shrink-0 text-fg-faint">{SECTION_ICON[icon]}</span>}
+        <h3 className="text-sm font-semibold tracking-[0.01em] text-fg">
           {title}
         </h3>
       </div>
@@ -203,43 +210,7 @@ function Section({
   );
 }
 
-/** 简洁行式开关（无边框盒，贴近 Shiro 留白风格） */
-function Toggle({
-  on,
-  onClick,
-  label,
-  sub,
-}: {
-  on: boolean;
-  onClick: () => void;
-  label: string;
-  sub?: string;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      className="flex w-full cursor-pointer items-center justify-between gap-3 py-1.5 text-left"
-      role="switch"
-      aria-checked={on}
-    >
-      <span className="min-w-0">
-        <span className="block text-sm font-medium text-fg">{label}</span>
-        {sub && (
-          <span className="mt-0.5 block text-[11px] leading-relaxed text-fg-muted">
-            {sub}
-          </span>
-        )}
-      </span>
-      <span
-        className={`relative h-5 w-9 shrink-0 rounded-full transition-colors duration-200 ease-out ${on ? "bg-accent" : "bg-line-strong"}`}
-      >
-        <span
-          className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-[left] duration-200 ease-out ${on ? "left-[18px]" : "left-0.5"}`}
-        />
-      </span>
-    </button>
-  );
-}
+/** 简洁行式开关（复用 ui.tsx 的 Switch，避免两套开关形态） */
 
 export function SettingsTab({
   pageId,
@@ -249,8 +220,6 @@ export function SettingsTab({
   avatar,
   onSetAvatar,
   onClearAvatar,
-  searchMode,
-  onSetSearchMode,
   deepseekReady = false,
   chatFontSize = "base",
   onSetFontSize,
@@ -304,14 +273,11 @@ export function SettingsTab({
   const [ttsAudioUrl, setTtsAudioUrl] = useState(() => loadTtsAudioUrl());
   /** 搜索专用 Key（与模型 Key 分离；留空复用模型 Key） */
   const [searchApiKey, setSearchApiKey] = useState(() => loadSearchApiKey());
+  // 统一知识视图（实验，默认关闭）：只读聚合，开关状态独立存储
+  const [knowledgeContractOn, setKnowledgeContractOn] = useState(() =>
+    isKnowledgeContractEnabled(),
+  );
   // Notion 接入卡：单输入，无折叠
-  /** 搜索模式说明文案 */
-  const searchModeDesc =
-    searchMode === "fast"
-      ? "纯本地快速：不联网、不生成文章，直接基于本地知识回答"
-      : searchMode === "deep"
-        ? "深度联网：搜索并生成完整综合文章（View 页面），仅此模式可生成文章"
-        : "适当联网搜索：需要时自动联网搜索快速回答，不生成完整文章";
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 pb-safe sm:p-8">
@@ -342,13 +308,36 @@ export function SettingsTab({
         {/* Notion：单个 Token 输入；连接后知识库/会话自动双向同步 */}
         <Section title="Notion" icon="notion">
           <NotionForm />
-          <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-fg-muted">
+          <p className="flex items-start gap-1.5 text-xs leading-relaxed text-fg-muted">
             <NotionIcon className="mt-0.5 h-3 w-3 shrink-0" />
             <span>
               在 Notion 新建 Integration 并授权页面，把 Token
               粘贴到上方即可。数据自动同步，密钥只保存在本机。
             </span>
           </p>
+        </Section>
+
+        {/* 统一知识视图：只读聚合知识库/学习/复习卡/长期记忆；默认关闭 */}
+        <Section title="统一知识视图（实验）" icon="source">
+          <Switch
+            on={knowledgeContractOn}
+            onChange={() => {
+              const next = !knowledgeContractOn;
+              setKnowledgeContractOn(next);
+              setKnowledgeContractEnabled(next);
+            }}
+            label="启用统一知识视图"
+            sub="只读聚合知识库、学习节点、复习卡与长期记忆；不改现有存储，关闭后完全回退"
+          />
+          {knowledgeContractOn && (
+            <Suspense
+              fallback={
+                <p className="text-[11px] text-fg-muted">正在加载统一知识视图…</p>
+              }
+            >
+              <KnowledgeContractPanel />
+            </Suspense>
+          )}
         </Section>
 
         {/* 头像：默认不展示；可上传图片或粘贴图片地址，仅保存在本机 */}
@@ -379,7 +368,7 @@ export function SettingsTab({
               <p className="text-sm font-medium text-fg">
                 {avatar ? "已设置自定义头像" : "未设置（默认不显示）"}
               </p>
-              <p className="mt-0.5 text-[11px] leading-relaxed text-fg-muted">
+              <p className="mt-0.5 text-xs leading-relaxed text-fg-muted">
                 图片仅保存在本机，会自动压缩为 128×128。
               </p>
             </div>
@@ -430,7 +419,7 @@ export function SettingsTab({
             </button>
           </div>
           {avatarErr && (
-            <p className="text-[11px] leading-relaxed text-danger">
+            <p className="text-xs leading-relaxed text-danger">
               {avatarErr}
             </p>
           )}
@@ -455,37 +444,18 @@ export function SettingsTab({
           </div>
         </Section>
 
-        {/* 搜索模式：网络模式 + 搜索速度 + 搜索深度 合并为 Fast/Auto/Deep 单选 */}
-        <Section title="搜索模式" icon="search">
-          <div className="space-y-1.5">
-            <SegmentedControl
-              value={searchMode}
-              label="搜索模式"
-              onChange={onSetSearchMode}
-              options={[
-                { value: "fast", label: "Fast" },
-                { value: "auto", label: "Auto" },
-                { value: "deep", label: "Deep" },
-              ]}
-            />
-            <p className="text-[11px] leading-relaxed text-fg-muted">
-              {searchModeDesc}
-            </p>
-          </div>
-        </Section>
-
         {/* 搜索数据源：DeepSeek Search API（复用模型 API 配置里的 DeepSeek Key） */}
         <Section title="搜索数据源" icon="source">
           <div className="space-y-1 pt-1">
             <div className="flex items-center justify-between gap-2 rounded-control bg-sunken px-2.5 py-2">
               <span className="text-xs font-medium text-fg">DeepSeek 搜索</span>
               <span
-                className={`text-[11px] ${deepseekReady ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"}`}
+                className={`text-xs ${deepseekReady ? "text-success-strong" : "text-warning-strong"}`}
               >
                 {deepseekReady ? "已启用" : "未配置 Key"}
               </span>
             </div>
-            <p className="text-[11px] leading-relaxed text-fg-muted">
+            <p className="text-xs leading-relaxed text-fg-muted">
               {deepseekReady
                 ? "联网搜索与网页正文抓取由 DeepSeek 官方 Search / Fetch 提供（优先用下方专用 Key，留空则复用模型 Key）。"
                 : "未配置搜索 Key：联网搜索会退化为模型自身知识作答。可填下方专用 Key，或到「模型 API」选 DeepSeek 并填 Key。"}
@@ -521,9 +491,9 @@ export function SettingsTab({
           <div className="space-y-2">
             {/* 朗读开关 + 来源分段（内置后端 / 第三方地址）：竖排两行，窄屏不挤压 */}
             <div className="space-y-2">
-              <Toggle
+              <Switch
                 on={ttsOn}
-                onClick={onToggleTts ?? (() => {})}
+                onChange={() => onToggleTts?.()}
                 label="朗读"
               />
               <SegmentedControl
@@ -552,7 +522,7 @@ export function SettingsTab({
                       saveTtsAudioUrl(e.target.value);
                     }}
                     placeholder="TTS 地址模板：https://…/tts?text={text}"
-                    className="w-full animate-[kfade_0.2s_ease-out] rounded-control border border-line bg-sunken px-3 py-2 text-sm text-fg outline-none transition placeholder:text-fg-muted/70 focus:border-accent"
+                    className={`animate-[kfade_0.2s_ease-out] ${inputCls}`}
                   />
                 )}
                 {/* 音色 */}
@@ -561,7 +531,7 @@ export function SettingsTab({
                   <select
                     value={ttsVoice}
                     onChange={(e) => onSetTtsVoice?.(e.target.value)}
-                    className="min-h-9 rounded-control border border-line bg-sunken px-2 py-1.5 text-xs text-fg outline-none transition focus:border-accent"
+                    className="min-h-9 rounded-control border border-border-control bg-surface px-2 py-1.5 text-xs text-fg outline-none transition focus:border-accent"
                   >
                     {TTS_VOICES.map((v) => (
                       <option key={v.id} value={v.id}>
@@ -573,11 +543,11 @@ export function SettingsTab({
                 {/* 试听 */}
                 <button
                   onClick={onTestTts}
-                  className="min-h-9 w-full rounded-control border border-line bg-surface py-2 text-sm text-fg-muted transition hover:border-line-strong hover:text-fg active:scale-[0.99]"
+                  className="min-h-9 w-full rounded-control border border-border-control bg-surface py-2 text-sm text-fg-muted transition hover:border-fg-faint hover:text-fg active:scale-[0.99]"
                 >
                   试听
                 </button>
-                <p className="text-[11px] leading-relaxed text-fg-muted">
+                <p className="text-xs leading-relaxed text-fg-muted">
                   内置音源自动降级（自有 edge-tts → 有道 /
                   Google），音色在后备音源下可能不生效。
                 </p>
@@ -586,7 +556,7 @@ export function SettingsTab({
           </div>
         </Section>
 
-        <p className="pt-1 text-center text-[11px] text-fg-muted">
+        <p className="pt-1 text-center text-xs text-fg-faint">
           AI 生成内容仅供参考
         </p>
       </div>
