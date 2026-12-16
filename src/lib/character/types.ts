@@ -45,6 +45,8 @@ export interface CharacterProfile {
   readonly height?: string;
   readonly tags?: readonly string[];
   readonly avatarUrl?: string;
+  /** 立绘（角色详情 / Studio），与 avatarUrl 分开 */
+  readonly portraitUrl?: string;
 }
 
 export interface CharacterPersona {
@@ -149,6 +151,16 @@ export interface CharacterMetadata {
   readonly aiAssisted?: CharacterAiAssist;
   readonly migratedFrom?: readonly string[];
   readonly legacyModelNames?: readonly string[];
+  /** Studio 私有角色归属；官方角色没有 ownerId。 */
+  readonly ownerId?: string;
+  /** 可选的会话级隔离；设置后仅该 sessionId 可见。 */
+  readonly ownerSessionId?: string;
+  /** 人格版本（与 identity.version 角色版本分开）。 */
+  readonly personaVersion?: string;
+  /** 复制/导入来源，便于审计。 */
+  readonly derivedFrom?: string;
+  readonly importedFrom?: string;
+  readonly importedAt?: string;
 }
 
 export interface CharacterRecord {
