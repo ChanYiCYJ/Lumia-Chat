@@ -575,7 +575,10 @@ export default {
       });
       if (cors.kind !== "allowed") return upstream;
       // 回传响应补 CORS（上游自带的 ACAO 会被白名单值覆盖）
-      return new Response(upstream.body, {
+      // 204/205/304 属「无响应体状态」，重建时必须传 null，否则 Response 构造抛错
+      const noBody =
+        upstream.body === null || [204, 205, 304].includes(upstream.status);
+      return new Response(noBody ? null : upstream.body, {
         status: upstream.status,
         statusText: upstream.statusText,
         headers: applyCors(new Headers(upstream.headers), cors.origin),

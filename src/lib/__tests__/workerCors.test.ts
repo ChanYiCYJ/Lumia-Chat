@@ -91,6 +91,25 @@ describe("worker /api 透传 — 桌面 / Capacitor 跨源", () => {
     );
   });
 
+  it("keeps bodyless 204 (e.g. DELETE) responses valid while adding CORS", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(null, { status: 204 })),
+    );
+    const res = await worker.fetch(
+      new Request(SITE + "/api/v1/notes/1", {
+        method: "DELETE",
+        headers: { Origin: "tauri://localhost" },
+      }),
+      makeEnv(),
+    );
+    expect(res.status).toBe(204);
+    expect(res.body).toBeNull();
+    expect(res.headers.get("Access-Control-Allow-Origin")).toBe(
+      "tauri://localhost",
+    );
+  });
+
   it("covers capacitor://localhost and /static/* assets", async () => {
     const { res } = await callWorker("/static/a.png", {
       headers: { Origin: "capacitor://localhost" },
