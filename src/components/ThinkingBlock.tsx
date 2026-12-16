@@ -118,7 +118,7 @@ export function ThinkingBlock({
       {open && (
         <div
           id={bodyId}
-          className="mt-1 border-l border-line-strong/60 pl-3 text-[13px] leading-[1.7] text-fg-faint"
+          className="mt-1 border-l border-line-strong/60 pl-3 text-sub leading-[1.7] text-fg-faint"
         >
           <p className="max-h-[40vh] overflow-y-auto whitespace-pre-wrap break-words">
             {body}

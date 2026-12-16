@@ -84,7 +84,7 @@ export function ChatPreferences({
               title={item.desc}
               aria-pressed={mode === item.value}
               className={
-                "flex flex-1 items-center justify-center rounded-[9px] px-2 py-1.5 text-xs font-medium transition duration-200 " +
+                "flex flex-1 items-center justify-center rounded-[9px] px-2 py-1.5 text-xs font-medium transition duration-[var(--dur-quick)] " +
                 (mode === item.value
                   ? "bg-surface text-fg shadow-soft"
                   : "text-fg-muted hover:text-fg")
@@ -103,13 +103,13 @@ export function ChatPreferences({
             aria-label="Live2D 人物"
             onClick={onToggleLive2d}
             className={
-              "relative h-5 w-9 shrink-0 cursor-pointer rounded-full transition-colors duration-200 " +
+              "relative h-5 w-9 shrink-0 cursor-pointer rounded-full transition-colors duration-[var(--dur-quick)] " +
               (live2dOn ? "bg-accent" : "bg-line-strong")
             }
           >
             <span
               className={
-                "absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all duration-200 " +
+                "absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all duration-[var(--dur-quick)] " +
                 (live2dOn ? "left-[18px]" : "left-0.5")
               }
             />

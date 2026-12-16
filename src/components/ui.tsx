@@ -76,18 +76,18 @@ export function Skeleton({ className = "" }: { className?: string }) {
  * 只在真正的主要操作上使用（新建/发送/保存），普通操作请用 btnSoft。
  */
 export const btnPrimary =
-  "flex cursor-pointer items-center justify-center gap-1.5 rounded-control bg-brand px-4 py-2 text-sm font-medium text-on-brand shadow-soft transition duration-200 ease-out hover:opacity-90 active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-40";
+  "flex cursor-pointer items-center justify-center gap-1.5 rounded-control bg-brand px-4 py-2 text-sm font-medium text-on-brand shadow-soft transition duration-[var(--dur-quick)] ease-out hover:opacity-90 active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-40";
 
 /** 幽灵按钮（hairline 描边 + 中性文字，hover 只做很轻的底色变化） */
 export const ghostBtn =
-  "flex cursor-pointer items-center justify-center gap-1.5 rounded-control border border-line bg-transparent px-3 py-2 text-sm text-fg-muted transition duration-200 ease-out hover:border-line-strong hover:bg-sunken hover:text-fg disabled:cursor-not-allowed disabled:opacity-40";
+  "flex cursor-pointer items-center justify-center gap-1.5 rounded-control border border-line bg-transparent px-3 py-2 text-sm text-fg-muted transition duration-[var(--dur-quick)] ease-out hover:border-line-strong hover:bg-sunken hover:text-fg disabled:cursor-not-allowed disabled:opacity-40";
 
 /** 次要按钮（ghostBtn 的语义别名，供表单/弹窗底栏使用） */
 export const btnSoft = ghostBtn;
 
 /** 可点击胶囊基础样式（预设、筛选、标签），最小 32px 命中区 */
 export const chipCls =
-  "inline-flex cursor-pointer items-center justify-center rounded-full border px-3 py-1.5 text-xs font-medium transition duration-200 ease-out active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex cursor-pointer items-center justify-center rounded-full border px-3 py-1.5 text-xs font-medium transition duration-[var(--dur-quick)] ease-out active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50";
 
 /** 胶囊未选中态 */
 export const chipOff =
@@ -98,15 +98,15 @@ export const chipOn = "border-transparent bg-accent-soft text-accent";
 
 /** 输入框统一样式 */
 export const inputCls =
-  "w-full rounded-control border border-border-control bg-surface px-3 py-2 text-sm text-fg outline-none transition duration-200 placeholder:text-fg-faint hover:border-fg-faint focus:border-accent focus:ring-2 focus:ring-accent/15";
+  "w-full rounded-control border border-border-control bg-surface px-3 py-2 text-sm text-fg outline-none transition duration-[var(--dur-quick)] placeholder:text-fg-faint hover:border-fg-faint focus:border-accent focus:ring-2 focus:ring-accent/15";
 
 /** 列表操作小按钮（文字按钮） */
 export const rowBtn =
-  "cursor-pointer rounded-[8px] px-2.5 py-1 text-xs font-medium transition duration-150";
+  "cursor-pointer rounded-[8px] px-2.5 py-1 text-xs font-medium transition duration-[var(--dur-quick)]";
 
 /** 列表操作带边框按钮 */
 export const rowBtnBorder =
-  "cursor-pointer rounded-[8px] border border-line bg-transparent px-2.5 py-1 text-xs text-fg-muted transition duration-150 hover:bg-sunken hover:text-fg";
+  "cursor-pointer rounded-[8px] border border-line bg-transparent px-2.5 py-1 text-xs text-fg-muted transition duration-[var(--dur-quick)] hover:bg-sunken hover:text-fg";
 
 /** 卡片容器（surface + hairline，静置无阴影，hover 轻微提升） */
 export const cardCls = "rounded-card border border-line bg-surface";
@@ -166,7 +166,7 @@ export function SegmentedControl<T extends string>({
             role="radio"
             aria-checked={active}
             onClick={() => onChange(o.value)}
-            className={`flex h-9 flex-1 cursor-pointer items-center justify-center rounded-[10px] border px-3 text-[13px] font-medium transition-colors duration-[var(--dur-quick)] ${
+            className={`flex h-9 flex-1 cursor-pointer items-center justify-center rounded-[10px] border px-3 text-sub font-medium transition-colors duration-[var(--dur-quick)] ${
               active
                 ? "border-line bg-surface text-fg shadow-soft"
                 : "border-transparent text-fg-muted hover:bg-sunken hover:text-fg"
@@ -204,7 +204,7 @@ export function IconButton({
       aria-label={label}
       title={label}
       aria-pressed={active || undefined}
-      className={`grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-control border transition duration-200 ease-out active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40 ${
+      className={`grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-control border transition duration-[var(--dur-quick)] ease-out active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40 ${
         active
           ? "border-transparent bg-accent-soft text-accent"
           : "border-transparent text-fg-muted hover:bg-sunken hover:text-fg"
@@ -250,7 +250,7 @@ export function PageHeader({
           {title}
         </h2>
         {desc && (
-          <p className="mt-1 text-[13px] leading-relaxed text-fg-muted">
+          <p className="mt-1 text-sub leading-relaxed text-fg-muted">
             {desc}
           </p>
         )}

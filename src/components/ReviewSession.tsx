@@ -110,11 +110,11 @@ export function ReviewSession({
         </span>
       </div>
       <div className="mt-1.5 rounded-control border border-line bg-surface px-3 py-2.5">
-        <p className="text-[13px] font-medium leading-relaxed whitespace-pre-wrap text-fg">
+        <p className="text-sub font-medium leading-relaxed whitespace-pre-wrap text-fg">
           {card.front}
         </p>
         {revealed ? (
-          <p className="mt-2 border-t border-line/60 pt-2 text-[12.5px] leading-relaxed whitespace-pre-wrap text-fg-muted">
+          <p className="mt-2 border-t border-line/60 pt-2 text-meta leading-relaxed whitespace-pre-wrap text-fg-muted">
             {card.back}
           </p>
         ) : (

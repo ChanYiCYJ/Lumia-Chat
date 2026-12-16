@@ -167,7 +167,7 @@ function DraftBody({
                   value={r.front}
                   onChange={(e) => updateRow(i, { front: e.target.value })}
                   placeholder="问题"
-                  className="min-w-0 flex-1 bg-transparent text-[12px] font-medium text-fg outline-none placeholder:text-fg-faint"
+                  className="min-w-0 flex-1 bg-transparent text-meta font-medium text-fg outline-none placeholder:text-fg-faint"
                 />
                 {saved ? (
                   <span className="shrink-0 text-xs text-emerald-600">
@@ -177,7 +177,7 @@ function DraftBody({
                   <button
                     onClick={() => removeRow(i)}
                     title="移除这张"
-                    className="shrink-0 cursor-pointer px-0.5 text-[12px] leading-none text-fg-muted transition hover:text-danger"
+                    className="shrink-0 cursor-pointer px-0.5 text-meta leading-none text-fg-muted transition hover:text-danger"
                   >
                     ×
                   </button>
@@ -321,7 +321,7 @@ function LessonBody({
   }
   return (
     <div>
-      <div className="chat-md text-[13px] leading-6">
+      <div className="chat-md text-sub leading-6">
         <FusionMarkdown content={node.content} />
       </div>
       <button

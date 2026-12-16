@@ -1041,7 +1041,7 @@ export function AgentPanel({
             onClick={() => setTab("artifacts")}
             title="产物（文章 / 搜索 / 网页 / 文档 / 知识条 / 图片 / 笔记）"
             className={
-              "flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[9px] px-1.5 py-1.5 text-xs font-medium transition duration-200 sm:px-2 " +
+              "flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[9px] px-1.5 py-1.5 text-xs font-medium transition duration-[var(--dur-quick)] sm:px-2 " +
               (tab === "artifacts"
                 ? "bg-surface text-fg shadow-soft animate-[kpop_0.18s_var(--ease-soft)]"
                 : "text-fg-muted hover:text-fg")
@@ -1067,7 +1067,7 @@ export function AgentPanel({
             onClick={() => setTab("live2d")}
             title="Live2D"
             className={
-              "flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[9px] px-1.5 py-1.5 text-xs font-medium transition duration-200 sm:px-2 " +
+              "flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[9px] px-1.5 py-1.5 text-xs font-medium transition duration-[var(--dur-quick)] sm:px-2 " +
               (tab === "live2d"
                 ? "bg-surface text-fg shadow-soft animate-[kpop_0.18s_var(--ease-soft)]"
                 : "text-fg-muted hover:text-fg")
@@ -1186,7 +1186,7 @@ export function AgentPanel({
                     value={entrySearch}
                     onChange={(e) => setEntrySearch(e.target.value)}
                     placeholder="搜索页面…"
-                    className="min-w-0 flex-1 bg-transparent text-[13px] text-fg outline-none placeholder:text-fg-muted"
+                    className="min-w-0 flex-1 bg-transparent text-sub text-fg outline-none placeholder:text-fg-muted"
                   />
                   <button
                     onClick={() => {

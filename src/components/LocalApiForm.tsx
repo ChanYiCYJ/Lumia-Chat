@@ -226,7 +226,7 @@ export function LocalApiForm({
       <div className="rounded-control bg-sunken/70 px-3 py-2.5">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <p className="truncate text-[13px] font-medium text-fg">
+            <p className="truncate text-sub font-medium text-fg">
               {name} · {saved.model}
             </p>
             <p className="mt-0.5 truncate text-xs text-fg-muted">
@@ -291,7 +291,7 @@ export function LocalApiForm({
       {/* 1. 服务商：轻量列表 / 设置页内收成下拉 */}
       <section>
         <div className="mb-1.5 flex items-baseline justify-between gap-2">
-          <label className="text-[12px] font-medium text-fg-muted">
+          <label className="text-meta font-medium text-fg-muted">
             模型服务商
           </label>
           <span className="text-xs text-fg-faint">
@@ -328,13 +328,13 @@ export function LocalApiForm({
                   title={p.desc}
                   aria-pressed={active}
                   className={
-                    "flex min-h-10 items-center justify-between gap-2 rounded-control border px-3 py-2 text-left transition duration-150 " +
+                    "flex min-h-10 items-center justify-between gap-2 rounded-control border px-3 py-2 text-left transition duration-[var(--dur-quick)] " +
                     (active
                       ? "border-accent/25 bg-accent-soft text-fg"
                       : "border-transparent text-fg-muted hover:bg-sunken hover:text-fg")
                   }
                 >
-                  <span className="truncate text-[13px] font-medium">
+                  <span className="truncate text-sub font-medium">
                     {p.name}
                   </span>
                   {active && (
@@ -359,13 +359,13 @@ export function LocalApiForm({
               onClick={() => applyPreset("other")}
               aria-pressed={selected === "other"}
               className={
-                "flex min-h-10 items-center justify-between gap-2 rounded-control border px-3 py-2 text-left transition duration-150 " +
+                "flex min-h-10 items-center justify-between gap-2 rounded-control border px-3 py-2 text-left transition duration-[var(--dur-quick)] " +
                 (selected === "other"
                   ? "border-accent/25 bg-accent-soft text-fg"
                   : "border-transparent text-fg-muted hover:bg-sunken hover:text-fg")
               }
             >
-              <span className="truncate text-[13px] font-medium">
+              <span className="truncate text-sub font-medium">
                 自定义 / 其他
               </span>
               {selected === "other" && (
@@ -379,7 +379,7 @@ export function LocalApiForm({
       {/* 2. 必需字段 */}
       <section className="space-y-3">
         <div>
-          <label className="mb-1 block text-[12px] font-medium text-fg-muted">
+          <label className="mb-1 block text-meta font-medium text-fg-muted">
             API Key
           </label>
           <div className="relative">
@@ -447,7 +447,7 @@ export function LocalApiForm({
         </div>
 
         <div>
-          <label className="mb-1 block text-[12px] font-medium text-fg-muted">
+          <label className="mb-1 block text-meta font-medium text-fg-muted">
             模型名称
           </label>
           <input
@@ -495,7 +495,7 @@ export function LocalApiForm({
       {/* 3. 自定义接口地址（选中「自定义」时直接可见） */}
       {(selected === "other" || advanced) && (
         <div>
-          <label className="mb-1 block text-[12px] font-medium text-fg-muted">
+          <label className="mb-1 block text-meta font-medium text-fg-muted">
             Base URL
           </label>
           <input
@@ -516,12 +516,12 @@ export function LocalApiForm({
             type="button"
             onClick={() => setAdvanced((v) => !v)}
             aria-expanded={advanced}
-            className="flex w-full items-center justify-between py-1.5 text-[12px] font-medium text-fg-muted transition hover:text-fg"
+            className="flex w-full items-center justify-between py-1.5 text-meta font-medium text-fg-muted transition hover:text-fg"
           >
             <span>高级设置</span>
             <svg
               className={
-                "h-3 w-3 transition-transform duration-300 " +
+                "h-3 w-3 transition-transform duration-[var(--dur-base)] " +
                 (advanced ? "rotate-180" : "")
               }
               viewBox="0 0 24 24"
@@ -541,7 +541,7 @@ export function LocalApiForm({
             <div className="space-y-3 pb-1 pt-1 animate-[kfade_0.2s_ease-out]">
               <div>
                 <div className="mb-1 flex items-center justify-between gap-2">
-                  <label className="text-[12px] font-medium text-fg-muted">
+                  <label className="text-meta font-medium text-fg-muted">
                     可用模型
                   </label>
                   <button
@@ -560,7 +560,7 @@ export function LocalApiForm({
                 )}
               </div>
               <div>
-                <label className="mb-1 block text-[12px] font-medium text-fg-muted">
+                <label className="mb-1 block text-meta font-medium text-fg-muted">
                   自定义提示词（可选）
                 </label>
                 <textarea
@@ -610,7 +610,7 @@ export function LocalApiForm({
 
       {/* 5. 校验 / 测试反馈 */}
       {formError && (
-        <p role="alert" className="text-[12px] leading-5 text-danger">
+        <p role="alert" className="text-meta leading-5 text-danger">
           {formError}
         </p>
       )}
@@ -618,7 +618,7 @@ export function LocalApiForm({
         <div
           role="status"
           className={
-            "rounded-control px-3 py-2.5 text-[12px] leading-5 " +
+            "rounded-control px-3 py-2.5 text-meta leading-5 " +
             (testResult.ok
               ? "bg-accent-soft/70 text-fg"
               : "bg-danger/[0.07] text-fg")

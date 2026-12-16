@@ -374,7 +374,7 @@ export const ArtifactDetail = memo(function ArtifactDetail({
                         item.onSelect();
                       }}
                       className={
-                        "flex w-full cursor-pointer items-center rounded-control px-2.5 py-1.5 text-left text-[12px] transition disabled:cursor-default disabled:opacity-40 " +
+                        "flex w-full cursor-pointer items-center rounded-control px-2.5 py-1.5 text-left text-meta transition disabled:cursor-default disabled:opacity-40 " +
                         (item.danger
                           ? "text-danger hover:bg-danger/10"
                           : "text-fg hover:bg-sunken")
@@ -399,7 +399,7 @@ export const ArtifactDetail = memo(function ArtifactDetail({
       >
         {/* 标题与元信息：类型只出现一次，正文保持自然的阅读层级 */}
         <header className="mb-4">
-          <h1 className="break-words text-[19px] font-semibold leading-[1.45] tracking-[-0.01em] text-fg">
+          <h1 className="break-words text-title-sm font-semibold leading-[1.45] tracking-[-0.01em] text-fg">
             {artifact.title || "未命名产物"}
           </h1>
           <p className="mt-1.5 text-xs text-fg-muted">{meta}</p>
@@ -462,7 +462,7 @@ export const ArtifactDetail = memo(function ArtifactDetail({
                   src={src}
                   alt={artifact.title}
                   loading="lazy"
-                  className="aspect-[4/3] w-full object-cover transition duration-300 group-hover:scale-[1.02]"
+                  className="aspect-[4/3] w-full object-cover transition duration-[var(--dur-base)] group-hover:scale-[1.02]"
                 />
               </a>
             ))}
@@ -490,7 +490,7 @@ export const ArtifactDetail = memo(function ArtifactDetail({
                     rel="noreferrer"
                     className="group flex items-baseline gap-2 py-2"
                   >
-                    <span className="min-w-0 flex-1 truncate text-[12px] text-fg group-hover:underline">
+                    <span className="min-w-0 flex-1 truncate text-meta text-fg group-hover:underline">
                       {s.title || s.url}
                     </span>
                     <span className="shrink-0 text-xs text-fg-muted">

@@ -196,7 +196,7 @@ export function ArtifactList({
                       onClick={() => onCategoryChange(c)}
                       aria-pressed={active}
                       className={
-                        "relative shrink-0 cursor-pointer pb-1.5 pt-0.5 text-[12px] transition " +
+                        "relative shrink-0 cursor-pointer pb-1.5 pt-0.5 text-meta transition " +
                         (active
                           ? "font-medium text-fg"
                           : "text-fg-muted hover:text-fg")
@@ -262,7 +262,7 @@ export function ArtifactList({
               value={query}
               onChange={(e) => onQueryChange(e.target.value)}
               placeholder="搜索标题或正文"
-              className="min-w-0 flex-1 bg-transparent text-[12px] text-fg outline-none placeholder:text-fg-muted"
+              className="min-w-0 flex-1 bg-transparent text-meta text-fg outline-none placeholder:text-fg-muted"
             />
             {query && (
               <button
@@ -281,14 +281,14 @@ export function ArtifactList({
       {/* 空态 / 无结果 */}
       {!items.length ? (
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-8 pb-10 text-center">
-          <p className="text-[13px] font-medium text-fg">还没有产物</p>
+          <p className="text-sub font-medium text-fg">还没有产物</p>
           <p className="mt-1.5 max-w-[220px] text-xs leading-relaxed text-fg-muted">
             在对话里生成的文章、文档或笔记，保存后会出现在这里。
           </p>
         </div>
       ) : shown.length === 0 ? (
         <div className="flex min-h-0 flex-1 flex-col items-center px-8 pt-14 text-center">
-          <p className="text-[12.5px] text-fg">没有找到相关产物</p>
+          <p className="text-meta text-fg">没有找到相关产物</p>
           <p className="mt-1 text-xs text-fg-muted">换个关键词试试</p>
           {query && (
             <button
@@ -328,7 +328,7 @@ export function ArtifactList({
                     className="mt-[3px] h-[15px] w-[15px] shrink-0 text-fg-muted"
                   />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[13px] font-medium leading-snug text-fg">
+                    <span className="block truncate text-sub font-medium leading-snug text-fg">
                       {a.title || "未命名产物"}
                     </span>
                     <span className="mt-0.5 line-clamp-2 text-xs leading-[1.55] text-fg-muted">
@@ -391,7 +391,7 @@ export function ArtifactList({
                 onDelete(menu.id);
                 setMenu(null);
               }}
-              className="flex w-full cursor-pointer items-center rounded-control px-2.5 py-1.5 text-left text-[12px] text-danger transition hover:bg-danger/10"
+              className="flex w-full cursor-pointer items-center rounded-control px-2.5 py-1.5 text-left text-meta text-danger transition hover:bg-danger/10"
             >
               删除产物
             </button>

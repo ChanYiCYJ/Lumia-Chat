@@ -76,7 +76,7 @@ export function LearningCard({
     return (
       <div className="rounded-card border border-line/60 bg-surface p-3">
         {header}
-        <p className="mt-2 text-[13px] leading-relaxed text-fg">
+        <p className="mt-2 text-sub leading-relaxed text-fg">
           本轮完成 {s.ratings} 张卡片，复习记录已保存。
         </p>
         <p className="mt-1 text-xs text-fg-muted">
@@ -84,7 +84,7 @@ export function LearningCard({
         </p>
         <button
           onClick={() => endLearning(conversationId)}
-          className="mt-3 rounded-control bg-brand px-3 py-1.5 text-[12px] font-medium text-on-brand transition hover:opacity-90"
+          className="mt-3 rounded-control bg-brand px-3 py-1.5 text-meta font-medium text-on-brand transition hover:opacity-90"
         >
           完成
         </button>
@@ -109,11 +109,11 @@ export function LearningCard({
 
       {/* 正面：单词/题目是视觉主体 */}
       <div className="mt-2 rounded-control bg-sunken/40 px-3 py-2.5">
-        <p className="text-[15px] font-semibold leading-relaxed tracking-tight whitespace-pre-wrap break-words text-fg">
+        <p className="text-body font-semibold leading-relaxed tracking-tight whitespace-pre-wrap break-words text-fg">
           {card.front}
         </p>
         {s.revealed && (
-          <p className="mt-2 w-full border-t border-line/60 pt-3 text-left text-[12px] leading-relaxed whitespace-pre-wrap break-words text-fg-muted">
+          <p className="mt-2 w-full border-t border-line/60 pt-3 text-left text-meta leading-relaxed whitespace-pre-wrap break-words text-fg-muted">
             {card.back}
           </p>
         )}
@@ -123,7 +123,7 @@ export function LearningCard({
       {!s.revealed ? (
         <button
           onClick={() => revealAnswer(conversationId)}
-          className="mt-2 w-full cursor-pointer rounded-control border border-line bg-sunken/50 py-2 text-xs font-medium text-fg transition duration-150 hover:bg-sunken hover:text-fg"
+          className="mt-2 w-full cursor-pointer rounded-control border border-line bg-sunken/50 py-2 text-xs font-medium text-fg transition duration-[var(--dur-quick)] hover:bg-sunken hover:text-fg"
         >
           显示答案
         </button>
@@ -135,7 +135,7 @@ export function LearningCard({
                 key={g.grade}
                 onClick={() => rateCurrent(g.grade, conversationId)}
                 className={
-                  "cursor-pointer rounded-control border bg-surface px-0.5 py-2 text-center transition duration-150 active:scale-[0.98] " +
+                  "cursor-pointer rounded-control border bg-surface px-0.5 py-2 text-center transition duration-[var(--dur-quick)] active:scale-[0.98] " +
                   g.cls
                 }
               >
