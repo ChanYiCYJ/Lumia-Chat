@@ -41,11 +41,15 @@ export type Live2dStatus = "idle" | "loading" | "ready" | "error";
 export interface Live2dCoreState {
   status: Live2dStatus;
   error?: string;
+  /** 失败发生阶段（runtime/engine/settings/renderer/model/fit），用于错误态与日志定位 */
+  errorStage?: string;
+  /** 原始错误详情（控制台同一份），UI 可折叠展示，禁止只显示“加载失败” */
+  errorDetail?: string;
   emotion: Emotion;
   modelName: string;
   /**
-   * 静态立绘兜底 URL（= 当前模型第一张贴图，浏览器 HTTP 缓存已命中）。
-   * 加载失败 / WebGL 上下文丢失时前端用它出图，避免空白。
+   * 静态兜底图：必须是**成功渲染后的角色帧**（data:image/...），
+   * 不能用 bestdori 贴图（textures[0] 是拆散的部件图集）。
    */
   poster?: string;
   /** 是否处于静态兜底态（上下文丢失恢复中 / 已锁定静态） */
@@ -62,14 +66,16 @@ const CUBISM2_RUNTIME_SCRIPT = "/lib/live2d.min.js";
 const CUBISM4_CORE_SCRIPT = "/lib/live2dcubismcore.min.js";
 const RUNTIME_SCRIPTS = [CUBISM2_RUNTIME_SCRIPT];
 const RUNTIME_LOAD_TIMEOUT_MS = 20_000;
-const MODEL_LOAD_TIMEOUT_MS = 30_000;
+/**
+ * 模型加载总预算：引擎 + buildData + 贴图探测 + moc + 首帧。
+ * 弱网/冷缓存下 30s 很容易误判超时（超时后 late model 会被丢弃，只剩兜底图），
+ * 因此放宽到 60s；具体失败仍由分阶段错误信息定位。
+ */
+const MODEL_LOAD_TIMEOUT_MS = 60_000;
 /** 上下文丢失后的恢复预算：超时未恢复则重建渲染器（≤1.5s 是产品验收指标，重建本身约 0.2s） */
 const CONTEXT_RESTORE_BUDGET_MS = 1000;
 /** 上下文丢失最多重建次数：超过则锁定静态立绘（避免无限重建抖动） */
 const MAX_CONTEXT_REBUILDS = 2;
-
-const TRANSPARENT_PNG_DATA_URL =
-  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9p7fJ4sAAAAASUVORK5CYII=";
 
 // ---- 模块级单例状态 ----
 let app: any = null; // PIXI.Application
@@ -262,8 +268,120 @@ function canLoadImage(url: string): Promise<boolean> {
   });
 }
 
+/** 把任意错误归一成可读文案（Error / string / 事件 / 对象） */
+function errorText(e: unknown): string {
+  if (e instanceof Error) return e.message || e.name;
+  if (typeof e === "string") return e;
+  if (e && typeof e === "object") {
+    const anyE = e as { message?: unknown; reason?: unknown; type?: unknown };
+    if (typeof anyE.message === "string" && anyE.message) return anyE.message;
+    if (typeof anyE.reason === "string" && anyE.reason) return anyE.reason;
+    try {
+      return JSON.stringify(e);
+    } catch {
+      /* 忽略 */
+    }
+  }
+  return String(e);
+}
+
+/**
+ * 加载失败统一出口：把阶段与原始错误同时写进 state 和控制台。
+ * 禁止静默回退（尤其禁止把 textures[0] 当立绘），否则用户只能看到空白/贴图集。
+ */
+function failLoad(
+  loadId: number,
+  stage: string,
+  error: unknown,
+  extra?: Record<string, unknown>,
+): void {
+  if (loadId !== modelLoadId) return;
+  const detail = errorText(error);
+  const labels: Record<string, string> = {
+    runtime: "运行时",
+    engine: "引擎",
+    settings: "模型配置",
+    texture: "贴图",
+    renderer: "渲染器",
+    model: "模型",
+    fit: "布局",
+  };
+  const label = labels[stage] || stage;
+  const url = typeof extra?.url === "string" && extra.url ? `（${extra.url}）` : "";
+  // 控制台保留最完整的现场：阶段、错误对象、额外上下文（URL/尺寸/WebGL 等）
+  console.error(`[live2d][${stage}] 加载失败`, error, {
+    stage,
+    model: state.modelName,
+    ...extra,
+  });
+  metrics.recordError(`stage-${stage}`);
+  setState({
+    status: "error",
+    error: `${label}阶段：${detail}${url}`,
+    errorStage: stage,
+    errorDetail: detail,
+  });
+}
+
+/** 只接受“渲染帧”类型的 poster；历史数据里的贴图 URL 一律不展示 */
+export function isPreviewPoster(url: string | undefined): boolean {
+  return typeof url === "string" && url.startsWith("data:image/");
+}
+
+/** 把当前舞台渲染结果截成 poster（成功渲染后调用，绝不使用 textures[0]） */
+function capturePoster(loadId: number): void {
+  if (!app || !model || !canvas || loadId !== modelLoadId) return;
+  if (canvas.width < 2 || canvas.height < 2) return;
+  try {
+    // 注意：不能 extract(model)——PIXI 会按模型局部坐标重绘，角色会缩在左上角；
+    // 必须提取整个 stage，才能拿到“当前容器里适配后的构图”。
+    const source: HTMLCanvasElement = app.renderer.extract.canvas(app.stage);
+    if (!source || !source.width || !source.height) return;
+    const maxW = 512;
+    const ratio = Math.min(1, maxW / source.width);
+    const out = document.createElement("canvas");
+    out.width = Math.max(1, Math.round(source.width * ratio));
+    out.height = Math.max(1, Math.round(source.height * ratio));
+    const ctx = out.getContext("2d");
+    if (!ctx) return;
+    ctx.drawImage(source, 0, 0, out.width, out.height);
+    const dataUrl = out.toDataURL("image/webp", 0.86);
+    if (!isPreviewPoster(dataUrl)) return;
+    setState({ poster: dataUrl });
+  } catch (e) {
+    // 截帧失败不是致命错误：保留中性占位，不再退回贴图集
+    console.warn("[live2d][poster] 渲染帧截取失败，将使用中性占位", e);
+  }
+}
+
 function getCoreModel(): any {
   return model?.internalModel?.coreModel || null;
+}
+
+/** 启动前探测 WebGL：失败时给出明确原因，而不是等 PIXI 抛一句无法理解的错误 */
+function assertWebGL(): void {
+  const probe = document.createElement("canvas");
+  let gl: WebGLRenderingContext | null = null;
+  try {
+    gl =
+      (probe.getContext("webgl", { failIfMajorPerformanceCaveat: false }) as
+        | WebGLRenderingContext
+        | null) ||
+      (probe.getContext("experimental-webgl") as WebGLRenderingContext | null);
+  } catch (e) {
+    throw new Error(`WebGL 上下文创建异常：${errorText(e)}`);
+  }
+  if (!gl) {
+    throw new Error(
+      "WebGL 不可用：浏览器/显卡驱动/远程桌面可能禁用了硬件加速，或当前设备不支持 WebGL",
+    );
+  }
+  // 探测用的上下文立即释放，避免占用浏览器 WebGL 上下文配额
+  try {
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+  } catch {
+    /* 忽略 */
+  }
 }
 
 // ---- 显存/贴图回收 + 渲染器重建 + 上下文丢失恢复（P0-3 / P0-4）----
@@ -343,6 +461,7 @@ function bindFrameMetrics(application: any): void {
 function ensureMetricsHook(): void {
   metrics.installWindowHook(() => ({
     state: getState(),
+    getState,
     loadModel,
     dispose,
     refreshVram,
@@ -830,14 +949,38 @@ async function startLoad(clean: string): Promise<void> {
   const startedAt = performance.now();
   loadStartedAt = startedAt;
   ensureMetricsHook();
-  setState({ status: "loading", error: undefined, modelName: clean });
+  // 切换模型时先撤掉旧 poster：poster 必须是“当前模型渲染帧”，
+  // 不能把上一个模型/贴图集的图继续挂在错误态里。
+  setState({
+    status: "loading",
+    error: undefined,
+    errorStage: undefined,
+    errorDetail: undefined,
+    modelName: clean,
+    poster: undefined,
+  });
+  let loadStage = "engine";
+  /** 当前阶段实际请求的 URL，失败时随错误一起暴露（控制台 + 错误态） */
+  let loadUrl = clean;
   const timeout = window.setTimeout(() => {
     if (loadId !== modelLoadId) return;
     modelLoadId += 1;
     metrics.recordError("model-timeout");
     setState({
       status: "error",
-      error: "角色加载超时，请检查网络后重试",
+      error: `加载超时（${loadStage} 阶段）：已等待 ${Math.round(
+        MODEL_LOAD_TIMEOUT_MS / 1000,
+      )}s，请检查网络后重试（${loadUrl}）`,
+      errorStage: loadStage,
+      errorDetail: `timeout at ${loadStage} after ${MODEL_LOAD_TIMEOUT_MS}ms`,
+    });
+    console.error("[live2d][timeout] 模型加载超时", {
+      stage: loadStage,
+      model: clean,
+      elapsedMs: performance.now() - startedAt,
+      container: attachedEl
+        ? { w: attachedEl.clientWidth, h: attachedEl.clientHeight }
+        : null,
     });
   }, MODEL_LOAD_TIMEOUT_MS);
   availableParams = null;
@@ -850,10 +993,27 @@ async function startLoad(clean: string): Promise<void> {
   modelBaseW = 1;
   modelBaseH = 1;
   try {
+    loadStage = "runtime";
     const { PIXI, Live2DModel } = await ensureEngine();
+    // 运行时脚本是 window 全局注入：如果被 CSP/缓存/路径问题拦掉，
+    // pixi-live2d-display 会抛非常模糊的错误，这里提前给出可定位的原因。
+    const w = window as unknown as {
+      Live2D?: unknown;
+      Live2DModelWebGL?: unknown;
+    };
+    if (!w.Live2D && !w.Live2DModelWebGL) {
+      throw new Error(
+        "Live2D 运行时未初始化（window.Live2DModelWebGL 缺失）：/lib/live2d.min.js 可能加载失败或被 CSP 拦截",
+      );
+    }
+    loadStage = "engine";
     metrics.measure("engine-ready", performance.now() - startedAt);
     if (loadId !== modelLoadId) return;
     // 第三方 model.json/model3.json 网址 → 走第三方加载；否则 bestdori 模型名
+    loadStage = "settings";
+    loadUrl = /^https?:\/\//i.test(clean)
+      ? clean
+      : `/api/live2d/asset/jp/live2d/chara/${clean}_rip/buildData.asset`;
     const settings = /^https?:\/\//i.test(clean)
       ? await fetchThirdPartyModelSafe(clean)
       : buildLive2dSettings(clean, await fetchBuildData(clean));
@@ -864,27 +1024,59 @@ async function startLoad(clean: string): Promise<void> {
       await ensureCubism4Core();
       if (loadId !== modelLoadId) return;
     }
-    // 静态立绘兜底：贴图 URL 此时已知（浏览器 HTTP 缓存已命中），失败/上下文丢失时可直接出图
-    const posterUrl = (settings.textures || [])[0];
-    if (posterUrl) setState({ poster: posterUrl });
+    // 结构性校验：缺 model/textures 的 settings 直接报错，避免后面静默空白
+    if (!settings.model) throw new Error("buildData 缺少 model（.moc）路径");
+    if (!settings.textures?.length) throw new Error("buildData 缺少 textures");
+    loadUrl = settings.model || settings.url || clean;
+    // 注意：绝对不能把 settings.textures[0] 当立绘。bestdori 的贴图是拆散部件图集，
+    // poster 只能由“成功渲染后的角色帧”生成（见 capturePoster）。
 
-    // 纹理 404 探测 → 透明 PNG 兜底（防破图）
+    // 纹理探测：失败必须留痕，不能再静默映射成透明图后当没事发生
+    loadStage = "texture";
     const checks = await Promise.all(
       (settings.textures || []).map((u) => canLoadImage(u)),
     );
     if (loadId !== modelLoadId) return;
-    let firstValid = TRANSPARENT_PNG_DATA_URL;
+    const failedTextures = (settings.textures || []).filter((_, i) => !checks[i]);
+    if (failedTextures.length) {
+      console.warn("[live2d][texture] 贴图加载失败", {
+        model: clean,
+        failed: failedTextures,
+      });
+      metrics.recordError("texture-load");
+    }
     const idx = checks.findIndex(Boolean);
-    if (idx >= 0) firstValid = settings.textures[idx];
+    if (idx < 0) {
+      throw new Error(`贴图全部加载失败：${settings.textures.join(", ")}`);
+    }
+    const firstValid = settings.textures[idx];
     settings.textures = (settings.textures || []).map((u, i) =>
       checks[i] ? u : firstValid,
     );
 
     if (!app) {
+      loadStage = "renderer";
       canvas = document.createElement("canvas");
-      // 用当前容器尺寸初始化，避免 PIXI 默认 800×600 撑爆窄容器（配合容器 min-w-0/overflow-hidden）
-      const cw = attachedEl ? Math.max(1, attachedEl.clientWidth) : 1;
-      const ch = attachedEl ? Math.max(1, attachedEl.clientHeight) : 1;
+      // 用当前容器尺寸初始化，避免 PIXI 默认 800×600 撑爆窄容器（配合容器 min-w-0/overflow-hidden）。
+      // 面板展开动画/移动 sheet 首帧可能拿到 0 尺寸：等一帧再取，仍为 0 就明确报错，
+      // 不要用 1×1 画布硬启动（那会得到“模型加载成功但永远看不见”的假成功）。
+      let cw = attachedEl ? Math.max(0, attachedEl.clientWidth) : 0;
+      let ch = attachedEl ? Math.max(0, attachedEl.clientHeight) : 0;
+      for (let i = 0; attachedEl && (cw < 2 || ch < 2) && i < 12; i++) {
+        await new Promise((r) => window.setTimeout(r, 50));
+        cw = Math.max(0, attachedEl.clientWidth);
+        ch = Math.max(0, attachedEl.clientHeight);
+      }
+      if (attachedEl && (cw < 2 || ch < 2)) {
+        throw new Error(
+          `舞台尺寸为 0（canvas 容器 ${cw}×${ch}）：面板未展开/父级 display:none 时无法初始化 WebGL`,
+        );
+      }
+      if (!attachedEl) {
+        console.warn("[live2d][renderer] 未 attach 容器，先以 1×1 初始化，attach 后 fit");
+      }
+      cw = Math.max(1, cw || 1);
+      ch = Math.max(1, ch || 1);
       // 低性能设备降级：分辨率固定 1x（不跟随 devicePixelRatio）+ 关闭抗锯齿，显著降低 GPU/CPU 负载
       lowPerf = isLowPerfDevice();
       app = new PIXI.Application({
@@ -931,13 +1123,42 @@ async function startLoad(clean: string): Promise<void> {
       metrics.measure("renderer-ready", performance.now() - startedAt);
     }
 
-    const m = await Live2DModel.from(settings);
+    loadStage = "model";
+    let m: any = null;
+    let modelError: unknown = null;
+    // 弱网/边缘缓存冷启动时偶发一次 XHR 断连：自动重试一次，仍失败才进入错误态。
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        m = await Live2DModel.from(settings);
+        modelError = null;
+        break;
+      } catch (e) {
+        modelError = e;
+        if (attempt === 0 && loadId === modelLoadId) {
+          console.warn("[live2d][model] 首次加载失败，600ms 后重试一次", e, {
+            model: clean,
+            url: settings.model,
+          });
+          await new Promise((r) => window.setTimeout(r, 600));
+          if (loadId !== modelLoadId) return;
+        }
+      }
+    }
+    if (!m && modelError) throw modelError;
     if (loadId !== modelLoadId) {
       // 丢弃的中间态模型：先摘贴图 URL 再销毁并回收显存（否则缓存常驻）
       const staleUrls = collectTextureUrls(m);
       m.destroy({ texture: false, baseTexture: false });
       releaseOwnTextures(staleUrls);
       return;
+    }
+    // 模型实例完整性：pixi-live2d-display 在资源损坏/CORS/运行时缺失时可能 resolve 一个空壳，
+    // 只靠后续 fit 会得到“状态 ready 但画面空白”，这里直接判失败。
+    if (!m || !m.internalModel) {
+      throw new Error("Live2DModel.from 返回空模型（internalModel 缺失）");
+    }
+    if (!Number.isFinite(m.width) || !Number.isFinite(m.height)) {
+      throw new Error("模型尺寸不是有效数字（width/height 无效）");
     }
     // 旧模型在新模型就绪后才淡出（不“啪”地消失，也不在下载期间留白）→ 交叉淡化，无突兀空窗
     const hadPrevious = !!model;
@@ -1010,20 +1231,80 @@ async function startLoad(clean: string): Promise<void> {
     // 预取表情文件（如有），降低首次切换表情的网络延迟
     prefetchExpressions(settings);
 
-    scheduleFit();
-    setState({ status: "ready", error: undefined, modelName: clean });
+    loadStage = "fit";
+    // 模型就绪后立即适配（不要只依赖 150ms 去抖：首帧必须落在正确尺寸上）
+    scheduleFit(true);
+    if (!modelBaseW || !modelBaseH || modelBaseW < 10 || modelBaseH < 10) {
+      throw new Error(
+        `模型基础尺寸异常（${modelBaseW}×${modelBaseH}）：可能是 .moc 损坏或模型没有可绘制区域`,
+      );
+    }
+    setState({
+      status: "ready",
+      error: undefined,
+      errorStage: undefined,
+      errorDetail: undefined,
+      modelName: clean,
+    });
     // 首帧埋点：下一帧渲染完成后记录（口径见 live2dMetrics）
     firstFramePending = true;
     refreshVram();
     startAmbient();
     if (state.emotion !== "neutral") setEmotion(state.emotion);
+    console.info("[live2d][ready] 模型渲染就绪", {
+      model: clean,
+      size: `${Math.round(modelBaseW)}×${Math.round(modelBaseH)}`,
+      canvas: canvas ? `${canvas.width}×${canvas.height}` : null,
+      container: attachedEl
+        ? `${attachedEl.clientWidth}×${attachedEl.clientHeight}`
+        : null,
+      elapsedMs: Math.round(performance.now() - startedAt),
+    });
+    // poster 必须是“渲染帧”：等渲染器真正画完一帧再截，避免截到空画面。
+    // 成功渲染后才有 poster，加载中/失败时只有中性占位，绝不会出现 textures 图集。
+    const posterLoadId = loadId;
+    const capture = () => capturePoster(posterLoadId);
+    try {
+      app.renderer.once("postrender", capture);
+    } catch {
+      /* 忽略 */
+    }
+    window.setTimeout(capture, 400);
+    // ready 之后的空画面 watchdog：状态 ready 但模型没有可绘制尺寸时，
+    // 直接把真实原因暴露出来，而不是让用户看一块空白 canvas。
+    window.setTimeout(() => {
+      if (loadId !== modelLoadId || model !== m || state.status !== "ready") return;
+      const w = typeof m.width === "number" ? m.width : 0;
+      const h = typeof m.height === "number" ? m.height : 0;
+      if (w < 2 || h < 2) {
+        failLoad(loadId, "fit", new Error(`模型已加载但显示尺寸为 ${w}×${h}`), {
+          model: clean,
+          baseSize: `${modelBaseW}×${modelBaseH}`,
+        });
+      }
+    }, 1500);
   } catch (e) {
     if (loadId === modelLoadId) {
       metrics.recordError("model-load");
       metrics.recordLoad(clean, performance.now() - startedAt, false);
-      setState({
-        status: "error",
-        error: e instanceof Error ? e.message : "模型加载失败",
+      // 只有渲染器创建失败时才额外探测 WebGL，避免在成功路径上创建/销毁探测上下文
+      let error: unknown = e;
+      let webglOk = true;
+      if (loadStage === "renderer") {
+        try {
+          assertWebGL();
+        } catch (webglError) {
+          webglOk = false;
+          error = webglError;
+        }
+      }
+      failLoad(loadId, loadStage, error, {
+        url: loadUrl,
+        elapsedMs: Math.round(performance.now() - startedAt),
+        container: attachedEl
+          ? { w: attachedEl.clientWidth, h: attachedEl.clientHeight }
+          : null,
+        webgl: webglOk,
       });
     }
   } finally {

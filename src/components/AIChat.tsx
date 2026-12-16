@@ -1869,6 +1869,20 @@ export function AIChat({
   }, []);
   /** 手机沉浸 Live2D：角色全屏背景 + 保留顶栏/旧输入条浮空 + 只展示 AI 一句 */
   const live2dImmersive = l2dEnabled && !agentOpen && isMobile;
+  /**
+   * 沉浸态“看角色”模式：收起消息卡，把躯干/手部点按区还给角色。
+   * 默认仍显示最新消息，用户可一键切换（避免消息卡永久压住角色下半身）。
+   */
+  const [immersiveFocus, setImmersiveFocus] = useState(false);
+  useEffect(() => {
+    if (!live2dImmersive) setImmersiveFocus(false);
+  }, [live2dImmersive]);
+  // 加载失败/无 WebGL 时，错误态提供“仅文字对话”出口，保证对话主路径不被角色阻断
+  useEffect(() => {
+    const onTextOnly = () => setLive2dOn(false);
+    window.addEventListener("kimo:live2d-text-only", onTextOnly);
+    return () => window.removeEventListener("kimo:live2d-text-only", onTextOnly);
+  }, []);
   /** 手机沉浸：输入框聚焦（键盘弹出）时减少底部安全区留白，避免对话栏下方出现大块空白 */
   const [inputFocused, setInputFocused] = useState(false);
   /**
@@ -5148,6 +5162,42 @@ export function AIChat({
               </div>
             )}
             <div className="flex-1" />
+            {live2dImmersive && (
+              <button
+                onClick={() => setImmersiveFocus((v) => !v)}
+                className={`relative ${iconBtn}`}
+                title={immersiveFocus ? "显示消息" : "隐藏消息，看角色"}
+                aria-label={immersiveFocus ? "显示消息" : "隐藏消息，看角色"}
+                aria-pressed={immersiveFocus}
+              >
+                {immersiveFocus ? (
+                  <svg
+                    className="h-[18px] w-[18px]"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.7"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M3 3l18 18M10.5 10.7a2.5 2.5 0 003.4 3.4M9.9 5.2A10.4 10.4 0 0112 5c5 0 9 4.5 9 7 0 1.2-.7 2.6-2 3.9M6.2 6.4C3.9 8 2 10.8 2 12c0 2 3.3 7 10 7 1.5 0 2.9-.3 4.1-.8" />
+                  </svg>
+                ) : (
+                  <svg
+                    className="h-[18px] w-[18px]"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.7"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" />
+                    <circle cx="12" cy="12" r="2.6" />
+                  </svg>
+                )}
+              </button>
+            )}
             <button
               onClick={() => {
                 if (agentOpen) refreshKb();
@@ -5290,7 +5340,9 @@ export function AIChat({
         className={
           "relative z-[var(--z-sticky)] min-h-0 " +
           (live2dImmersive
-            ? "no-scrollbar max-h-[36dvh] shrink overflow-y-auto overscroll-contain landscape:max-h-[32dvh]"
+            ? immersiveFocus
+              ? "hidden"
+              : "no-scrollbar max-h-[36dvh] shrink overflow-y-auto overscroll-contain touch-pan-y landscape:max-h-[32dvh]"
             : "flex-1")
         }
       >
@@ -5513,6 +5565,28 @@ export function AIChat({
               </div>
             </div>
           </div>
+
+      {live2dImmersive && immersiveFocus && (
+        <div className="relative z-[var(--z-sticky)] flex shrink-0 justify-center pb-1">
+          <button
+            onClick={() => setImmersiveFocus(false)}
+            className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface/95 px-3 py-1.5 text-xs text-fg-muted shadow-soft backdrop-blur transition hover:text-fg"
+          >
+            <svg
+              className="h-3.5 w-3.5"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M4 6h16M4 12h16M4 18h10" />
+            </svg>
+            显示消息
+          </button>
+        </div>
+      )}
 
       {/* 输入栏：ChatGPT 风格整合，按钮统一尺寸 */}
       <div
