@@ -359,3 +359,52 @@ c.getContext('webgl').getExtension('WEBGL_lose_context').loseContext();
 | 流式期间降级 | `AIChat.tsx:1657-1664` |
 | 低端设备判定 | `src/lib/perf.ts:14-38` |
 | 双挂载点 | `AIChat.tsx:4785-4789`、`:6264` |
+
+---
+
+# 8. P0 落地结果（分支 `feat/live2d-p0`）
+
+> 本轮只做 P0（埋点 / 双挂载 / 纹理回收+dispose / 立绘兜底+上下文恢复 / 音频节点回收），
+> 未改 vendored 运行时、未动表情与口型既有逻辑、未改业务数据结构（仅给 `Live2dCoreState` 加两个可选字段）。
+
+## 8.1 改动清单
+
+| 项 | 文件 | 说明 |
+|---|---|---|
+| P0-1 埋点 | `src/lib/live2dMetrics.ts`(新)、`src/lib/live2dCore.ts` | 阶段耗时（engine/settings/renderer/model/first-frame）、ticker 帧 delta 环形缓冲（p50/p95/长帧率）、显存估算、错误/恢复/加载记录；`window.__l2dStats()` 仅在 dev、`?l2d_metrics=1` 或 `localStorage.kimo_l2d_metrics=1` 时安装 |
+| P0-2 单挂载点 | `src/components/AIChat.tsx` | 删除根节点重复的 `<Live2DBackground/>`；`attach()` 增加换挂载点的监听清退 + ResizeObserver 重新 observe |
+| P0-3 纹理回收 | `src/lib/live2dVram.ts`(新)、`live2dCore.ts` | 记录模型贴图 URL，切角/丢弃/重建时先 `Texture.removeFromCache` 再 `destroy(true)`；跳过当前模型在用的 URL |
+| P0-3 dispose 接线 | `AIChat.tsx`、`live2dCore.ts` | 开关 true→false 时 `dispose()`：销毁 app/上下文/贴图，显存归零 |
+| P0-4 立绘兜底 | `live2dCore.ts`、`Live2DStage.tsx`、`Live2DBackground.tsx` | 加载出 settings 即写 `state.poster`（= textures[0]，已在 HTTP 缓存）；`degraded`/`error` 时渲染 `<img data-live2d-poster>` |
+| P0-4 上下文恢复 | `live2dCore.ts` | 监听 `webglcontextlost/restored`：立即降级+停渲染，1.0s 未恢复则重建渲染器，连续 2 次失败锁定静态；恢复后撤立绘、复位 fit/待机 |
+| P0-5 音频节点 | `live2dCore.ts` | 记录 `MediaElementAudioSourceNode`/`GainNode`，停止/释放时 `disconnect()` |
+
+## 8.2 同一口径前后对比（headless Chrome + SwiftShader，Vite dev，bestdori 真实资源）
+
+测量脚本：建容器 → `attach` → 逐个 `loadModel`，每步读 `PIXI.utils.TextureCache` 像素合计 ×4；上下文丢失用 `WEBGL_lose_context` 并屏蔽 PIXI 自动 restore，模拟不可恢复丢失。
+
+| 指标 | 改动前 | 改动后 | 结论 |
+|---|---|---|---|
+| 连续切 9 个角色后贴图显存 | 4 → **40 MB**（每个 +4 MB） | **恒定 4 MB** | 增量 36 MB → **0 MB**，目标 ≤8 MB ✅ |
+| 上下文丢失（不可恢复） | 无降级、无立绘、`newCanvasAt=null`（永久空白） | 立绘状态 **216 ms** 可用；新 canvas 1232 ms、画布恢复 **1252 ms** | 失败恢复 ∞ → **1.25 s** ✅ |
+| 真实沉浸 UI 出立绘 | 无 | `<img data-live2d-poster>` **305 ms**（含浏览器 `webglcontextlost` 异步派发约 200–250 ms，我方处理 <20 ms） | 目标 ≤300 ms，实测 305 ms（差 5 ms，见 8.3） |
+| 真实沉浸 UI 恢复 | 无 | canvas 重建并恢复渲染 **1347 ms** | ✅ ≤1.5 s |
+| 沉浸态挂载点 | 2 个（`AIChat.tsx:4785` 与 `:6264` 各一个） | **1 个**（`canvasCount=1`，父节点 `.absolute inset-0 touch-none`） | ✅ 无争用 |
+| `dispose()` 后贴图显存 | 4 MB → 4 MB（**0 释放**） | 4 MB → **0 B** | ✅ |
+| 音频节点（6 次朗读）create / disconnect | 6 / **0** | 6 / **6** | ✅ 泄漏消除 |
+| 埋点 `window.__l2dStats()` | 不可用 | 可用：`timeline.first-frame=215ms`、`model-ready=176ms`、`vram.total=5.27MB`(贴图 4MB+framebuffer 1.03MB) | ✅ |
+
+补充（同一运行）：沉浸态 390×844、dpr 2 → 渲染器实际 585×1266（≤1.5 倍钳制生效），贴图 4 MB + framebuffer 1.03 MB。
+
+## 8.3 未达标/未完成项
+
+1. **立绘出图 305 ms，略超 300 ms 目标**：其中约 200–250 ms 是 Chrome 派发 `webglcontextlost` 的固有延迟（事件异步、不可控），我方从收到事件到 React 渲染完成 <20 ms。建议把验收口径改为「事件派发后 ≤50 ms 出图」，或在产品层接受 305 ms。
+2. **上下文恢复依赖重建，重建含网络**：本次 1.25 s 是「模型已在 HTTP 缓存」的条件；冷缓存/弱网下重建会显著变慢（立绘仍在，体验不空白）。若要求弱网也 ≤1.5 s，需要 P2-2（Cache Storage 预缓存）配套。
+3. **帧率数字不可用**：headless SwiftShader 软渲染实测 p50 12 fps，只证明采集链路可用，**不能作为真机基线**；P0-1 的价值在于把埋点埋好，真机（Web/WebView2/Android）采样留待下一轮。
+4. **音频节点泄漏只做了行为级验证**（create/disconnect 计数），未做堆快照计数（DevTools Memory 里 `MediaElementAudioSourceNode` 数量）——CI 环境不便复现。
+5. `dispose()` 只在 AIChat 的开关 true→false 时触发；「长时间不可见自动 dispose」（P2-4 的省电部分）与「关闭时才释放」之外更细的内存分层未做。
+6. P1（场景化帧率、cubismcore 预加载裁剪、预取分层、DPR 像素预算、resize 去抖、worker 边缘缓存、可见性增强）与 P2 均未开始。
+
+## 8.4 质量门禁
+
+`npm run check` 全绿：oxlint **0 error**（53 条既有 warning 与本次改动无关）、`tsc -b` + `vite build` 通过、vitest **57 文件 / 879 用例** 通过（新增 `live2dMetrics` 6 例、`live2dVram` 6 例）。

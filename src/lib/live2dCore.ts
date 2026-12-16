@@ -31,6 +31,10 @@ import {
 } from "./live2d";
 // 低性能设备检测：用于降分辨率/限帧率/流式期间暂停渲染等降级策略
 import { isLowPerfDevice } from "./perf";
+// 埋点（默认关闭，dev / ?l2d_metrics=1 / localStorage 开启时才采集）
+import * as metrics from "./live2dMetrics";
+// 贴图显存回收（切角色/丢弃模型时精确回收 TextureCache）
+import { estimateTextureBytes, releaseTextures, textureUrlOf } from "./live2dVram";
 
 export type Live2dStatus = "idle" | "loading" | "ready" | "error";
 
@@ -39,11 +43,22 @@ export interface Live2dCoreState {
   error?: string;
   emotion: Emotion;
   modelName: string;
+  /**
+   * 静态立绘兜底 URL（= 当前模型第一张贴图，浏览器 HTTP 缓存已命中）。
+   * 加载失败 / WebGL 上下文丢失时前端用它出图，避免空白。
+   */
+  poster?: string;
+  /** 是否处于静态兜底态（上下文丢失恢复中 / 已锁定静态） */
+  degraded?: boolean;
 }
 
 const RUNTIME_SCRIPTS = ["/lib/live2dcubismcore.min.js", "/lib/live2d.min.js"];
 const RUNTIME_LOAD_TIMEOUT_MS = 20_000;
 const MODEL_LOAD_TIMEOUT_MS = 30_000;
+/** 上下文丢失后的恢复预算：超时未恢复则重建渲染器（≤1.5s 是产品验收指标，重建本身约 0.2s） */
+const CONTEXT_RESTORE_BUDGET_MS = 1000;
+/** 上下文丢失最多重建次数：超过则锁定静态立绘（避免无限重建抖动） */
+const MAX_CONTEXT_REBUILDS = 2;
 
 const TRANSPARENT_PNG_DATA_URL =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9p7fJ4sAAAAASUVORK5CYII=";
@@ -91,6 +106,22 @@ export function setLive2dVerticalCenter(v: boolean): void {
 let lastFitW = 0;
 let lastFitH = 0; /** 角色切换淡入动画 id */
 let fadeId = 0;
+/** 当前模型占用的贴图 URL（切角色/丢弃时据此精确回收显存） */
+let currentTextureUrls: string[] = [];
+/** WebGL 上下文丢失起始时间（0 = 未丢失）与恢复 watchdog */
+let contextLostAt = 0;
+let contextRecoverTimer: number | null = null;
+/** 上下文重建次数（成功恢复后归零）与永久静态兜底标记 */
+let contextRebuilds = 0;
+let staticOnly = false;
+/** 帧率/首帧埋点是否已挂到 ticker（每个 app 实例挂一次） */
+let frameMetricsBound = false;
+/** 本次加载起始时间（首帧埋点口径） */
+let loadStartedAt = 0;
+/** 等待首帧标记（模型 ready 后的第一帧渲染） */
+let firstFramePending = false;
+/** 上次刷新显存估算的时间（避免每帧遍历 TextureCache） */
+let vramRefreshedAt = 0;
 /** 正在淡出（等待销毁）的旧模型——切换角色交叉淡化，避免瞬间消失的突兀空窗 */
 let fadingModel: any = null;
 /** 眨眼 / 随机小动作（让角色更"活"，不像木偶） */
@@ -212,6 +243,239 @@ function canLoadImage(url: string): Promise<boolean> {
 
 function getCoreModel(): any {
   return model?.internalModel?.coreModel || null;
+}
+
+// ---- 显存/贴图回收 + 渲染器重建 + 上下文丢失恢复（P0-3 / P0-4）----
+
+/** 取模型实际持有的贴图 URL（Live2DModel.textures → baseTexture.resource） */
+function collectTextureUrls(m: any): string[] {
+  const list = (m?.textures || []) as unknown[];
+  const urls: string[] = [];
+  for (const t of list) {
+    const url = textureUrlOf(t as never);
+    if (url) urls.push(url);
+  }
+  return urls;
+}
+
+/**
+ * 释放一批贴图（跳过当前模型仍在用的）。
+ * 只回收「模型自己的贴图 URL」，不做全缓存清理，避免误伤其他页面复用的纹理。
+ */
+function releaseOwnTextures(urls: readonly string[]): void {
+  if (!urls.length) return;
+  const PIXI = engineCache?.PIXI;
+  const keep = currentTextureUrls;
+  try {
+    releaseTextures(PIXI, urls, keep);
+  } catch {
+    /* 回收失败不影响渲染 */
+  }
+  refreshVram();
+}
+
+/** 刷新显存估算（贴图去重 + framebuffer），供埋点读取 */
+function refreshVram(): void {
+  try {
+    const PIXI = engineCache?.PIXI;
+    const tex = estimateTextureBytes(PIXI);
+    const r = app?.renderer;
+    // 渲染缓冲：逻辑尺寸 × resolution² × 4 字节（MSAA 由 antialias 额外放大，按 1 倍保守计）
+    const w = (r?.width || 0) as number;
+    const h = (r?.height || 0) as number;
+    const res = (r?.resolution || 1) as number;
+    const framebufferBytes = Math.round(w * h * res * res * 4);
+    metrics.setVram({
+      textureBytes: tex.bytes,
+      textureCount: tex.count,
+      framebufferBytes,
+    });
+  } catch {
+    /* 忽略 */
+  }
+  vramRefreshedAt = performance.now();
+}
+
+/** 把帧率/首帧埋点挂到渲染 ticker（每个 app 实例一次） */
+function bindFrameMetrics(application: any): void {
+  if (frameMetricsBound) return;
+  if (!metrics.metricsEnabled()) return;
+  frameMetricsBound = true;
+  try {
+    application.ticker.add(() => {
+      const dt = (application.ticker?.deltaMS || 0) as number;
+      metrics.recordFrame(dt);
+      if (firstFramePending) {
+        firstFramePending = false;
+        metrics.measure("first-frame", performance.now() - loadStartedAt);
+      }
+      const now = performance.now();
+      if (now - vramRefreshedAt > 1000) refreshVram();
+    });
+  } catch {
+    frameMetricsBound = false;
+  }
+}
+
+/** 安装 window.__l2dStats()（仅在埋点开启时；生产默认不挂任何全局变量） */
+function ensureMetricsHook(): void {
+  metrics.installWindowHook(() => ({
+    state: getState(),
+    loadModel,
+    dispose,
+    refreshVram,
+  }));
+}
+
+/** 进入静态立绘兜底（不改 status，避免前端把画面切回 loading 骨架） */
+function enterStaticFallback(): void {
+  if (staticOnly) {
+    setState({ degraded: true });
+    return;
+  }
+  setState({ degraded: true });
+}
+
+/** 上下文丢失：立刻切立绘 + 停渲染 + 启动 1.5s 恢复 watchdog */
+function onContextLost(e: Event): void {
+  try {
+    e.preventDefault();
+  } catch {
+    /* 忽略 */
+  }
+  if (contextLostAt) return;
+  contextLostAt = performance.now();
+  metrics.recordError("context-lost");
+  enterStaticFallback();
+  stopAmbient();
+  stopGaze();
+  try {
+    app?.ticker?.stop();
+  } catch {
+    /* 忽略 */
+  }
+  if (contextRecoverTimer) clearTimeout(contextRecoverTimer);
+  contextRecoverTimer = window.setTimeout(() => {
+    contextRecoverTimer = null;
+    void rebuildRenderer("context-lost");
+  }, CONTEXT_RESTORE_BUDGET_MS);
+}
+
+/** 上下文恢复：撤下立绘、恢复渲染与待机 */
+function onContextRestored(): void {
+  if (!contextLostAt) return;
+  const ms = performance.now() - contextLostAt;
+  contextLostAt = 0;
+  contextRebuilds = 0;
+  if (contextRecoverTimer) {
+    clearTimeout(contextRecoverTimer);
+    contextRecoverTimer = null;
+  }
+  metrics.recordRecovery("context-restored", ms);
+  setState({ degraded: false });
+  lastFitW = 0;
+  lastFitH = 0;
+  scheduleFit();
+  syncTicker();
+  if (attachedEl && documentVisible) {
+    startAmbient();
+    startGaze();
+  }
+}
+
+/** 给 canvas 绑上下文事件（canvas 每次重建都会重新绑定） */
+function bindContextEvents(cv: HTMLCanvasElement): void {
+  try {
+    cv.addEventListener("webglcontextlost", onContextLost, false);
+    cv.addEventListener("webglcontextrestored", onContextRestored, false);
+  } catch {
+    /* 忽略 */
+  }
+}
+
+/** 销毁渲染器与模型（保留 state/attachedEl，供上下文丢失后原地重建） */
+function teardownRenderer(): void {
+  if (fadingModel) {
+    const urls = collectTextureUrls(fadingModel);
+    try {
+      app?.stage?.removeChild(fadingModel);
+    } catch {
+      /* 忽略 */
+    }
+    try {
+      fadingModel.destroy({ texture: false, baseTexture: false });
+    } catch {
+      /* 忽略 */
+    }
+    fadingModel = null;
+    releaseOwnTextures(urls);
+  }
+  if (model) {
+    const urls = collectTextureUrls(model);
+    try {
+      model.destroy({ texture: false, baseTexture: false });
+    } catch {
+      /* 忽略 */
+    }
+    model = null;
+    // 先清空"在用贴图"再回收：否则 releaseOwnTextures 会把它们当成 keep 全部跳过（显存不释放）
+    currentTextureUrls = [];
+    releaseOwnTextures(urls);
+  }
+  currentTextureUrls = [];
+  if (canvas) {
+    try {
+      canvas.removeEventListener("webglcontextlost", onContextLost, false);
+      canvas.removeEventListener("webglcontextrestored", onContextRestored, false);
+      canvas.parentElement?.removeChild(canvas);
+    } catch {
+      /* 忽略 */
+    }
+    canvas = null;
+  }
+  if (app) {
+    try {
+      app.destroy(true, { children: true, texture: false, baseTexture: false });
+    } catch {
+      /* 忽略 */
+    }
+    app = null;
+  }
+  frameMetricsBound = false;
+  availableParams = null;
+  motionNames = null;
+  refreshVram();
+}
+
+/**
+ * 上下文无法恢复时重建渲染器（≤1.5s 验收口径）。
+ * 重建期间保持立绘可见；连续失败超过上限 → 本会话锁定静态立绘。
+ */
+async function rebuildRenderer(reason: string): Promise<void> {
+  if (!state.modelName) return;
+  if (staticOnly) return;
+  if (contextRebuilds >= MAX_CONTEXT_REBUILDS) {
+    staticOnly = true;
+    metrics.recordError(`${reason}-permanent`);
+    setState({ degraded: true });
+    return;
+  }
+  contextRebuilds += 1;
+  metrics.recordError(`${reason}-rebuild`);
+  const name = state.modelName;
+  const started = contextLostAt || performance.now();
+  teardownRenderer();
+  contextLostAt = 0;
+  // 直接调用内部加载（跳过 loadModel 的「loading/幂等」早退，否则永远重建不出来）
+  setState({ status: "loading", error: undefined, degraded: true });
+  try {
+    await startLoad(name);
+    metrics.recordRecovery(`${reason}-rebuilt`, performance.now() - started);
+    setState({ degraded: false });
+  } catch {
+    metrics.recordError(`${reason}-rebuild-failed`);
+    setState({ degraded: true });
+  }
 }
 
 // ---- 尺寸适配（rAF 防抖 + 尺寸钳制，避免拖动面板时渲染异常）----
@@ -442,11 +706,20 @@ export async function loadModel(name: string): Promise<void> {
   if (!clean) return;
   if (state.status === "loading") return; // 防并发重复
   if (state.status === "ready" && state.modelName === clean) return; // 幂等
+  await startLoad(clean);
+}
+
+/** 实际加载流程（loadModel 与上下文重建共用，后者需跳过上面的幂等早退） */
+async function startLoad(clean: string): Promise<void> {
   const loadId = ++modelLoadId;
+  const startedAt = performance.now();
+  loadStartedAt = startedAt;
+  ensureMetricsHook();
   setState({ status: "loading", error: undefined, modelName: clean });
   const timeout = window.setTimeout(() => {
     if (loadId !== modelLoadId) return;
     modelLoadId += 1;
+    metrics.recordError("model-timeout");
     setState({
       status: "error",
       error: "角色加载超时，请检查网络后重试",
@@ -463,12 +736,17 @@ export async function loadModel(name: string): Promise<void> {
   modelBaseH = 1;
   try {
     const { PIXI, Live2DModel } = await ensureEngine();
+    metrics.measure("engine-ready", performance.now() - startedAt);
     if (loadId !== modelLoadId) return;
     // 第三方 model.json/model3.json 网址 → 走第三方加载；否则 bestdori 模型名
     const settings = /^https?:\/\//i.test(clean)
       ? await fetchThirdPartyModelSafe(clean)
       : buildLive2dSettings(clean, await fetchBuildData(clean));
     if (loadId !== modelLoadId) return;
+    metrics.measure("settings-ready", performance.now() - startedAt);
+    // 静态立绘兜底：贴图 URL 此时已知（浏览器 HTTP 缓存已命中），失败/上下文丢失时可直接出图
+    const posterUrl = (settings.textures || [])[0];
+    if (posterUrl) setState({ poster: posterUrl });
 
     // 纹理 404 探测 → 透明 PNG 兜底（防破图）
     const checks = await Promise.all(
@@ -519,16 +797,27 @@ export async function loadModel(name: string): Promise<void> {
         app.ticker.maxFPS = 30;
       }
       if (attachedEl) attachedEl.appendChild(canvas);
+      // WebGL 上下文丢失恢复（P0-4）与帧率/首帧埋点（P0-1）
+      bindContextEvents(canvas);
+      bindFrameMetrics(app);
+      metrics.measure("renderer-ready", performance.now() - startedAt);
     }
 
     // 旧模型淡出（不“啪”地消失），新模型就绪后再淡入 → 交叉淡化，无突兀空窗
     fadeOutOldModel();
     const m = await Live2DModel.from(settings);
     if (loadId !== modelLoadId) {
+      // 丢弃的中间态模型：先摘贴图 URL 再销毁并回收显存（否则缓存常驻）
+      const staleUrls = collectTextureUrls(m);
       m.destroy({ texture: false, baseTexture: false });
+      releaseOwnTextures(staleUrls);
       return;
     }
     model = m;
+    // 记录本模型贴图 URL：切角色/丢弃时据此精确回收 TextureCache
+    currentTextureUrls = collectTextureUrls(m);
+    metrics.measure("model-ready", performance.now() - startedAt);
+    metrics.recordLoad(clean, performance.now() - startedAt, true);
     // 新模型未 hook 过 internalModel.update：下次朗读时重新 hook（旧模型的 hook 随其销毁失效）
     lipSyncUpdateHooked = false;
     // 记录基础（未缩放）尺寸：model.width 会随 scale 变化，用它算缩放会产生反馈漂移（拖拽占比出错根因）
@@ -594,10 +883,15 @@ export async function loadModel(name: string): Promise<void> {
 
     scheduleFit();
     setState({ status: "ready", error: undefined, modelName: clean });
+    // 首帧埋点：下一帧渲染完成后记录（口径见 live2dMetrics）
+    firstFramePending = true;
+    refreshVram();
     startAmbient();
     if (state.emotion !== "neutral") setEmotion(state.emotion);
   } catch (e) {
     if (loadId === modelLoadId) {
+      metrics.recordError("model-load");
+      metrics.recordLoad(clean, performance.now() - startedAt, false);
       setState({
         status: "error",
         error: e instanceof Error ? e.message : "模型加载失败",
@@ -928,16 +1222,22 @@ function prefetchExpressions(settings: any): void {
 /** 旧模型平滑淡出后销毁（切换角色/重载不突兀）；新模型淡入时两者交叉淡化 */
 function fadeOutOldModel(): void {
   if (fadingModel) {
+    // 极端情况（连续快速切角）：上一轮淡出未完成就被新加载打断 → 立即销毁并回收贴图
+    const staleUrls = collectTextureUrls(fadingModel);
     try {
       app?.stage?.removeChild(fadingModel);
       fadingModel.destroy({ texture: false, baseTexture: false });
     } catch {}
     fadingModel = null;
+    releaseOwnTextures(staleUrls);
   }
   if (!model) return;
   const oldM = model;
+  const oldUrls = collectTextureUrls(oldM);
   model = null; // 先摘引用，避免淡出期间被误用/二次销毁
   fadingModel = oldM;
+  // 当前模型已切换：旧贴图不再需要，淡出结束后立即回收显存（不等 GC）
+  currentTextureUrls = [];
   const start = performance.now();
   const DURATION = 240;
   const step = (now: number) => {
@@ -953,6 +1253,7 @@ function fadeOutOldModel(): void {
         oldM.destroy({ texture: false, baseTexture: false });
       } catch {}
       if (fadingModel === oldM) fadingModel = null;
+      releaseOwnTextures(oldUrls);
     }
   };
   requestAnimationFrame(step);
@@ -1133,7 +1434,14 @@ function teardownInteraction(): void {
 
 // ---- 挂载 / 卸载 ----
 export function attach(container: HTMLElement): void {
+  const prev = attachedEl;
+  if (prev && prev !== container) {
+    // 换挂载点：先把旧容器的交互监听摘干净，避免同一 canvas 被两个容器争用
+    // （只保留一个有效挂载点，canvas 搬到新容器，旧容器不再接收 pointer 事件）
+    pauseForElement(prev);
+  }
   attachedEl = container;
+  ensureMetricsHook();
   if (canvas) {
     try {
       container.appendChild(canvas);
@@ -1142,13 +1450,31 @@ export function attach(container: HTMLElement): void {
   scheduleFit();
   if (!ro && typeof ResizeObserver !== "undefined") {
     ro = new ResizeObserver(() => scheduleFit());
-    ro.observe(container);
+  }
+  if (ro) {
+    try {
+      if (prev && prev !== container) ro.unobserve(prev);
+      ro.observe(container);
+    } catch {}
   }
   bindVisibility();
   setupInteraction();
   startAmbient();
   startGaze();
   syncTicker(); // 有容器 + 可见 + 未 busy → 恢复渲染
+}
+
+/** 摘掉某个容器上的交互监听（换挂载点/卸载时用，保证只有一个挂载点在监听） */
+function pauseForElement(el: HTMLElement): void {
+  try {
+    el.removeEventListener("pointerdown", onPointerDown);
+    el.removeEventListener("pointermove", onPointerMove);
+    el.removeEventListener("pointerup", onPointerUp);
+    el.removeEventListener("pointercancel", onPointerUp);
+  } catch {}
+  pointerActive = false;
+  if (userRotAnimId) cancelAnimationFrame(userRotAnimId);
+  userRotAnimId = 0;
 }
 
 export function detach(container: HTMLElement): void {
@@ -1196,6 +1522,15 @@ export function dispose(): void {
     sequenceTimer = null;
   }
   if (resetTimer) clearTimeout(resetTimer);
+  if (contextRecoverTimer) {
+    clearTimeout(contextRecoverTimer);
+    contextRecoverTimer = null;
+  }
+  // 收集贴图 URL：销毁后按 URL 精确回收 TextureCache，释放显存（P0-3）
+  const ownedUrls = new Set<string>();
+  for (const u of currentTextureUrls) ownedUrls.add(u);
+  for (const u of collectTextureUrls(fadingModel)) ownedUrls.add(u);
+  for (const u of collectTextureUrls(model)) ownedUrls.add(u);
   if (fadingModel) {
     try {
       app?.stage?.removeChild(fadingModel);
@@ -1209,12 +1544,26 @@ export function dispose(): void {
     } catch {}
     model = null;
   }
+  if (canvas) {
+    try {
+      canvas.removeEventListener("webglcontextlost", onContextLost, false);
+      canvas.removeEventListener("webglcontextrestored", onContextRestored, false);
+    } catch {}
+  }
   if (app) {
     try {
       app.destroy(true, { children: true, texture: true, baseTexture: true });
     } catch {}
     app = null;
   }
+  currentTextureUrls = [];
+  releaseTextures(engineCache?.PIXI, [...ownedUrls], []);
+  refreshVram();
+  frameMetricsBound = false;
+  contextLostAt = 0;
+  contextRebuilds = 0;
+  staticOnly = false;
+  firstFramePending = false;
   if (canvas) {
     canvas = null;
   }
@@ -1223,6 +1572,7 @@ export function dispose(): void {
   stopGaze();
   teardownInteraction();
   // 清理音频口型资源（AudioContext/Audio 元素）
+  disconnectAudioNodes();
   audioEl = null;
   audioAnalyser = null;
   audioEndedCb = null;
@@ -1237,7 +1587,13 @@ export function dispose(): void {
   if (lookAnimId) cancelAnimationFrame(lookAnimId);
   lookAnimId = 0;
   attachedEl = null;
-  setState({ status: "idle", emotion: "neutral", modelName: "" });
+  setState({
+    status: "idle",
+    emotion: "neutral",
+    modelName: "",
+    poster: undefined,
+    degraded: undefined,
+  });
 }
 
 // ---- AI 动作指令执行（[PARAM:…] / [MOTION:…] / [EXPRESSION:…]）----
@@ -1481,6 +1837,14 @@ let audioEl: HTMLAudioElement | null = null;
 let audioBufferSrc: AudioBufferSourceNode | null = null;
 let audioAnalyser: AnalyserNode | null = null;
 let freqAnalyser: AnalyserNode | null = null;
+/**
+ * 当前朗读的 MediaElementAudioSourceNode。
+ * 每个 <audio> 只能 createMediaElementSource 一次，且节点一旦 connect(destination) 就
+ * 不会被 GC —— 之前只 pause 不 disconnect，长会话每次朗读泄漏一个节点（P0-5）。
+ */
+let audioSrcNode: MediaElementAudioSourceNode | null = null;
+/** 朗读用的 GainNode（AudioBuffer 路径），同样需要显式 disconnect */
+let audioGainNode: GainNode | null = null;
 let rmsHistory: number[] = [];
 let cachedGain = 1.0;
 let gainRefreshAt = 0;
@@ -1621,6 +1985,8 @@ function stopAudioLipSync(): void {
     } catch {}
     audioBufferSrc = null;
   }
+  // 断开音频图节点（P0-5）：pause 不会释放 MediaElementSource，必须显式 disconnect
+  disconnectAudioNodes();
   // 保留 audioCtx 供下次复用；仅断开分析器引用
   audioAnalyser = null;
   freqAnalyser = null;
@@ -1631,6 +1997,25 @@ function stopAudioLipSync(): void {
   // 清除预生成口型序列（下次朗读重新生成）
   mouthSeq = [];
   mouthSeqCtx = null;
+}
+
+/**
+ * 断开本轮的音频节点（source / analyser / gain）。
+ * MediaElementAudioSourceNode 一旦连到 destination 就不会被 GC，必须在停止时断链。
+ */
+function disconnectAudioNodes(): void {
+  const nodes: { disconnect?: () => void }[] = [];
+  if (audioSrcNode) nodes.push(audioSrcNode);
+  if (audioAnalyser) nodes.push(audioAnalyser);
+  if (freqAnalyser) nodes.push(freqAnalyser);
+  if (audioGainNode) nodes.push(audioGainNode);
+  for (const n of nodes) {
+    try {
+      n.disconnect?.();
+    } catch {}
+  }
+  audioSrcNode = null;
+  audioGainNode = null;
 }
 
 /**
@@ -2016,6 +2401,8 @@ export function speakAudio(
     audioAnalyser.fftSize = 512;
     source.connect(audioAnalyser);
     audioAnalyser.connect(audioCtx.destination);
+    // 记录 source 引用：停止时必须 disconnect，否则节点常驻（P0-5）
+    audioSrcNode = source;
     // Frequency analyser for multi-param mouth form (width/round/scale)
     // Low-perf devices skip: spectrum analysis has measurable cost
     if (!lowPerf) {
@@ -2148,6 +2535,8 @@ export function speakAudioBuffer(
           gain.gain.value = volume;
           src.connect(gain);
           gain.connect(ctx.destination);
+          // 记录 gain 引用：停止时 disconnect，避免音频图节点随朗读次数累积（P0-5）
+          audioGainNode = gain;
           src.onended = finish;
           // 用预生成序列按时间轴查表驱动口型（替换 decode 前的准备态 step）
           mouthSeq = seq;

@@ -268,9 +268,19 @@ export function Live2DStage({ enabled = true }: { enabled?: boolean }) {
         ref={containerRef}
         className="relative m-2 min-h-0 min-w-0 flex-1 overflow-hidden rounded-card border border-line/60 bg-gradient-to-b from-surface via-sunken to-sunken"
       >
-        {core.status === "loading" && (
+        {core.status === "loading" && !core.degraded && (
           <Live2DLoading
             text={isAuto ? "正在随机挑选角色…" : "正在加载角色…"}
+          />
+        )}
+        {/* 静态立绘兜底：加载失败 / WebGL 上下文丢失时立刻出图（贴图已在 HTTP 缓存，无额外请求） */}
+        {core.poster && (core.degraded || core.status === "error") && (
+          <img
+            data-live2d-poster="1"
+            src={core.poster}
+            alt={core.modelName || "角色立绘"}
+            draggable={false}
+            className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain"
           />
         )}
         {core.status === "error" && (
