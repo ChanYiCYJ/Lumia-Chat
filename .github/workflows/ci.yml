@@ -20,7 +20,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          # Vite 8 requires ^22.22.2 || ^24.15.0 || >=26.
+          # Vite 8.1.0 engines: ^20.19.0 || >=22.12.0（与 package.json 一致）；CI 固定 node 24 覆盖 LTS。
           node-version: '24'
           cache: npm
 

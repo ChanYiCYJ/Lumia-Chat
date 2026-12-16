@@ -167,8 +167,8 @@ useEffect(() => {
 
 - 首屏 `dist/index.html` 只注入主包与 runtime（`modulepreload` 两个 chunk），**BlockNote 不在首屏**。**[实测]**
 - 首次进入知识库编辑器需额外下载并解析约 **315 kB gzip**（JS+CSS），是知识库相关最大的单项成本。**[实测]**
-- `npm run lint`：185 个文件，**53 warnings / 0 errors**（oxlint）。**[实测]**
-- `npm test`：**55 个测试文件 / 867 个用例全部通过**，36.87s。**[实测]**
+- `npm run lint`：233 个文件，**53 warnings / 0 errors**（oxlint）。**[实测]**
+- `npm test`：**69 个测试文件 / 1041 个用例全部通过**，36.87s。**[实测]**
 - 依赖安装体积（磁盘，非运行字节）：`@blocknote/core` 12 MB、`@blocknote/react` 21 MB、`@mantine/core` 26 MB。**[实测]**
 
 ### 2.2 渲染与交互开销
@@ -264,7 +264,7 @@ node /tmp/kb-bench.mjs # 见附录 C
 
 | 方案 | 内容 | 代价 | 风险 | 建议 |
 |---|---|---|---|---|
-| A. 保留 BlockNote + 重排布局 + 收敛入口 | 改 UI 与状态层，存储格式不变 | 中（前端为主，可用现有 55/867 测试兜底） | 低-中：编辑器 seed/有损、移动端布局 | **推荐** |
+| A. 保留 BlockNote + 重排布局 + 收敛入口 | 改 UI 与状态层，存储格式不变 | 中（前端为主，可用现有 69/1041 测试兜底） | 低-中：编辑器 seed/有损、移动端布局 | **推荐** |
 | B. 换编辑器（TipTap 自组 / 外部编辑器项目） | 重写 `KbBlockEditor`、块 schema、斜杠菜单、上传、i18n | 高：需重做 Markdown 互转、Notion 块映射、图片上传、样式 | 高：数据迁移 + 回归面覆盖学习/Notion/AI 工具 | 除非有明确外部项目与迁移预算 |
 | C. 自研块编辑器 | ProseMirror 直接搭建 | 很高 | 很高 | 不建议 |
 
@@ -351,7 +351,7 @@ node /tmp/kb-bench.mjs # 见附录 C
 | 阶段 | 内容 | 产出 | 验收 |
 |---|---|---|---|
 | **P0 基线（不改行为）** | 补性能标记与存储体积统计；把「每击键全量写」写成失败用例；补 `kbStore` 队列/快照的单测 | 可量化基线 | `npm run lint && npm run build && npm test` 全绿；新增用例先红后绿 |
-| **P1 低风险收敛** | 统一 `KbNote` 类型与 id 生成；三处搜索合一（先抽 hook/组件）；四处 Notion 状态合一；删死代码与 Milkdown 样式；artifacts 不再复制正文（兼容读旧数据） | 代码量下降，行为等价 | 867 用例 + 新增回归通过；手工核对导入/导出/Notion 拉取 |
+| **P1 低风险收敛** | 统一 `KbNote` 类型与 id 生成；三处搜索合一（先抽 hook/组件）；四处 Notion 状态合一；删死代码与 Milkdown 样式；artifacts 不再复制正文（兼容读旧数据） | 代码量下降，行为等价 | 1041 用例 + 新增回归通过；手工核对导入/导出/Notion 拉取 |
 | **P2 布局重构** | `kb/edit` 合并为三栏 + 移动端两级；删 `kbPaneTab`；`KbInsightPanel` 可折叠且不可见不计算；路由 `/kb/:id`（可选） | 同屏编辑体验 | 桌面 1024/1280/1440、移动 375/768 截图与交互走查；编辑器 chunk 仍不首屏加载 |
 | **P3 性能与存储** | 防抖落盘 + flush；单一 store + 索引；快照 diff 化；补修订号 | 击键链路从「1 写 2 读 2 扫描」降为「1 次批量写 + 增量索引」 | 500 条 × 2 KB 数据集：输入 5 秒无 >50 ms 长任务（Performance 录制）；快照体积 ≤ 当前 entries 的 1.5 倍 |
 | **P4 学习侧对齐（可选）** | `ReviewCard` 统一两套评分 UI；学习库统计一次遍历（`srsStats` 按科目 map）；再评估 KB→卡片桥接（`source.type:"kb"`） | 风格与复用一致 | 复习三条入口文案/行为一致；`StudyWorkspace` 渲染期 `loadCards()` 次数从 O(科目+知识点) 降为 O(1) |
@@ -363,13 +363,13 @@ node /tmp/kb-bench.mjs # 见附录 C
 ```bash
 npm run lint     # 当前基线：53 warnings / 0 errors
 npm run build    # 当前基线：成功；记录 chunk 体积防回归
-npm test         # 当前基线：55 files / 867 tests
+npm test         # 当前基线：69 files / 1041 tests
 ```
 
 补充建议：
 
 - 新增单测：`kbStore` 防抖/flush/快照 diff、`kbIndex`（树/标签/反链）、`ReviewCard` 评分、`search` 归一化。
-- 性能预算（写进 CI 或人工检查）：`KbBlockEditor` chunk gzip ≤ 300 kB；首屏主包 gzip ≤ 300 kB（当前 289.32 kB，已接近上限）；500 条数据集编辑无长任务。
+- 性能预算（写进 CI 或人工检查）：以 `perf/lib/budgets.mjs` 为准 —— 首屏 JS gzip ≤ 220 KB、首屏 JS+CSS gzip ≤ 240 KB；当前基线待重刷，具体数值以重新生成的 `perf/baseline.json` 为准；`KbBlockEditor` chunk 体积作为独立观察项；500 条数据集编辑无长任务。
 - 手工清单：新建/重命名/恢复自动标题/拖拽改父/删除撤销/导入导出 JSON+MD/Notion 拉取与推送/KbPicker 附件/移动端键盘与安全区。
 
 ---

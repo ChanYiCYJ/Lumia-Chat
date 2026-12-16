@@ -101,7 +101,7 @@
   → **不存在"改 Mantine 主题换肤"这条路**，所谓"Mantine 9"在本项目里只是 BlockNote 的视图皮肤。
 - 唯一设计 token 源是 `src/index.css` 的 `@theme`（17 个语义色 + 5 个圆角 + 3 个阴影 + 动效令牌），外加一层"旧调色板兼容层"把 Tailwind `gray/blue/indigo/violet/sky/emerald/amber/red` 整族重映射到灰绿/暖沙。
   → **换 token 值会一次性影响 449 处旧色阶类（其中 `gray-*` 348 处）**，这是最大的隐性杠杆，也是最大的回归面。
-- 组件规模：`AIChat.tsx` 6295 行、`AgentPanel.tsx` 1601 行、其余 27 个文件；**108 个内联 `<svg>`**（stroke 1.7/2 混用），无图标系统、无动画库。
+- 组件规模：`AIChat.tsx` 6533 行、`AgentPanel.tsx` 1601 行、其余 29 个文件；**108 个内联 `<svg>`**（stroke 1.7/2 混用），无图标系统、无动画库。
 
 ### 3.2 Token 对照
 
@@ -294,7 +294,7 @@
 | **杠杆文件** | `src/index.css`（token + 规则）、`src/components/ui.tsx`（Badge/SectionTitle/Field/Switch/inputCls/SegmentedControl）——两者覆盖 29 个组件中的绝大多数样式来源 |
 | **回归面** | 旧色阶兼容层（449 处）+ `gray-*`（348 处）会随 token 改值被动变化；`amber/emerald/sky` 仍承载语义（警告/成功/浏览），改值需逐个确认 |
 | **已知测试回归点** | `src/components/__tests__/KbPicker.test.tsx` 断言 `rounded-t-[24px]` / `rounded-[18px]` → 若动 KbPicker 圆角必须同步改测试 |
-| **必须保持不变** | `npm run lint` / `npm run build` / `npm test`（55 文件 / 867 用例）全绿；Live2D runtime、`pi-agent-core@1.5.2`、BlockNote 0.53 版本 |
+| **必须保持不变** | `npm run lint` / `npm run build` / `npm test`（69 文件 / 1041 用例）全绿；Live2D runtime、`pi-agent-core@1.5.2`、BlockNote 0.53 版本 |
 | **最大风险** | ① BlockNote 编辑器被过度覆盖导致输入法/选区样式异常；② Live2D canvas 被玻璃/模糊污染导致掉帧；③ 一次性改 token 值导致暗色下对比反转（暗色 `fg-muted` 目前 6.29:1 是达标的，别为了"统一"把它调低） |
 
 ---

@@ -950,8 +950,12 @@ export default {
     }
 
     // ── 4) 静态资源 / SPA 回退 ──
-    // HTML 响应强制 no-store：避免 Cloudflare 边缘缓存无版本号的 index.html，
-    // 导致部署后用户刷新仍是旧界面（JS/CSS 等带 hash 资源仍正常缓存）
+    // 实测口径（wrangler dev + workerd 4.118.0）：wrangler.jsonc 的
+    // run_worker_first 目前只匹配 `/api/*` 与 `/static/*`，因此 `/`、`/chat` 等
+    // HTML 请求由 Asset 层直接返回，响应头是 `Cache-Control: public, max-age=0,
+    // must-revalidate` + ETag（浏览器每次回源校验，部署后 ETag 变化即取新 HTML）。
+    // 下面这段 no-store 只在 Worker 接管 HTML 时生效（例如把 run_worker_first 改成
+    // true）。改配置前请先用 `curl -sI <URL> | grep -i cache-control` 确认线上实际头。
     const res = await env.ASSETS.fetch(request);
     const ctype = res.headers.get("content-type") || "";
     if (ctype.includes("text/html")) {
