@@ -23,6 +23,18 @@ Live2D 在 lumia-chat 已经不是"贴一张会动的图"：它有完整的事�
 
 **建议方向**：保留现有运行时与事件总线，新增一层 **Expression Engine**（Emotion → Expression → Motion → Runtime，带能力清单、按模型覆盖、neutral 降级、统一调度），并把"换角色"从舞台内浮层升级为 **Part 11 的 Character Explorer → Detail → Conversation** 三级结构；PC 用右侧面板内的三级视图，移动端用全屏纵向三级页，共用同一套状态与数据。
 
+### 0.1 本次实施结果（P0，已随代码 PR 修复）
+
+| P0 | 修复前 | 修复后 | 证据 |
+|---|---|---|---|
+| 兜底图 | `poster = textures[0]`，失败时显示拆散部件图集 | poster 只允许 `data:image/...` 的**成功渲染帧**；加载中/失败/超时改用剪影 + 文案 + 重试/仅文字对话 | [修复前](./live2d-integration/fix/before-1024-load-failure.png) / [修复后](./live2d-integration/fix/after-1024-load-failure.png) / [渲染帧](./live2d-integration/fix/after-poster-render-frame.png) |
+| 模型未渲染原因 | 只显示"加载失败，点击重试"，错误静默 | 分阶段（运行时/引擎/配置/贴图/渲染器/模型/布局）写 `console.error` 与错误态；含真实 URL、容器尺寸、WebGL 探测；超时 30s→60s | 错误态截图同上；控制台 `[live2d][stage]` |
+| 移动选择遮挡 | 320×267 浮层压住角色 33.9% 与躯干点按区 | 选择角色改为**全舞台 Explorer 页**（不透明、可滚动、带关闭），不再部分遮挡 | [修复前](./live2d-integration/fix/before-mobile-picker.png) / [修复后](./live2d-integration/fix/after-mobile-explorer.png) |
+| 沉浸消息卡遮挡 | 卡片 + 输入条占屏高 32.6%，躯干不可点 | 顶栏新增"隐藏消息，看角色"；收起后角色全身可交互，底部保留"显示消息" | [修复前](./live2d-integration/fix/before-mobile-immersive.png) / [修复后](./live2d-integration/fix/after-mobile-focus.png) |
+| 消息滚动/卡片 | 卡片常驻、无收起入口 | 沉浸消息区保留独立滚动 + 收起/恢复；桌面 1024×646 回归 | [桌面 1024 修复后](./live2d-integration/fix/after-1024-stage.png) |
+
+> 实施证据全部位于 `docs/live2d-integration/fix/`：`before-1024-*`、`before-mobile-*` 为修复前，`after-1024-*`、`after-mobile-*` 为修复后（1024×646@1x、390×844@2x）。
+
 ---
 
 ## 1. 方法与边界
