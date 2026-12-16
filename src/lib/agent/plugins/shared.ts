@@ -46,31 +46,33 @@ export function saveArtifact(
   return artifact;
 }
 
-/** 是否允许联网：有执行策略时按策略，否则回退旧 mode / webEnabled 语义（P2 回滚路径） */
+/** 无 policy（关闭编排开关）时的默认工具策略：允许联网、浅联网、允许自建插件 */
+const DEFAULT_TOOL_POLICY = {
+  webEnabled: true,
+  webDepth: "shallow" as const,
+  forge: true,
+  write: true,
+};
+
+/** 是否允许联网：P4 起只读 policy，缺省按允许 */
 export function webAllowed(ctx: ToolContext): boolean {
-  return ctx.policy ? ctx.policy.webEnabled : ctx.webEnabled && ctx.mode !== "fast";
+  return (ctx.policy ?? DEFAULT_TOOL_POLICY).webEnabled;
 }
 
 /** 联网深度：默认来源数 or 加量（替代插件里 `ctx.mode === "deep"`） */
 export function webDepthOf(ctx: ToolContext): "shallow" | "deep" {
-  if (ctx.policy) return ctx.policy.webDepth;
-  return ctx.mode === "deep" ? "deep" : "shallow";
+  return (ctx.policy ?? DEFAULT_TOOL_POLICY).webDepth;
 }
 
 /** 是否允许自建插件（替代插件里 `ctx.mode === "fast"`） */
 export function forgeAllowed(ctx: ToolContext): boolean {
-  return ctx.policy ? ctx.policy.forge : ctx.mode !== "fast";
+  return (ctx.policy ?? DEFAULT_TOOL_POLICY).forge;
 }
 
 /** 联网类工具的统一守卫（插件内部调用，保证 execute 单独调用时也安全） */
 export function requireWeb(ctx: ToolContext, tool: string): void {
-  if (!ctx.webEnabled) fail(`${tool} 已关闭：当前会话未开启联网搜索`);
   if (!webAllowed(ctx)) {
-    fail(
-      ctx.mode === "fast"
-        ? `${tool} 不可用：Fast 模式不允许联网`
-        : `${tool} 不可用：当前执行策略不允许联网`,
-    );
+    fail(`${tool} 不可用：当前执行策略不允许联网`);
   }
 }
 

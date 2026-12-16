@@ -1,6 +1,6 @@
 /**
- * P2：插件按 policy 取工具/联网/深度（对应设计文档 §4.5、§10）
- * 覆盖：policy 生效路径 + 无 policy 的旧路径（回滚）。
+ * P4：插件只读 policy（三档 UI 与 ctx.mode 已删除）
+ * 覆盖：policy 生效路径 + 无 policy 的默认策略（关闭编排开关的回滚路径）。
  */
 import { describe, expect, it } from "vitest";
 import { decideTurnPolicy } from "../agent/orchestrator";
@@ -16,19 +16,16 @@ import {
 function ctx(overrides: Partial<ToolContext> = {}): ToolContext {
   return {
     pageId: 3,
-    sessionId: "p2",
-    mode: "auto",
-    webEnabled: true,
+    sessionId: "p4",
     ...overrides,
   };
 }
 
 const names = (list: { name: string }[]) => list.map((t) => t.name);
 
-describe("P2 插件工具下发", () => {
-  it("policy 禁止联网 → 不下发 web_search（即使 mode=auto）", () => {
+describe("P4 插件工具下发", () => {
+  it("policy 禁止联网 → 不下发 web_search", () => {
     const policy: ToolPolicyView = decideTurnPolicy({
-      mode: "fast",
       webEnabled: false,
     }).tools;
     const tools = createAgentTools(ctx({ policy }));
@@ -37,49 +34,37 @@ describe("P2 插件工具下发", () => {
   });
 
   it("policy 允许联网 → 下发 web_search", () => {
-    const policy = decideTurnPolicy({ mode: "auto", webEnabled: true }).tools;
+    const policy = decideTurnPolicy({ webEnabled: true }).tools;
     expect(names(createAgentTools(ctx({ policy })))).toContain("web_search");
   });
 
-  it("回滚路径：无 policy 时按旧 mode 分支", () => {
-    expect(names(createAgentTools(ctx({ mode: "fast" })))).not.toContain(
-      "web_search",
-    );
-    expect(names(createAgentTools(ctx({ mode: "auto" })))).toContain(
-      "web_search",
-    );
+  it("回滚路径：无 policy 时按默认策略（允许联网）", () => {
+    expect(names(createAgentTools(ctx()))).toContain("web_search");
   });
 });
 
-describe("P2 联网守卫与深度", () => {
+describe("P4 联网守卫与深度", () => {
   it("policy 拒绝联网时 guard 给出原因", () => {
-    const policy = decideTurnPolicy({
-      mode: "fast",
-      webEnabled: false,
-    }).tools;
-    expect(guardTool("web_search", ctx({ policy }))).toMatch(/不可用|Fast/);
+    const policy = decideTurnPolicy({ webEnabled: false }).tools;
+    expect(guardTool("web_search", ctx({ policy }))).toMatch(/不允许联网/);
     expect(guardTool("kb_save", ctx({ policy }))).toBeUndefined();
   });
 
-  it("无 policy 时保持旧文案（Fast）", () => {
-    expect(guardTool("web_search", ctx({ mode: "fast" }))).toMatch(/Fast/);
+  it("无 policy 时默认允许联网", () => {
+    expect(guardTool("web_search", ctx())).toBeUndefined();
   });
 
-  it("webDepth：policy 优先，缺省回退 mode", () => {
+  it("webDepth：policy 生效，缺省为浅联网", () => {
     const deep = decideTurnPolicy({ mode: "deep", webEnabled: true }).tools;
-    expect(webDepthOf(ctx({ mode: "auto", policy: deep }))).toBe("deep");
-    expect(webDepthOf(ctx({ mode: "auto" }))).toBe("shallow");
-    expect(webDepthOf(ctx({ mode: "deep" }))).toBe("deep");
+    expect(webDepthOf(ctx({ policy: deep }))).toBe("deep");
+    expect(webDepthOf(ctx())).toBe("shallow");
   });
 
-  it("webAllowed / forgeAllowed：policy 优先，缺省回退 mode", () => {
-    const fast = decideTurnPolicy({ mode: "fast" }).tools;
-    expect(webAllowed(ctx({ mode: "auto", policy: fast }))).toBe(false);
-    expect(webAllowed(ctx({ mode: "auto" }))).toBe(true);
-    expect(webAllowed(ctx({ mode: "fast" }))).toBe(false);
-
-    expect(forgeAllowed(ctx({ mode: "auto", policy: fast }))).toBe(false);
-    expect(forgeAllowed(ctx({ mode: "auto" }))).toBe(true);
-    expect(forgeAllowed(ctx({ mode: "fast" }))).toBe(false);
+  it("webAllowed / forgeAllowed：policy 生效，缺省全部允许", () => {
+    const off = decideTurnPolicy({ mode: "fast" }).tools;
+    expect(webAllowed(ctx({ policy: off }))).toBe(false);
+    expect(webAllowed(ctx())).toBe(true);
+    expect(forgeAllowed(ctx({ policy: off }))).toBe(false);
+    expect(forgeAllowed(ctx())).toBe(true);
   });
 });

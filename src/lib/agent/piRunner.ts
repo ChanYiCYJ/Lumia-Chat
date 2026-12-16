@@ -53,15 +53,14 @@ export interface RunLimits {
   finalizeTools: string[];
 }
 
-/** 纯函数：便于单测验证「policy 与旧三档完全等价」与回滚路径 */
+/** 纯函数：policy 存在时按深度预算；缺省走旧 BUDGET（P4 回滚路径，等价旧的 auto 档） */
 export function resolveRunLimits(input: {
-  mode: "fast" | "auto" | "deep";
   policy?: ExecutionPolicy;
   maxTurns?: number;
   maxToolCalls?: number;
   contextMaxChars?: number;
 }): RunLimits {
-  const legacy = BUDGET[input.mode] || BUDGET.auto;
+  const legacy = BUDGET.auto;
   return {
     turnLimit: input.maxTurns ?? input.policy?.budget.turns ?? legacy.turns,
     callLimit: input.maxToolCalls ?? input.policy?.budget.toolCalls ?? legacy.calls,
@@ -251,7 +250,6 @@ export async function runAgentTurn(
   } = opts;
 
   let limits = resolveRunLimits({
-    mode: toolContext.mode,
     policy,
     maxTurns,
     maxToolCalls,
@@ -494,7 +492,6 @@ export async function runAgentTurn(
           const from = reviewState.depth;
           currentPolicy = withDepth(currentPolicy, action.to);
           limits = resolveRunLimits({
-            mode: toolContext.mode,
             policy: currentPolicy,
             maxTurns,
             maxToolCalls,

@@ -21,12 +21,9 @@ export type ToolTab = "artifacts" | "kb" | "edit" | "live2d" | "settings";
 export interface ToolContext {
   pageId: number;
   sessionId: string;
-  /** 搜索模式：fast 不允许联网工具，auto/deep 允许 */
-  mode: "fast" | "auto" | "deep";
-  webEnabled: boolean;
   /**
-   * 执行策略（P2）：存在时插件应优先读这里，而不是 `mode`。
-   * 缺省时插件回退到旧的 `mode` / `webEnabled` 分支（回滚路径）。
+   * 执行策略（P2 引入，P4 起为唯一来源）：联网 / 自建插件 / 预算是策略决策。
+   * 缺省时按「全部允许、浅联网」的默认策略处理（关闭编排开关时的回滚路径）。
    */
   policy?: ToolPolicyView;
   /** 权限预设：read=只读（禁写操作）/ write=标准 / auto=自动 */

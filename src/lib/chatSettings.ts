@@ -111,6 +111,14 @@ export function saveSearchDepth(v: ChatSearchDepth): void {
   lsSet(KEY_SEARCH_DEPTH, v);
 }
 
+// ---- P4：旧三档 → 默认深度（用户不再选档；只在读取时映射，不迁移、不删除旧 key）----
+export type LegacyDepth = "D0" | "D2" | "D3";
+export function loadLegacyDepth(): LegacyDepth {
+  if (loadNetMode() === "search") return "D3"; // 旧 deep
+  if (loadSearchSpeed() === "fast") return "D0"; // 旧 fast
+  return "D2"; // 旧 auto / 从未设置
+}
+
 // ---- 网络搜索（默认关闭，属于 search 模式）----
 export function loadWebSearchOn(): boolean {
   return lsGet(KEY_WEB_SEARCH) === "1";

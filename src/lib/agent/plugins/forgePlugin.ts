@@ -9,7 +9,7 @@ import {
   forgeSummary,
   forgeUiFor,
 } from "./forge";
-import { forgeAllowed } from "./shared";
+import { forgeAllowed, webAllowed } from "./shared";
 
 const plugin: AgentPlugin = {
   id: "forge",
@@ -29,10 +29,8 @@ const plugin: AgentPlugin = {
   /** 含 http 步骤的自建工具按「联网能力」处理：策略不允许联网时拒绝 */
   guard: (ctx, toolName) => {
     if (!toolName || !forgeNeedsWeb(toolName)) return undefined;
-    if (!ctx.webEnabled)
-      return "该自建插件要访问网络：当前会话未开启联网搜索。";
-    if (!forgeAllowed(ctx))
-      return "该自建插件要访问网络：Fast 模式不允许联网，请切换到智能/深度模式。";
+    if (!forgeAllowed(ctx) || !webAllowed(ctx))
+      return "该自建插件要访问网络：当前执行策略不允许联网。";
     return undefined;
   },
 

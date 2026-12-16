@@ -33,9 +33,6 @@ export interface AgentSettingsProps {
   avatar?: string;
   onSetAvatar?: (v: string) => void;
   onClearAvatar?: () => void;
-  /** 搜索模式（设置页与「/」弹窗共用同一单选，双向同步） */
-  searchMode: "fast" | "auto" | "deep";
-  onSetSearchMode: (m: "fast" | "auto" | "deep") => void;
   /** 是否已配置 DeepSeek API Key（联网搜索依赖它） */
   deepseekReady?: boolean;
   chatFontSize?: ChatFontSize;
@@ -249,8 +246,6 @@ export function SettingsTab({
   avatar,
   onSetAvatar,
   onClearAvatar,
-  searchMode,
-  onSetSearchMode,
   deepseekReady = false,
   chatFontSize = "base",
   onSetFontSize,
@@ -305,13 +300,6 @@ export function SettingsTab({
   /** 搜索专用 Key（与模型 Key 分离；留空复用模型 Key） */
   const [searchApiKey, setSearchApiKey] = useState(() => loadSearchApiKey());
   // Notion 接入卡：单输入，无折叠
-  /** 搜索模式说明文案 */
-  const searchModeDesc =
-    searchMode === "fast"
-      ? "纯本地快速：不联网、不生成文章，直接基于本地知识回答"
-      : searchMode === "deep"
-        ? "深度联网：搜索并生成完整综合文章（View 页面），仅此模式可生成文章"
-        : "适当联网搜索：需要时自动联网搜索快速回答，不生成完整文章";
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 pb-safe sm:p-8">
@@ -452,25 +440,6 @@ export function SettingsTab({
                 ]}
               />
             </div>
-          </div>
-        </Section>
-
-        {/* 搜索模式：网络模式 + 搜索速度 + 搜索深度 合并为 Fast/Auto/Deep 单选 */}
-        <Section title="搜索模式" icon="search">
-          <div className="space-y-1.5">
-            <SegmentedControl
-              value={searchMode}
-              label="搜索模式"
-              onChange={onSetSearchMode}
-              options={[
-                { value: "fast", label: "Fast" },
-                { value: "auto", label: "Auto" },
-                { value: "deep", label: "Deep" },
-              ]}
-            />
-            <p className="text-[11px] leading-relaxed text-fg-muted">
-              {searchModeDesc}
-            </p>
           </div>
         </Section>
 

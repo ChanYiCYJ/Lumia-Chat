@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { createAgentTools, guardTool, toolUi } from "../agent/plugins";
+import { decideTurnPolicy } from "../agent/orchestrator";
 import {
   FORGE_KEY,
   listForgeSpecs,
@@ -9,9 +10,7 @@ import {
 
 const ctx = {
   pageId: 9,
-  sessionId: "forge-s",
-  mode: "auto" as const,
-  webEnabled: true,
+  sessionId: "forge-s" as const,
 };
 
 function tool(name: string) {
@@ -194,7 +193,7 @@ describe("forge 引擎", () => {
     expect(calledUrl).toContain("city=%E4%B8%8A%E6%B5%B7");
   });
 
-  it("含 http 步骤的自建工具受联网 / Fast 模式限制", async () => {
+  it("含 http 步骤的自建工具受策略联网限制", async () => {
     await create({
       id: "webtool",
       name: "联网自建",
@@ -215,15 +214,18 @@ describe("forge 引擎", () => {
         },
       ],
     });
-    expect(guardTool("u_webtool_get", { ...ctx, webEnabled: false })).toMatch(
-      /未开启联网/,
+    const noWeb = {
+      ...ctx,
+      policy: decideTurnPolicy({ webEnabled: false }).tools,
+    };
+    expect(guardTool("u_webtool_get", noWeb)).toMatch(
+      /执行策略不允许联网/,
     );
-    expect(guardTool("u_webtool_get", { ...ctx, mode: "fast" })).toMatch(
-      /Fast/,
-    );
+    // 默认策略（无 policy）允许联网：http 步骤不再被拒绝
+    expect(guardTool("u_webtool_get", { ...ctx })).toBeUndefined();
     // 纯本地步骤不受联网限制
     expect(
-      guardTool("u_webtool_local", { ...ctx, webEnabled: false }),
+      guardTool("u_webtool_local", { ...ctx }),
     ).toBeUndefined();
   });
 

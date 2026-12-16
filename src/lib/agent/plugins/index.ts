@@ -142,13 +142,8 @@ export function guardTool(name: string, ctx: ToolContext): string | undefined {
   const plugin = ensureToolIndex().get(name);
   if (!plugin) return undefined;
   if (plugin.web) {
-    if (!ctx.webEnabled)
-      return "联网工具已关闭，请直接回答或改为不联网的说明。";
-    if (!webAllowed(ctx)) {
-      return ctx.mode === "fast"
-        ? "Fast 模式不允许联网，请直接回答。"
-        : "联网工具当前不可用，请直接回答。";
-    }
+    if (!webAllowed(ctx))
+      return "当前执行策略不允许联网，联网工具不可用，请直接回答。";
   }
   return plugin.guard?.(ctx, name);
 }

@@ -130,7 +130,8 @@ export const LEGACY_REQUEST_CHARS = 60_000;
 const FRESH_INFO_RE = /最新|今天|现在|当前|最近|新闻|资讯|价格|版本|发布/;
 
 export interface DecidePolicyInput {
-  mode: ModeCompat;
+  /** 兼容字段：P4 起用户不再选档，内部默认 auto（仅影响联网深度/自建插件开关） */
+  mode?: ModeCompat;
   /** 旧语义：是否允许联网工具（AIChat 现为 mode !== "fast"） */
   webEnabled?: boolean;
   permission?: "read" | "write" | "auto";
@@ -146,15 +147,16 @@ export interface DecidePolicyInput {
 
 /** 生成一次运行的执行策略（P3：预算来自 depth） */
 export function decideTurnPolicy(input: DecidePolicyInput): ExecutionPolicy {
+  const mode = input.mode ?? "auto";
   const depth =
     input.depth ??
     (input.text
       ? classifyInput({ text: input.text, infoQuery: input.infoQuery }).depth
-      : MODE_DEPTH[input.mode]);
+      : MODE_DEPTH[mode]);
   const db = DEPTH_BUDGET[depth];
   const callsPerTurn = input.callsPerTurn ?? db.callsPerTurn;
-  const webEnabled = (input.webEnabled ?? true) && input.mode !== "fast";
-  const webDepth: WebDepth = input.mode === "deep" ? "deep" : "shallow";
+  const webEnabled = (input.webEnabled ?? true) && mode !== "fast";
+  const webDepth: WebDepth = mode === "deep" ? "deep" : "shallow";
   const webReason: WebReason = !webEnabled
     ? "noNeed"
     : input.text && FRESH_INFO_RE.test(input.text)
@@ -163,7 +165,7 @@ export function decideTurnPolicy(input: DecidePolicyInput): ExecutionPolicy {
 
   return {
     version: 1,
-    mode: input.mode,
+    mode,
     depth,
     budget: {
       turns: db.turns,
@@ -178,7 +180,7 @@ export function decideTurnPolicy(input: DecidePolicyInput): ExecutionPolicy {
     tools: {
       webEnabled,
       webDepth,
-      forge: input.mode !== "fast",
+      forge: mode !== "fast",
       write: (input.permission ?? "write") !== "read",
       budget: { toolCalls: db.toolCalls, callsPerTurn },
     },

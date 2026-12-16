@@ -5,6 +5,7 @@ import {
   loadWebSearchOn,
   saveWebSearchOn,
   loadNetMode,
+  loadLegacyDepth,
   saveNetMode,
   loadSearchSpeed,
   saveSearchSpeed,
@@ -124,6 +125,29 @@ describe("chatSettings · 网络模式（Auto/search，原 view 已整合进 sea
     localStorage.setItem("kimo_ai_net_mode", "search");
     localStorage.setItem("kimo_ai_browse_agent", "1");
     expect(loadNetMode()).toBe("search");
+  });
+});
+
+describe("chatSettings · 旧三档 → 默认深度（P4）", () => {
+  beforeEach(() => localStorage.clear());
+
+  it("从未设置过 → D2（无 UI 时的默认策略）", () => {
+    expect(loadLegacyDepth()).toBe("D2");
+  });
+  it("旧 fast → D0", () => {
+    localStorage.setItem("kimo_ai_search_speed", "fast");
+    expect(loadLegacyDepth()).toBe("D0");
+  });
+  it("旧 deep（netMode=search）→ D3", () => {
+    localStorage.setItem("kimo_ai_net_mode", "search");
+    expect(loadLegacyDepth()).toBe("D3");
+  });
+  it("旧 auto → D2，且旧 key 不被删除/改写", () => {
+    localStorage.setItem("kimo_ai_net_mode", "auto");
+    localStorage.setItem("kimo_ai_search_speed", "standard");
+    expect(loadLegacyDepth()).toBe("D2");
+    expect(localStorage.getItem("kimo_ai_net_mode")).toBe("auto");
+    expect(localStorage.getItem("kimo_ai_search_speed")).toBe("standard");
   });
 });
 

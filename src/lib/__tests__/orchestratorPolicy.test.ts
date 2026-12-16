@@ -64,7 +64,6 @@ const limits: LadderLimits = {
 describe("P3 DEPTH_BUDGET 生效", () => {
   it("D1（普通提问）：5 轮 / 8 次 / 单轮 2 / 40k 字符", () => {
     const policy = decideTurnPolicy({
-      mode: "auto",
       text: "帮我解释一下 JavaScript 闭包的应用场景",
       infoQuery: true,
     });
@@ -77,7 +76,7 @@ describe("P3 DEPTH_BUDGET 生效", () => {
       hardTokens: 300_000,
     });
     expect(policy.context.maxRequestChars).toBe(40_000);
-    expect(resolveRunLimits({ mode: "auto", policy })).toMatchObject({
+    expect(resolveRunLimits({ policy })).toMatchObject({
       turnLimit: 5,
       callLimit: 8,
       callsPerTurn: 2,
@@ -87,14 +86,13 @@ describe("P3 DEPTH_BUDGET 生效", () => {
 
   it("D3（长文任务）：20 轮 / 48 次 / 单轮 5 / 96k，收尾保留 write_artifact", () => {
     const policy = decideTurnPolicy({
-      mode: "deep",
       text: "帮我写一篇 2026 年手机盘点",
     });
     expect(policy.depth).toBe("D3");
     expect(policy.budget.turns).toBe(DEPTH_BUDGET.D3.turns);
     expect(policy.context.maxRequestChars).toBe(96_000);
     expect(policy.finalize.tools).toEqual(["write_artifact"]);
-    expect(resolveRunLimits({ mode: "deep", policy })).toMatchObject({
+    expect(resolveRunLimits({ policy })).toMatchObject({
       turnLimit: 20,
       callLimit: 48,
       callsPerTurn: 5,
@@ -104,33 +102,28 @@ describe("P3 DEPTH_BUDGET 生效", () => {
     });
   });
 
-  it("回滚路径：无 policy 时仍走旧 BUDGET，且不启用单轮/token 预算", () => {
-    expect(resolveRunLimits({ mode: "fast" })).toMatchObject({
-      turnLimit: 5,
-      callLimit: 8,
+  it("回滚路径：关闭开关（无 policy）走旧 BUDGET.auto，且不启用单轮/token 预算", () => {
+    expect(resolveRunLimits({})).toMatchObject({
+      turnLimit: 10,
+      callLimit: 20,
       callsPerTurn: 0,
       maxRequestChars: 60_000,
       softTokens: 0,
       hardTokens: 0,
       finalizeTools: [],
     });
-    expect(resolveRunLimits({ mode: "deep" })).toMatchObject({
-      turnLimit: 16,
-      callLimit: 36,
-    });
   });
 
   it("显式 maxTurns / contextMaxChars 优先于 policy", () => {
     const policy = decideTurnPolicy({
-      mode: "auto",
       text: "帮我解释一下 JavaScript 闭包的应用场景",
       infoQuery: true,
     });
     expect(
-      resolveRunLimits({ mode: "auto", policy, maxTurns: 2 }).turnLimit,
+      resolveRunLimits({ policy, maxTurns: 2 }).turnLimit,
     ).toBe(2);
     expect(
-      resolveRunLimits({ mode: "auto", policy, contextMaxChars: 12_000 })
+      resolveRunLimits({ policy, contextMaxChars: 12_000 })
         .maxRequestChars,
     ).toBe(12_000);
   });
@@ -138,18 +131,18 @@ describe("P3 DEPTH_BUDGET 生效", () => {
 
 describe("P3 单轮上限 callsPerTurn", () => {
   it("默认按深度：D1=2、D2=4、D3=5", () => {
-    expect(decideTurnPolicy({ mode: "auto", depth: "D1" }).budget.callsPerTurn).toBe(2);
-    expect(decideTurnPolicy({ mode: "auto", depth: "D2" }).budget.callsPerTurn).toBe(4);
-    expect(decideTurnPolicy({ mode: "auto", depth: "D3" }).budget.callsPerTurn).toBe(5);
+    expect(decideTurnPolicy({ depth: "D1" }).budget.callsPerTurn).toBe(2);
+    expect(decideTurnPolicy({ depth: "D2" }).budget.callsPerTurn).toBe(4);
+    expect(decideTurnPolicy({ depth: "D3" }).budget.callsPerTurn).toBe(5);
   });
 
   it("可通过 decideTurnPolicy 覆盖，0 = 不限", () => {
     expect(
-      decideTurnPolicy({ mode: "auto", depth: "D1", callsPerTurn: 0 }).budget
+      decideTurnPolicy({ depth: "D1", callsPerTurn: 0 }).budget
         .callsPerTurn,
     ).toBe(0);
     expect(
-      decideTurnPolicy({ mode: "auto", depth: "D1", callsPerTurn: 9 }).budget
+      decideTurnPolicy({ depth: "D1", callsPerTurn: 9 }).budget
         .callsPerTurn,
     ).toBe(9);
   });
@@ -217,7 +210,7 @@ describe("P3 收尾阶梯 decideLadder", () => {
 
 describe("P3 升级/降级（withDepth）", () => {
   it("升级：预算与上下文一起抬高", () => {
-    const p = decideTurnPolicy({ mode: "auto", depth: "D1" });
+    const p = decideTurnPolicy({ depth: "D1" });
     const up = withDepth(p, "D2");
     expect(up.budget.turns).toBe(DEPTH_BUDGET.D2.turns);
     expect(up.context.maxRequestChars).toBe(DEPTH_BUDGET.D2.maxRequestChars);
@@ -225,7 +218,7 @@ describe("P3 升级/降级（withDepth）", () => {
   });
 
   it("降级：深度与预算回落", () => {
-    const p = decideTurnPolicy({ mode: "deep", depth: "D3" });
+    const p = decideTurnPolicy({ depth: "D3" });
     const down = withDepth(p, "D0");
     expect(down.budget.toolCalls).toBe(0);
     expect(down.budget.callsPerTurn).toBe(1);
@@ -235,13 +228,12 @@ describe("P3 升级/降级（withDepth）", () => {
 describe("P3 trace 与开关", () => {
   it("toPolicyTrace 记录预算、深度、收尾原因；回滚时为空", () => {
     const policy = decideTurnPolicy({
-      mode: "auto",
       text: "帮我解释一下 JavaScript 闭包的应用场景",
       infoQuery: true,
     });
     const trace = toPolicyTrace({
       policy,
-      limits: resolveRunLimits({ mode: "auto", policy }),
+      limits: resolveRunLimits({ policy }),
       finalize: { ladder: "L2", reason: "budgetTokensSoft" },
       tokens: 1234,
     });
@@ -269,7 +261,7 @@ describe("P3 runner：预算与收尾实际生效", () => {
       .fn()
       .mockResolvedValueOnce(sse([TOOL_CALL_CHUNK, '{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}']));
     vi.stubGlobal("fetch", fetchMock);
-    const policy = decideTurnPolicy({ mode: "auto", depth: "D1" });
+    const policy = decideTurnPolicy({ depth: "D1" });
     const res = await runAgentTurn({
       cfg,
       systemPrompt: "",
@@ -280,8 +272,6 @@ describe("P3 runner：预算与收尾实际生效", () => {
       toolContext: {
         pageId: 1,
         sessionId: "p3-turns",
-        mode: "auto",
-        webEnabled: true,
         policy: policy.tools,
       },
     });
@@ -295,7 +285,7 @@ describe("P3 runner：预算与收尾实际生效", () => {
       sse(['{"choices":[{"delta":{"content":"答"},"finish_reason":"stop"}]}', usageChunk(400)]),
     );
     vi.stubGlobal("fetch", fetchMock);
-    const policy = decideTurnPolicy({ mode: "auto", depth: "D1" });
+    const policy = decideTurnPolicy({ depth: "D1" });
     const res = await runAgentTurn({
       cfg,
       systemPrompt: "",
@@ -309,8 +299,6 @@ describe("P3 runner：预算与收尾实际生效", () => {
       toolContext: {
         pageId: 1,
         sessionId: "p3-hard",
-        mode: "auto",
-        webEnabled: true,
         policy: policy.tools,
       },
     });
@@ -326,7 +314,7 @@ describe("P3 runner：预算与收尾实际生效", () => {
       .mockResolvedValueOnce(sse([TOOL_CALL_CHUNK, usageChunk(120)]))
       .mockResolvedValueOnce(sse([textStopChunk]));
     vi.stubGlobal("fetch", fetchMock);
-    const policy = decideTurnPolicy({ mode: "auto", depth: "D1" });
+    const policy = decideTurnPolicy({ depth: "D1" });
     const res = await runAgentTurn({
       cfg,
       systemPrompt: "",
@@ -340,8 +328,6 @@ describe("P3 runner：预算与收尾实际生效", () => {
       toolContext: {
         pageId: 1,
         sessionId: "p3-soft",
-        mode: "auto",
-        webEnabled: true,
         policy: policy.tools,
       },
     });
@@ -360,7 +346,7 @@ describe("P3 runner：预算与收尾实际生效", () => {
       .mockResolvedValueOnce(sse([TOOL_CALL_CHUNK, TEXT_TOOL_CALL_STOP]))
       .mockResolvedValueOnce(sse([textStopChunk]));
     vi.stubGlobal("fetch", fetchMock);
-    const policy = decideTurnPolicy({ mode: "deep", depth: "D3" });
+    const policy = decideTurnPolicy({ depth: "D3" });
     const res = await runAgentTurn({
       cfg,
       systemPrompt: "",
@@ -374,8 +360,6 @@ describe("P3 runner：预算与收尾实际生效", () => {
       toolContext: {
         pageId: 1,
         sessionId: "p3-l3",
-        mode: "deep",
-        webEnabled: true,
         policy: policy.tools,
       },
     });
@@ -399,7 +383,7 @@ describe("P3 runner：预算与收尾实际生效", () => {
       ]),
     );
     vi.stubGlobal("fetch", fetchMock);
-    const policy = decideTurnPolicy({ mode: "auto", depth: "D1" });
+    const policy = decideTurnPolicy({ depth: "D1" });
     const res = await runAgentTurn({
       cfg,
       systemPrompt: "",
@@ -410,8 +394,6 @@ describe("P3 runner：预算与收尾实际生效", () => {
       toolContext: {
         pageId: 1,
         sessionId: "p3-upgrade",
-        mode: "auto",
-        webEnabled: true,
         policy: policy.tools,
       },
     });
@@ -446,8 +428,6 @@ describe("P3 runner：预算与收尾实际生效", () => {
       toolContext: {
         pageId: 1,
         sessionId: "p3-rollback",
-        mode: "auto",
-        webEnabled: true,
       },
     });
     expect(res.transitions).toEqual([]);
