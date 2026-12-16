@@ -14,9 +14,15 @@
   --color-sunken: #efede5;
   --color-line: #e7e4db;
   --color-line-strong: #d5d1c6;
+  /* 可交互控件边界：装饰线 line 只有 1.18:1，表单/开关必须用这一档（WCAG 1.4.11 ≥3:1） */
+  --color-border-control: #8f8d86;
   --color-fg: #2c2e2b;
-  --color-fg-muted: #7c7e77;
-  --color-accent: #657561;
+  /* 文字三层：fg 12.7:1 / muted 5.8:1 / faint 4.9:1（均 ≥ AA 4.5:1）
+     旧值 #7c7e77 只有 3.80:1，是全站 306 处小字不达标的根因。 */
+  --color-fg-muted: #5f615a;
+  --color-fg-faint: #6b6c66;
+  /* 强调色：旧 #657561 在 accent-soft 上仅 3.97:1，收紧到 4.59:1 */
+  --color-accent: #5c6b58;
   --color-accent-soft: #e2e9e0;
   --color-lavender: #e8e5ed;
   --color-sand: #eee4d9;
@@ -25,6 +31,9 @@
   --color-success: #5c8068;
   --color-warning: #b0853f;
   --color-danger: #9b6961;
+  /* 语义色的文字档：图标/边框用上面三档（≥3:1），文字必须用下面两档（≥4.5:1） */
+  --color-success-strong: #4a6b56;
+  --color-warning-strong: #8a6420;
 
   --radius-sm: 8px;
   --radius-control: 12px;
@@ -48,8 +57,10 @@
   --color-sunken: #2a312c;
   --color-line: #333b35;
   --color-line-strong: #46514a;
+  --color-border-control: #7a7c72;
   --color-fg: #efeee8;
-  --color-fg-muted: #a3aba3;
+  --color-fg-muted: #b4bcb4;
+  --color-fg-faint: #a3aba3;
   --color-accent: #a8b8a0;
   --color-accent-soft: #303a33;
   --color-lavender: #34323c;
@@ -59,6 +70,8 @@
   --color-success: #8fb99b;
   --color-warning: #d0a86a;
   --color-danger: #d09a91;
+  --color-success-strong: #9dc4a8;
+  --color-warning-strong: #e0bd85;
 
   --shadow-soft:
     0 1px 2px rgba(0, 0, 0, 0.24), 0 12px 32px -20px rgba(0, 0, 0, 0.55);
@@ -81,6 +94,19 @@
   --dur-quick: 160ms;
   --dur-base: 240ms;
   --dur-slow: 360ms;
+  /* 按压是非对称的：进快出慢（90 / 230），换手感的唯一来源 */
+  --dur-press-in: 90ms;
+  --dur-press-out: 230ms;
+
+  /* 层级阶梯：只允许这 7 档，新增浮层必须复用，禁止再出现 z-[71]/z-[80] 这类特例 */
+  --z-base: 0;
+  --z-sticky: 10;
+  --z-content: 20;
+  --z-dropdown: 30;
+  --z-backdrop: 40;
+  --z-modal: 50;
+  --z-popover: 60;
+  --z-toast: 70;
 
   /* 代码与代码块：暖褐 + 深林绿，替代刺眼的品红 / 藏蓝 */
   --color-code: #8a5f50;

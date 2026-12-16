@@ -294,6 +294,8 @@ interface Message {
   studyCards?: StudyChatCardRef[];
   /** 生成失败：在原消息位置展示错误与重试入口（不参与 AI 上下文） */
   error?: boolean;
+  /** 失败归类：鉴权失败时错误块直接给「打开设置」 */
+  errorKind?: ChatErrorKind;
 }
 
 /**
@@ -301,6 +303,7 @@ interface Message {
  * 它们由 toolCalls 小卡片承载展示，避免在消息里露出原始标记。
  */
 import { stripToolCmds } from "../lib/toolCmds";
+import { describeChatError, type ChatErrorKind } from "../lib/chatError";
 // 性能优化：低性能设备检测 + 流式更新节流（同一帧/短窗口内合并多次 chunk 更新）
 import {
   createStreamThrottle,
@@ -380,7 +383,7 @@ const LoreLoadingCard = memo(function LoreLoadingCard({
         <p className="text-sm font-medium text-gray-700 dark:text-gray-200">
           正在为「{modelName}」深度整理角色设定…
         </p>
-        <p className="mt-0.5 text-[11px] leading-relaxed text-gray-400">
+        <p className="mt-0.5 text-xs leading-relaxed text-fg-faint">
           将结合网络搜索资料与深度思考，生成完整的人物世界观·人格档案（世界观 /
           性格 / 人物资料 / 朋友关系），期间暂不能发送消息
         </p>
@@ -543,6 +546,7 @@ const MessageItem = memo(function MessageItem({
   collapsible,
   bubble,
   onRetry,
+  onOpenSettings,
   choiceOptions,
   onChooseOption,
 }: {
@@ -573,6 +577,8 @@ const MessageItem = memo(function MessageItem({
   bubble?: boolean;
   /** 失败消息的重试入口 */
   onRetry?: (index: number) => void;
+  /** 失败消息的「打开设置」入口（仅鉴权类失败出现） */
+  onOpenSettings?: () => void;
   /** 最近一条助手消息给出的结构化选项（点击等同发送选项字母） */
   choiceOptions?: ChoiceOption[];
   onChooseOption?: (id: string) => void;
@@ -610,19 +616,21 @@ const MessageItem = memo(function MessageItem({
         }`}
       >
         {m.role === "assistant" ? (
-          <CollapsibleBody enabled={!!collapsible} streaming={isStreamingMsg}>
-            <div className="chat-md">
-              {isStreamingMsg ? (
-                /* 流式进行中：纯文本渲染（跳过 Markdown 解析/语法高亮），完成后切回 Markdown */
-                <span className="whitespace-pre-wrap">
-                  {stripToolCmds(stripEmotionTag(m.content))}
-                  <span className="stream-caret" aria-hidden="true" />
-                </span>
-              ) : (
-                <MarkdownContent content={m.content} fallback="" />
-              )}
-            </div>
-          </CollapsibleBody>
+          m.error ? null : (
+            <CollapsibleBody enabled={!!collapsible} streaming={isStreamingMsg}>
+              <div className="chat-md">
+                {isStreamingMsg ? (
+                  /* 流式进行中：纯文本渲染（跳过 Markdown 解析/语法高亮），完成后切回 Markdown */
+                  <span className="whitespace-pre-wrap">
+                    {stripToolCmds(stripEmotionTag(m.content))}
+                    <span className="stream-caret" aria-hidden="true" />
+                  </span>
+                ) : (
+                  <MarkdownContent content={m.content} fallback="" />
+                )}
+              </div>
+            </CollapsibleBody>
+          )
         ) : (
           <>
             {m.attachments && m.attachments.length > 0 && (
@@ -630,7 +638,7 @@ const MessageItem = memo(function MessageItem({
                 {m.attachments.map((a) => (
                   <span
                     key={a.id}
-                    className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-2 py-1 text-[11px] font-medium text-blue-700 dark:border-blue-800 dark:bg-blue-900/30 dark:text-blue-300"
+                    className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-2 py-1 text-xs font-medium text-blue-700 dark:border-blue-800 dark:bg-blue-900/30 dark:text-blue-300"
                     title={a.content.slice(0, 200)}
                   >
                     <svg
@@ -667,7 +675,7 @@ const MessageItem = memo(function MessageItem({
                   type="button"
                   disabled={busy}
                   onClick={() => onChooseOption?.(option.id)}
-                  className="inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 text-[11px] font-medium text-fg-muted transition duration-150 hover:border-accent/50 hover:text-accent active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg-muted transition duration-[var(--dur-quick)] hover:border-accent/50 hover:text-accent active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <span className="font-semibold">{option.id}</span>
                   <span className="max-w-[24ch] truncate">{option.label}</span>
@@ -680,7 +688,7 @@ const MessageItem = memo(function MessageItem({
         {m.role === "assistant" &&
           !isStreamingMsg &&
           sourceLinks.length >= 2 && (
-            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] leading-4 text-fg-muted">
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs leading-4 text-fg-faint">
               <span>来源</span>
               {sourceLinks.map((l) => (
                 <a
@@ -713,31 +721,67 @@ const MessageItem = memo(function MessageItem({
           </div>
         )}
 
-        {/* 生成失败：错误直接留在原消息位置，附带重试入口 */}
+        {/* 生成失败：结构化错误块（一句事实 + 可执行动作），不再上屏接口原文 */}
         {m.role === "assistant" && m.error && (
-          <div className="mt-1.5 flex items-center gap-2">
-            <button
-              onClick={() => onRetry?.(index)}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-1 text-[11px] font-medium text-fg-muted transition duration-150 hover:text-fg active:scale-[0.98]"
+          <div
+            role="alert"
+            className="flex flex-wrap items-start gap-2 rounded-control border border-danger/25 bg-danger/[0.06] px-3 py-2"
+          >
+            <svg
+              className="mt-[3px] h-3.5 w-3.5 shrink-0 text-danger"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
             >
-              <svg
-                className="h-3 w-3"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 8v5M12 16h.01" />
+            </svg>
+            <div className="min-w-0 flex-1">
+              <p className="text-[13px] leading-relaxed text-fg">{m.content}</p>
+              <p className="mt-0.5 text-xs leading-relaxed text-fg-faint">
+                {m.errorKind === "auth"
+                  ? "到设置里重新填写 Key，或改用其他模型服务商"
+                  : m.errorKind === "network"
+                    ? "检查网络或代理后重试"
+                    : "可以稍后重试，或检查设置里的模型配置"}
+              </p>
+            </div>
+            <div className="flex w-full justify-end gap-1.5 sm:w-auto">
+              {m.errorKind === "auth" && onOpenSettings && (
+                <button
+                  type="button"
+                  onClick={onOpenSettings}
+                  className="inline-flex h-7 cursor-pointer items-center rounded-control border border-border-control bg-surface px-2.5 text-xs font-medium text-fg transition-colors duration-[var(--dur-quick)] hover:bg-sunken"
+                >
+                  打开设置
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => onRetry?.(index)}
+                className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-control bg-brand px-2.5 text-xs font-medium text-on-brand transition-[opacity,transform] duration-[var(--dur-quick)] hover:opacity-90 active:scale-[0.98]"
               >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M16.023 9.348h4.992V4.356m-1.468 10.575a7.5 7.5 0 11-2.02-5.152"
-                />
-              </svg>
-              重试
-            </button>
-            <span className="text-[10px] text-fg-muted/70">
-              这次没有生成成功
-            </span>
+                <svg
+                  className="h-3 w-3"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  aria-hidden="true"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M16.023 9.348h4.992V4.356m-1.468 10.575a7.5 7.5 0 11-2.02-5.152"
+                  />
+                </svg>
+                重试
+              </button>
+            </div>
           </div>
         )}
 
@@ -942,7 +986,7 @@ const SearchStatusLine = memo(function SearchStatusLine({
   count?: number;
 }) {
   return (
-    <div className="flex items-center gap-1.5 py-1.5 text-[11px] leading-4 text-fg-muted sm:pl-11">
+    <div className="flex items-center gap-1.5 py-1.5 text-xs leading-4 text-fg-muted sm:pl-11">
       <svg
         className="h-3 w-3 shrink-0 animate-spin"
         viewBox="0 0 24 24"
@@ -1016,7 +1060,7 @@ const GeneratingBubble = memo(function GeneratingBubble({
           <span className="typing-dot" />
           <span className="typing-dot" />
         </span>
-        <span className="text-[10.5px] leading-4 text-fg-muted/75">
+        <span className="text-xs leading-4 text-fg-faint">
           {label}
         </span>
       </div>
@@ -2671,6 +2715,12 @@ export function AIChat({
     [activeId, persistSessions],
   );
 
+  /** 打开设置页：错误块、状态栏等处的统一入口（设置已迁到侧边栏独立页面） */
+  const openSettingsPage = useCallback(() => {
+    setMainView("settings");
+    setAgentOpen(false);
+  }, []);
+
   /** 失败消息重试：原地移除错误消息，复用原用户消息重新生成（不重复插入用户气泡） */
   const retryAssistant = useCallback(
     (index: number) => {
@@ -3571,6 +3621,8 @@ export function AIChat({
     let agentRunId = "";
     /** 本轮是否生成失败：失败消息保留在原位并展示重试入口 */
     let failed = false;
+    /** 失败归类（鉴权/额度/网络…）：决定错误块是否给「打开设置」入口 */
+    let errorKind: ChatErrorKind | undefined;
     /** 本轮实际执行过的工具名（双通道去重依据） */
     const ranTools = new Set<string>();
     try {
@@ -3777,9 +3829,11 @@ export function AIChat({
         } else if (res.errorMessage) {
           const blocked = isContentBlocked(new Error(res.errorMessage));
           failed = !blocked;
+          const info = describeChatError(new Error(res.errorMessage));
+          errorKind = info.kind;
           reply = blocked
             ? "这个话题涉及敏感或违规内容，我这边不太方便搜索和展示，咱们换个话题聊聊吧。"
-            : `错误：${res.errorMessage}`;
+            : info.title;
           agentUsed = true;
         }
       }
@@ -3822,7 +3876,11 @@ export function AIChat({
           "这个话题涉及敏感或违规内容，我这边不太方便搜索和展示，咱们换个话题聊聊吧。";
       } else {
         failed = true;
-        reply = `错误：${e instanceof Error ? e.message : "请求失败"}`;
+        // 技术原文（网关 JSON / request_id）只进控制台，不给用户看
+        const info = describeChatError(e);
+        errorKind = info.kind;
+        console.error("[chat] 生成失败", e);
+        reply = info.title;
       }
     } finally {
       if (abortRef.current === ctrl) abortRef.current = null;
@@ -3848,7 +3906,9 @@ export function AIChat({
     const assistantTurnId = previousUser?.turnId || turn.turnId;
     updateActive((prev) => {
       const last = prev[prev.length - 1];
-      const patch = failed ? { error: true as const } : { error: undefined };
+      const patch = failed
+        ? { error: true as const, errorKind }
+        : { error: undefined, errorKind: undefined };
       return last && last.role === "assistant"
         ? [
             ...prev.slice(0, -1),
@@ -4867,11 +4927,11 @@ export function AIChat({
                   createPortal(
                     <>
                       <div
-                        className="fixed inset-0 z-[70]"
+                        className="fixed inset-0 z-[var(--z-backdrop)]"
                         onClick={() => setBotMenuOpen(false)}
                       />
                       <div
-                        className="fixed z-[71] w-60 overflow-hidden rounded-card border border-line bg-surface py-1.5 shadow-float animate-[kpop_0.2s_var(--ease-soft)]"
+                        className="fixed z-[var(--z-popover)] w-60 overflow-hidden rounded-card border border-line bg-surface py-1.5 shadow-float animate-[kpop_0.2s_var(--ease-soft)]"
                         style={{ left: botMenuPos.left, top: botMenuPos.top }}
                       >
                         {bots.map((b) => (
@@ -4921,7 +4981,7 @@ export function AIChat({
                               : Number(e.target.value),
                           )
                         }
-                        className="rounded-control border border-line bg-sunken px-2 py-1 text-[11px] text-fg-muted outline-none transition hover:text-fg"
+                        className="rounded-control border border-border-control bg-surface px-2 py-1 text-xs text-fg outline-none transition hover:border-fg-faint"
                       >
                         <option value="">默认</option>
                         {allPrompts.map((p, i) => (
@@ -5108,7 +5168,7 @@ export function AIChat({
                         <p className="text-[13px] text-fg-muted">
                           和 {config.botName || "Lumia"} 说点什么
                         </p>
-                        <p className="text-[11px] text-fg-muted/70">
+                        <p className="text-xs text-fg-faint">
                           角色已经在这里了，随时可以开始
                         </p>
                       </div>
@@ -5174,6 +5234,7 @@ export function AIChat({
                             collapsible={live2dImmersive}
                             bubble={live2dImmersive}
                             onRetry={retryAssistant}
+                            onOpenSettings={openSettingsPage}
                             sessionId={activeId}
                             choiceOptions={
                               pendingChoiceForUi &&
@@ -5216,7 +5277,7 @@ export function AIChat({
                           setAgentTab("artifacts");
                           setAgentOpen(true);
                         }}
-                        className="inline-flex items-center gap-1 py-1 text-[11px] text-fg-muted transition hover:text-accent"
+                        className="inline-flex items-center gap-1 py-1 text-xs text-fg-muted transition hover:text-accent"
                       >
                         <svg
                           className="h-3 w-3"
@@ -5500,7 +5561,7 @@ export function AIChat({
           </div>
           {/* 手机沉浸不展示键盘快捷键提示，把垂直空间留给角色与消息 */}
           {!live2dImmersive && (
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1 text-[10.5px] leading-4 text-fg-muted/70">
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1 text-xs leading-4 text-fg-faint">
               <span className="shrink-0">Shift+Enter 换行 · AI 生成内容仅供参考</span>
               <PowerlineFooter
                 model={effCfg.model}
@@ -5580,7 +5641,7 @@ export function AIChat({
         </button>
         </div>
         {syncStatus.state === "syncing" && (
-          <div className="mt-2 flex items-center justify-center gap-1.5 rounded-control bg-surface px-3 py-1.5 text-[11px] text-fg-muted">
+          <div className="mt-2 flex items-center justify-center gap-1.5 rounded-control bg-surface px-3 py-1.5 text-xs text-fg-muted">
             <svg
               className="h-3 w-3 animate-spin text-warning"
               viewBox="0 0 24 24"
@@ -5684,7 +5745,7 @@ export function AIChat({
           !sessions.some((s) =>
             s.title.toLowerCase().includes(wsQuery.trim().toLowerCase()),
           ) && (
-            <p className="px-2 py-8 text-center text-[11px] text-fg-muted/70">
+            <p className="px-2 py-8 text-center text-xs text-fg-faint">
               没有匹配的会话
             </p>
           )}
@@ -5877,7 +5938,7 @@ export function AIChat({
       {/* 底部：主题 + 站点名，固定在安全区上方 */}
       <div className="shrink-0 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-1">
         {dailyLimit > 0 && (
-          <div className="mb-1 flex items-center justify-between px-2 text-[10px] text-fg-muted/80">
+          <div className="mb-1 flex items-center justify-between px-2 text-xs text-fg-faint">
             <span>额度</span>
             <span className="tabular-nums">
               {dailyRemaining}/{dailyLimit}
@@ -5946,10 +6007,10 @@ export function AIChat({
         </div>
         {/* 品牌与免责声明：单行紧凑，降低权重 */}
         <div className="mt-2 flex items-center justify-between gap-2 px-1">
-          <span className="truncate text-[10.5px] font-medium text-fg-muted/80">
+          <span className="truncate text-xs font-medium text-fg-muted">
             Lumia Chat
           </span>
-          <span className="shrink-0 text-[9px] text-fg-muted/50">
+          <span className="shrink-0 text-xs text-fg-faint">
             AI 生成仅供参考
           </span>
         </div>
@@ -6167,14 +6228,14 @@ export function AIChat({
         createPortal(
           <>
             <div
-              className="fixed inset-0 z-[80]"
+              className="fixed inset-0 z-[var(--z-backdrop)]"
               onClick={() => setSessionMenu(null)}
               aria-hidden
             />
             <div
               role="menu"
               aria-label="会话操作"
-              className="fixed z-[81] w-[152px] overflow-hidden rounded-card border border-line bg-surface p-1 shadow-float animate-[kpop_0.16s_var(--ease-soft)]"
+              className="fixed z-[var(--z-popover)] w-[152px] overflow-hidden rounded-card border border-line bg-surface p-1 shadow-float animate-[kpop_0.16s_var(--ease-soft)]"
               style={{ left: sessionMenu.left, top: sessionMenu.top }}
             >
               <button
@@ -6265,7 +6326,7 @@ export function AIChat({
       {storageError && (
         <div
           role="alert"
-          className="fixed inset-x-3 top-3 z-[60] mx-auto max-w-xl rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 shadow-lg dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100"
+          className="fixed inset-x-3 top-3 z-[var(--z-toast)] mx-auto max-w-xl rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 shadow-lg dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100"
         >
           <div className="flex items-start gap-3">
             <span className="flex-1">
