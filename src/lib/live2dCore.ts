@@ -87,6 +87,11 @@ export function loadModel(name: string): Promise<void> {
   return ensureImpl().then((mod) => mod.loadModel(name));
 }
 
+/** 是否已有可显示的模型帧（实现未就绪时为 false） */
+export function hasRenderedModel(): boolean {
+  return impl?.hasRenderedModel() ?? false;
+}
+
 export function attach(container: HTMLElement): void {
   attachedEl = container;
   if (impl) impl.attach(container);

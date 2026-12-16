@@ -7,13 +7,14 @@ import {
   attach,
   detach,
   getState,
+  hasRenderedModel,
   loadModel,
   setLive2dVerticalCenter,
   subscribe,
   type Live2dCoreState,
 } from "../lib/live2dCore";
 import { resolveLive2dModel } from "../lib/live2d";
-import { Live2DLoading } from "./Live2DLoading";
+import { Live2DLoading, Live2DSwitching } from "./Live2DLoading";
 
 export function Live2DBackground() {
   // 注意：独立版 lumia-chat 没有挂 SiteProvider，useSite() 的 loaded 永远是 false，
@@ -21,11 +22,17 @@ export function Live2DBackground() {
   const { settings } = useSite();
   const ref = useRef<HTMLDivElement>(null);
   const [core, setCore] = useState<Live2dCoreState>(() => getState());
+  /** 是否已有可显示帧：首次加载才用整块占位，切换角色保留画面 */
+  const [hasFrame, setHasFrame] = useState(() => hasRenderedModel());
 
   useEffect(() => {
     const unsub = subscribe(() => setCore(getState()));
     return unsub;
   }, []);
+
+  useEffect(() => {
+    if (core.status === "ready") setHasFrame(true);
+  }, [core.status]);
 
   useEffect(() => {
     const el = ref.current;
@@ -63,20 +70,41 @@ export function Live2DBackground() {
           />
         )}
         {core.status === "error" ? (
-          /* 加载失败：不再无限显示“正在召唤角色”，给出柔和提示 + 重试 */
-          <div className="pointer-events-auto absolute inset-0 z-[var(--z-content)] flex flex-col items-center justify-center gap-3 animate-[kfade_0.2s_ease-out] bg-bg/95">
-            <p className="text-sm text-fg-muted">
-              {core.error || "角色加载失败"}
-            </p>
-            <button
-              onClick={retry}
-              className="rounded-lg border border-line bg-surface px-3 py-1.5 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg"
-            >
-              点击重试
-            </button>
-          </div>
+          core.poster ? (
+            /* 失败但已有立绘兜底：立绘保持可见，错误提示收到底部，不遮挡画面 */
+            <div className="pointer-events-none absolute inset-x-0 bottom-3 z-[var(--z-content)] flex justify-center px-3">
+              <span className="pointer-events-auto inline-flex max-w-full items-center gap-2 rounded-full border border-line bg-surface/95 px-3 py-1.5 text-xs text-fg-muted shadow-soft backdrop-blur">
+                <span className="truncate">
+                  {core.error || "角色加载失败"}
+                </span>
+                <button
+                  onClick={retry}
+                  className="shrink-0 rounded-full border border-border-control px-2 py-0.5 text-xs text-fg transition hover:bg-sunken"
+                >
+                  重试
+                </button>
+              </span>
+            </div>
+          ) : (
+            /* 无立绘可兜底：居中失败态 + 重试 */
+            <div className="pointer-events-auto absolute inset-0 z-[var(--z-content)] flex flex-col items-center justify-center gap-3 animate-[kfade_0.2s_ease-out] bg-bg/95">
+              <p className="text-sm text-fg-muted">
+                {core.error || "角色加载失败"}
+              </p>
+              <button
+                onClick={retry}
+                className="rounded-lg border border-line bg-surface px-3 py-1.5 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg"
+              >
+                点击重试
+              </button>
+            </div>
+          )
         ) : core.status !== "ready" && !core.degraded ? (
-          <Live2DLoading text="正在召唤角色…" />
+          hasFrame ? (
+            <Live2DSwitching />
+          ) : (
+            <Live2DLoading text="正在召唤角色…" />
+          )
         ) : null}
       </div>
     </div>

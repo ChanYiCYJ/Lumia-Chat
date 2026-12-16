@@ -3,11 +3,12 @@
 // 状态角标只放在对话页；本 tab 仅显示角色 + 一个自然的换角色卡片。
 import { useEffect, useRef, useState } from "react";
 import { useSite } from "../lib/site";
-import { Live2DLoading } from "./Live2DLoading";
+import { Live2DLoading, Live2DSwitching } from "./Live2DLoading";
 import {
   attach,
   detach,
   getState,
+  hasRenderedModel,
   loadModel,
   subscribe,
   type Live2dCoreState,
@@ -115,6 +116,8 @@ export function Live2DStage({ enabled = true }: { enabled?: boolean }) {
   const { settings } = useSite();
   const containerRef = useRef<HTMLDivElement>(null);
   const [core, setCore] = useState<Live2dCoreState>(() => getState());
+  /** 是否已经有可显示的模型帧：区分「首次加载」与「切换角色」，切换时不再用整块加载态盖住角色 */
+  const [hasFrame, setHasFrame] = useState(() => hasRenderedModel());
   /** 角色/资料下拉面板开关 */
   const [panelOpen, setPanelOpen] = useState(false);
   /** 下拉面板内容：char=选择角色 / lore=角色资料 */
@@ -151,6 +154,11 @@ export function Live2DStage({ enabled = true }: { enabled?: boolean }) {
     const unsub = subscribe(() => setCore(getState()));
     return unsub;
   }, []);
+
+  // 首次渲染出角色后记住：后续切换角色只用轻量提示，不再整块遮罩
+  useEffect(() => {
+    if (core.status === "ready") setHasFrame(true);
+  }, [core.status]);
 
   // 挂载 canvas + 首次加载模型；卸载 detach（单例 app 保留避免重载）
   // 依赖含 enabled：关闭再打开（enabled 切换）时重新 attach，否则 canvas 不会挂回容器导致空白
@@ -268,9 +276,15 @@ export function Live2DStage({ enabled = true }: { enabled?: boolean }) {
         ref={containerRef}
         className="relative m-2 min-h-0 min-w-0 flex-1 overflow-hidden rounded-card border border-line/60 bg-gradient-to-b from-surface via-sunken to-sunken"
       >
-        {core.status === "loading" && !core.degraded && (
+        {core.status === "loading" && !core.degraded && !hasFrame && (
           <Live2DLoading
             text={isAuto ? "正在随机挑选角色…" : "正在加载角色…"}
+          />
+        )}
+        {/* 切换角色：保留上一帧角色，仅给一个不遮挡画面的状态提示 */}
+        {core.status === "loading" && !core.degraded && hasFrame && (
+          <Live2DSwitching
+            text={isAuto ? "正在随机挑选角色…" : "正在切换角色…"}
           />
         )}
         {/* 静态立绘兜底：加载失败 / WebGL 上下文丢失时立刻出图（贴图已在 HTTP 缓存，无额外请求） */}
