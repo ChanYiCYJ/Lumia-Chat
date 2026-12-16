@@ -164,14 +164,17 @@ import {
   type ArtifactKind,
   type BrowseArtifactInput,
 } from "../lib/artifacts";
-import { runAgentTurn } from "../lib/agent/piRunner";
+import { resolveRunLimits, runAgentTurn } from "../lib/agent/piRunner";
+import type { RunAgentResult } from "../lib/agent/piRunner";
 import {
   completeShadow,
   decideTurnPolicy,
   isOrchestratorV2Enabled,
+  loadCallsPerTurnOverride,
   looksEmptyResult,
   planShadow,
   toContextTrace,
+  toPolicyTrace,
 } from "../lib/agent/orchestrator";
 import { toolUi } from "../lib/agent/piTools";
 import { getToolSupport, markToolSupport } from "../lib/agent/capability";
@@ -3590,6 +3593,7 @@ export function AIChat({
           webEnabled: searchMode !== "fast",
           text: t,
           depth: shadowPlan.depth,
+          callsPerTurn: loadCallsPerTurnOverride(),
         })
       : undefined;
     // 原生工具调用通道（pi-agent-core）：默认开启，模型不支持 tools 时自动回退旧 [TAG:] 通道
@@ -3607,6 +3611,8 @@ export function AIChat({
     /** P1 Shadow 运行观测：只累加信号，不参与任何判定 */
     const shadowObs = { toolErrors: 0, emptyResults: 0 };
     const shadowStats = { turns: 0, toolCalls: 0, tokens: 0 };
+    /** P3：本次运行实际触发的收尾阶梯（由 runner 回传） */
+    let runFinalize: RunAgentResult["finalize"];
     try {
       beginStreaming();
       if (nativeEnabled) {
@@ -3798,6 +3804,7 @@ export function AIChat({
         shadowStats.turns = res.turns;
         shadowStats.toolCalls = res.toolCalls;
         shadowStats.tokens = res.usage.totalTokens;
+        runFinalize = res.finalize;
         // 记录运行结果；模型不支持 tools 时本轮回退旧通道，交由后续逻辑收尾
         if (!res.toolsUnsupported) {
           finishCheckpoint(
@@ -3925,6 +3932,10 @@ export function AIChat({
       answerText: reply,
     });
     if (import.meta.env.DEV) console.debug("[shadow]", shadowTrace);
+    // P3：把本次实际生效的预算与收尾原因一并落盘（回滚时 executionPolicy 为 undefined）
+    const policyLimits = executionPolicy
+      ? resolveRunLimits({ mode: searchMode, policy: executionPolicy })
+      : undefined;
     // 轮次收尾：把助手消息、Agent runId 与上下文 trace 落盘，供刷新/重试后追溯
     completeTurn(turn, {
       assistantMessageId,
@@ -3933,6 +3944,12 @@ export function AIChat({
       contextTrace: {
         ...recentContext.trace,
         ...toContextTrace(shadowTrace),
+        ...toPolicyTrace({
+          policy: executionPolicy,
+          limits: policyLimits,
+          finalize: runFinalize,
+          tokens: shadowStats.tokens,
+        }),
         selectedOptionId: selectedChoice?.id ?? null,
         pendingChoice: applicableChoice?.sourceMessageId ?? null,
       },

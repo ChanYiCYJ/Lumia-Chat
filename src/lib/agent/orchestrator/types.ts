@@ -60,6 +60,19 @@ export interface ClassifyResult {
 /** 收尾阶梯（P1 只写进 trace） */
 export type FinalizeLadder = "L1" | "L2" | "L3" | "L4";
 
+/** 收尾原因（P3 起由 runner 实际写入 RunAgentResult.finalize） */
+export type FinalizeReason =
+  | "completed"
+  | "budgetTurns"
+  | "budgetCalls"
+  | "budgetTokensSoft"
+  | "budgetTokensHard"
+  | "hardLimit"
+  | "noNewInfo"
+  | "toolUnavailable"
+  | "userAbort"
+  | "error";
+
 /** 复核原因（Shadow 里只作为建议记录） */
 export type ReviewReason =
   | "none"

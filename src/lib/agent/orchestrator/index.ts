@@ -26,20 +26,32 @@ export {
   DEPTH_BUDGET,
   LEGACY_BUDGET,
   LEGACY_REQUEST_CHARS,
+  decideLadder,
   decideTurnPolicy,
+  toPolicyTrace,
   withDepth,
   type DecidePolicyInput,
+  type DepthBudget,
   type ExecutionPolicy,
+  type LadderAction,
+  type LadderLimits,
+  type LadderState,
   type ModeCompat,
   type ToolPolicyView,
   type WebDepth,
   type WebReason,
 } from "./policy";
-export { ORCHESTRATOR_V2_KEY, isOrchestratorV2Enabled } from "./flags";
+export {
+  CALLS_PER_TURN_KEY,
+  ORCHESTRATOR_V2_KEY,
+  isOrchestratorV2Enabled,
+  loadCallsPerTurnOverride,
+} from "./flags";
 export type {
   ClassifyResult,
   Depth,
   FinalizeLadder,
+  FinalizeReason,
   InputSignals,
   OutputForm,
   ReviewDecision,

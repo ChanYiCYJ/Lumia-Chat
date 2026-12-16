@@ -15,3 +15,18 @@ export function isOrchestratorV2Enabled(): boolean {
     return true;
   }
 }
+
+/** 单轮工具上限覆盖（P3）：缺省取深度预算；"0" = 不限 */
+export const CALLS_PER_TURN_KEY = "kimo_orchestrator_calls_per_turn";
+
+export function loadCallsPerTurnOverride(): number | undefined {
+  try {
+    const raw = localStorage.getItem(CALLS_PER_TURN_KEY);
+    if (raw == null || raw.trim() === "") return undefined;
+    const value = Number(raw);
+    if (!Number.isFinite(value) || value < 0) return undefined;
+    return Math.floor(value);
+  } catch {
+    return undefined;
+  }
+}

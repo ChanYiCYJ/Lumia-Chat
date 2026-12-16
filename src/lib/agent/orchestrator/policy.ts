@@ -1,15 +1,19 @@
 /**
- * 执行策略（P2）：把「预算 + 工具权限 + 联网决策」收敛成一个对象
+ * 执行策略（P2 引入，P3 生效）
  * ------------------------------------------------------------------
- * 目标：行为与旧三档**完全等价**（预算数值、工具下发、联网判定、收尾阈值都不变），
- * 只是决策来源从「散落在 piRunner / 插件里的 mode 分支」改为统一的 ExecutionPolicy。
- * 回滚：`kimo_orchestrator_v2 = "0"` 时不生成 policy，piRunner 与插件走旧路径。
- * 设计见 docs/agent-modes-redesign.md §3、§6、§4.5。
+ * P3 起：预算按内部深度 `depth` 取（DEPTH_BUDGET），并加入单轮上限与 token 软/硬预算；
+ * `kimo_orchestrator_v2 = "0"` 时不生成 policy，piRunner 走旧 BUDGET（回滚路径）。
+ * 设计见 docs/agent-modes-redesign.md §3、§6、§7。
  */
 import { classifyInput } from "./classify";
-import type { Depth } from "./types";
+import type {
+  Depth,
+  FinalizeLadder,
+  FinalizeReason,
+  TraceValue,
+} from "./types";
 
-/** 与旧 UI 一致的档位（P2 保留，P4 再删） */
+/** 与旧 UI 一致的档位（P2/P3 保留，P4 再删） */
 export type ModeCompat = "fast" | "auto" | "deep";
 
 /** 联网深度：shallow=默认来源数 / deep=加量（对应旧 webPlugin 的 mode==="deep"） */
@@ -25,14 +29,21 @@ export type WebReason =
   | "toolUnavailable"
   | "budgetFrozen";
 
+/** 分级预算（文档 §6.2；P3 起真正生效） */
+export interface DepthBudget {
+  turns: number;
+  toolCalls: number;
+  callsPerTurn: number;
+  maxRequestChars: number;
+  softTokens: number;
+  hardTokens: number;
+}
+
 /** 插件可见的工具策略（替代插件里直接读 ctx.mode 的分支） */
 export interface ToolPolicyView {
-  /** 是否允许联网工具（决定是否下发 + guard 拦截） */
   webEnabled: boolean;
   webDepth: WebDepth;
-  /** 是否允许 AI 自建插件（forge） */
   forge: boolean;
-  /** 是否允许写操作（P2 仅记录，P3 接入权限） */
   write: boolean;
   budget: { toolCalls: number; callsPerTurn: number };
 }
@@ -41,44 +52,80 @@ export interface ToolPolicyView {
 export interface ExecutionPolicy {
   version: 1;
   mode: ModeCompat;
-  /** 内部深度（P2 只记录；预算仍按 mode 走，保证等价） */
+  /** 内部深度（决定 P3 预算） */
   depth: Depth;
-  /** 本次实际生效的预算（P2 = 旧三档数值） */
-  budget: { turns: number; toolCalls: number; callsPerTurn: number };
-  /** 目标深度预算（P3 接管后使用；P2 只用于观测/单测） */
-  depthBudget: { turns: number; toolCalls: number; callsPerTurn: number; maxRequestChars: number };
+  /** 本次实际生效的预算 */
+  budget: {
+    turns: number;
+    toolCalls: number;
+    callsPerTurn: number;
+    softTokens: number;
+    hardTokens: number;
+  };
+  /** 目标深度预算（与 budget 同源，保留给观测与 P4 迁移） */
+  depthBudget: DepthBudget;
   context: { maxRequestChars: number };
   web: { needed: boolean; reason: WebReason; depth: WebDepth };
   tools: ToolPolicyView;
-  finalize: { turnsBefore: number; callsBefore: number };
-  source: "legacy-equivalent";
+  finalize: {
+    turnsBefore: number;
+    callsBefore: number;
+    /** 收尾轮允许保留的工具（D3 保留一次 write_artifact） */
+    tools: string[];
+  };
+  source: "depth-budget";
 }
 
-/** 旧三档预算（与 piRunner.ts 的 BUDGET 保持一致；P3 之后由 depthBudget 取代） */
+/** 旧三档预算（仅用于回滚对照与文档；P3 生效的是 DEPTH_BUDGET） */
 export const LEGACY_BUDGET: Record<ModeCompat, { turns: number; toolCalls: number }> = {
   fast: { turns: 5, toolCalls: 8 },
   auto: { turns: 10, toolCalls: 20 },
   deep: { turns: 16, toolCalls: 36 },
 };
 
-/** 分级预算（文档 §6.2；P2 只写入 depthBudget，不生效） */
-export const DEPTH_BUDGET: Record<
-  Depth,
-  { turns: number; toolCalls: number; callsPerTurn: number; maxRequestChars: number }
-> = {
-  D0: { turns: 2, toolCalls: 0, callsPerTurn: 0, maxRequestChars: 24_000 },
-  D1: { turns: 5, toolCalls: 8, callsPerTurn: 2, maxRequestChars: 40_000 },
-  D2: { turns: 12, toolCalls: 28, callsPerTurn: 4, maxRequestChars: 72_000 },
-  D3: { turns: 20, toolCalls: 48, callsPerTurn: 5, maxRequestChars: 96_000 },
+/** 分级预算（文档 §6.2）：硬预算 = 软预算 ×2 */
+export const DEPTH_BUDGET: Record<Depth, DepthBudget> = {
+  D0: {
+    turns: 2,
+    toolCalls: 0,
+    callsPerTurn: 1,
+    maxRequestChars: 24_000,
+    softTokens: 40_000,
+    hardTokens: 80_000,
+  },
+  D1: {
+    turns: 5,
+    toolCalls: 8,
+    callsPerTurn: 2,
+    maxRequestChars: 40_000,
+    softTokens: 150_000,
+    hardTokens: 300_000,
+  },
+  D2: {
+    turns: 12,
+    toolCalls: 28,
+    callsPerTurn: 4,
+    maxRequestChars: 72_000,
+    softTokens: 600_000,
+    hardTokens: 1_200_000,
+  },
+  D3: {
+    turns: 20,
+    toolCalls: 48,
+    callsPerTurn: 5,
+    maxRequestChars: 96_000,
+    softTokens: 1_200_000,
+    hardTokens: 2_400_000,
+  },
 };
 
-/** 未给输入信号时的深度记录值（仅观测，不影响预算） */
+/** 未给输入信号时的深度记录值（仅观测） */
 const MODE_DEPTH: Record<ModeCompat, Depth> = { fast: "D1", auto: "D1", deep: "D3" };
 
-/** P2 与现状一致的上下文预算（P3 起改按 depth 下发） */
+/** P2 时代的统一上下文预算；P3 起由 depth 决定，仅保留导出兼容 */
 export const LEGACY_REQUEST_CHARS = 60_000;
 
-/** 时效/事实类词汇：仅用于给 web.reason 一个可解释标签（P2 不据此改变行为） */
+/** 时效/事实类词汇：仅用于给 web.reason 一个可解释标签 */
 const FRESH_INFO_RE = /最新|今天|现在|当前|最近|新闻|资讯|价格|版本|发布/;
 
 export interface DecidePolicyInput {
@@ -86,22 +133,25 @@ export interface DecidePolicyInput {
   /** 旧语义：是否允许联网工具（AIChat 现为 mode !== "fast"） */
   webEnabled?: boolean;
   permission?: "read" | "write" | "auto";
-  /** 用户输入：给了就顺便记录深度判定（不影响预算） */
+  /** 用户输入：给了就顺便做深度判定 */
   text?: string;
-  /** 外部已算好的深度（如 P1 Shadow 的 classify 结果） */
+  /** 外部已算好的深度（如 classify / shadow 结果） */
   depth?: Depth;
+  /** 复用外部 isInfoQuery 判定，避免重复正则 */
+  infoQuery?: boolean;
+  /** 单轮工具上限覆盖（0 = 不限）；缺省取深度预算 */
+  callsPerTurn?: number;
 }
 
-/**
- * 生成一次运行的执行策略。
- * P2 的硬约束：`budget` 必须与旧三档完全一致，`callsPerTurn` 为 0（不限），
- * `context.maxRequestChars` 固定 60k，`finalize` 保持旧公式参数。
- */
+/** 生成一次运行的执行策略（P3：预算来自 depth） */
 export function decideTurnPolicy(input: DecidePolicyInput): ExecutionPolicy {
-  const legacy = LEGACY_BUDGET[input.mode] ?? LEGACY_BUDGET.auto;
   const depth =
     input.depth ??
-    (input.text ? classifyInput({ text: input.text }).depth : MODE_DEPTH[input.mode]);
+    (input.text
+      ? classifyInput({ text: input.text, infoQuery: input.infoQuery }).depth
+      : MODE_DEPTH[input.mode]);
+  const db = DEPTH_BUDGET[depth];
+  const callsPerTurn = input.callsPerTurn ?? db.callsPerTurn;
   const webEnabled = (input.webEnabled ?? true) && input.mode !== "fast";
   const webDepth: WebDepth = input.mode === "deep" ? "deep" : "shallow";
   const webReason: WebReason = !webEnabled
@@ -114,30 +164,154 @@ export function decideTurnPolicy(input: DecidePolicyInput): ExecutionPolicy {
     version: 1,
     mode: input.mode,
     depth,
-    budget: { turns: legacy.turns, toolCalls: legacy.toolCalls, callsPerTurn: 0 },
-    depthBudget: { ...DEPTH_BUDGET[depth] },
-    context: { maxRequestChars: LEGACY_REQUEST_CHARS },
+    budget: {
+      turns: db.turns,
+      toolCalls: db.toolCalls,
+      callsPerTurn,
+      softTokens: db.softTokens,
+      hardTokens: db.hardTokens,
+    },
+    depthBudget: { ...db },
+    context: { maxRequestChars: db.maxRequestChars },
     web: { needed: webEnabled, reason: webReason, depth: webDepth },
     tools: {
       webEnabled,
       webDepth,
       forge: input.mode !== "fast",
       write: (input.permission ?? "write") !== "read",
-      budget: { toolCalls: legacy.toolCalls, callsPerTurn: 0 },
+      budget: { toolCalls: db.toolCalls, callsPerTurn },
     },
-    finalize: { turnsBefore: 2, callsBefore: 4 },
-    source: "legacy-equivalent",
+    finalize: {
+      turnsBefore: 2,
+      callsBefore: 4,
+      tools: depth === "D3" ? ["write_artifact"] : [],
+    },
+    source: "depth-budget",
   };
 }
 
 /**
- * 深度升级/降级（纯函数，P3 接线）：只改 depth 与 depthBudget，
- * 不动 P2 生效的 budget，因此可在 P2 单测里验证升级/降级语义而不改变线上行为。
+ * 深度升级/降级（纯函数）：同步更新 depth 与预算。
+ * P3 只提供能力，运行时接线仍留给后续（避免自动升级改变当前行为）。
  */
 export function withDepth(policy: ExecutionPolicy, depth: Depth): ExecutionPolicy {
+  const db = DEPTH_BUDGET[depth];
+  // 用户显式覆盖过单轮上限时保留覆盖值，否则跟随新深度
+  const overridden =
+    policy.budget.callsPerTurn !== DEPTH_BUDGET[policy.depth].callsPerTurn;
   return {
     ...policy,
     depth,
-    depthBudget: { ...DEPTH_BUDGET[depth] },
+    budget: {
+      ...policy.budget,
+      turns: db.turns,
+      toolCalls: db.toolCalls,
+      callsPerTurn: overridden ? policy.budget.callsPerTurn : db.callsPerTurn,
+      softTokens: db.softTokens,
+      hardTokens: db.hardTokens,
+    },
+    depthBudget: { ...db },
+    context: { maxRequestChars: db.maxRequestChars },
+    finalize: {
+      ...policy.finalize,
+      tools: depth === "D3" ? ["write_artifact"] : [],
+    },
+  };
+}
+
+/** 收尾阶梯判定所需的运行状态 */
+export interface LadderState {
+  /** 0=正常 / 1=L1 收敛 / 2=L2 总结 / 3=L3 结构化兜底 */
+  stage: 0 | 1 | 2 | 3;
+  contentEmpty: boolean;
+  tokens: number;
+  turn: number;
+  toolCalls: number;
+}
+
+export interface LadderLimits {
+  turnLimit: number;
+  callLimit: number;
+  softTokens: number;
+  hardTokens: number;
+  finalizeTurnsBefore: number;
+  finalizeCallsBefore: number;
+}
+
+export type LadderAction =
+  | { kind: "none" }
+  | { kind: "converge"; ladder: "L1"; reason: FinalizeReason }
+  | { kind: "summarize"; ladder: "L2"; reason: FinalizeReason }
+  | { kind: "structured"; ladder: "L3"; reason: FinalizeReason }
+  | { kind: "end"; ladder: FinalizeLadder; reason: FinalizeReason };
+
+/** 纯函数：决定下一轮是否进入 L1/L2/L3/L4（P3 收尾阶梯） */
+export function decideLadder(
+  state: LadderState,
+  limits: LadderLimits,
+): LadderAction {
+  const tokens = Math.max(0, state.tokens);
+  if (limits.hardTokens > 0 && tokens >= limits.hardTokens) {
+    return { kind: "end", ladder: "L4", reason: "budgetTokensHard" };
+  }
+  if (state.stage === 2 && state.contentEmpty) {
+    return { kind: "structured", ladder: "L3", reason: "budgetTokensSoft" };
+  }
+  if (state.stage >= 2) return { kind: "none" };
+
+  const overEscalate =
+    limits.softTokens > 0 && tokens >= limits.softTokens * 1.5;
+  const nearTurns =
+    state.turn >= Math.max(2, limits.turnLimit - limits.finalizeTurnsBefore);
+  const nearCalls =
+    state.toolCalls >= Math.max(4, limits.callLimit - limits.finalizeCallsBefore);
+
+  if (overEscalate || nearTurns || nearCalls) {
+    const reason: FinalizeReason = overEscalate
+      ? "budgetTokensSoft"
+      : nearTurns
+        ? "budgetTurns"
+        : "budgetCalls";
+    return { kind: "summarize", ladder: "L2", reason };
+  }
+  if (limits.softTokens > 0 && tokens >= limits.softTokens && state.stage === 0) {
+    return { kind: "converge", ladder: "L1", reason: "budgetTokensSoft" };
+  }
+  return { kind: "none" };
+}
+
+/** 拍平 policy 相关字段，写入 TurnRecord.contextTrace */
+export function toPolicyTrace(input: {
+  policy?: ExecutionPolicy;
+  limits?: {
+    turnLimit: number;
+    callLimit: number;
+    callsPerTurn: number;
+    maxRequestChars: number;
+    softTokens: number;
+    hardTokens: number;
+  };
+  finalize?: { ladder: string; reason: string } | null;
+  tokens: number;
+}): Record<string, TraceValue> {
+  if (!input.policy) return {};
+  const policy = input.policy;
+  const limits = input.limits;
+  return {
+    policyDepth: policy.depth,
+    policyTurnLimit: limits?.turnLimit ?? policy.budget.turns,
+    policyCallLimit: limits?.callLimit ?? policy.budget.toolCalls,
+    policyCallsPerTurn: limits?.callsPerTurn ?? policy.budget.callsPerTurn,
+    policyRequestChars: limits?.maxRequestChars ?? policy.context.maxRequestChars,
+    policySoftTokens: limits?.softTokens ?? policy.budget.softTokens,
+    policyHardTokens: limits?.hardTokens ?? policy.budget.hardTokens,
+    policyWebNeeded: policy.web.needed,
+    policyWebReason: policy.web.reason,
+    policyFinalize: input.finalize
+      ? `${input.finalize.ladder}/${input.finalize.reason}`
+      : "completed",
+    policyFinalizeLadder: input.finalize?.ladder ?? null,
+    policyFinalizeReason: input.finalize?.reason ?? "completed",
+    policyTokens: input.tokens,
   };
 }
