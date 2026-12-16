@@ -12,6 +12,7 @@ import type {
   FinalizeReason,
   TraceValue,
 } from "./types";
+import { DEPTHS } from "./types";
 
 /** 与旧 UI 一致的档位（P2/P3 保留，P4 再删） */
 export type ModeCompat = "fast" | "auto" | "deep";
@@ -280,6 +281,129 @@ export function decideLadder(
   return { kind: "none" };
 }
 
+/** 升级原因（文档 §6.3） */
+export type UpgradeReason =
+  | "emptyResult"
+  | "toolError"
+  | "uncertain"
+  | "contextTrimmed"
+  | "followUp";
+
+/** 收敛原因（文档 §6.4） */
+export type DowngradeReason =
+  | "noNewInfo"
+  | "budgetTokensSoft"
+  | "toolUnavailable";
+
+/** 运行中深度状态：升级次数 / 降级次数 / 上次升级轮次 */
+export interface RuntimeState {
+  depth: Depth;
+  upgrades: number;
+  downgrades: number;
+  /** 上一轮刚升级过时，本轮不允许再升级（「至少观察 1 轮」） */
+  lastUpgradeTurn: number;
+}
+
+/** 一轮结束时采集到的运行中信号 */
+export interface RuntimeSignals {
+  turn: number;
+  tokens: number;
+  /** 本轮出现过空结果工具 */
+  emptyResult: boolean;
+  /** 连续工具失败次数 */
+  toolErrorStreak: number;
+  /** 失败原因是配置/权限（不该加深，应该收敛） */
+  toolErrorIsConfig: boolean;
+  /** 模型自述信息不足/不确定 */
+  uncertain: boolean;
+  /** 本轮上下文被裁剪过 */
+  contextTrimmed: boolean;
+  /** 用户是同主题追问 */
+  followUp: boolean;
+  /** 本轮没有产生新工具结果（无工具轮） */
+  noNewInfo: boolean;
+  /** 服务端明确不支持 tools */
+  toolUnavailable: boolean;
+}
+
+export type RuntimeAction =
+  | { kind: "hold" }
+  | { kind: "upgrade"; to: Depth; reason: UpgradeReason }
+  | { kind: "downgrade"; to: Depth; reason: DowngradeReason };
+
+/** 单次运行最多升级次数 */
+export const MAX_UPGRADES = 2;
+/** 升级后至少观察 1 轮（下一轮不再升级） */
+export const UPGRADE_COOLDOWN_TURNS = 1;
+/** 收缩次数上限：收敛是「不再加深」而不是反复回滚 */
+export const MAX_DOWNGRADES = 1;
+
+const RANK: Record<Depth, number> = { D0: 0, D1: 1, D2: 2, D3: 3 };
+
+/** 相邻更浅一档；D0 返回 null */
+export function shallowerDepth(depth: Depth): Depth | null {
+  const rank = RANK[depth];
+  return rank > 0 ? (DEPTHS[rank - 1] as Depth) : null;
+}
+
+/**
+ * 纯函数：根据运行中信号决定升级 / 降级 / 保持。
+ * 顺序：通道不可用 → 成本收敛 → 无新信息收敛 → 加深信号 → 冷却/上限。
+ */
+export function decideRuntimeDepth(
+  state: RuntimeState,
+  signals: RuntimeSignals,
+): RuntimeAction {
+  const canDown = state.downgrades < MAX_DOWNGRADES;
+  const down = shallowerDepth(state.depth);
+
+  if (signals.toolUnavailable && canDown && state.depth !== "D0") {
+    return { kind: "downgrade", to: "D0", reason: "toolUnavailable" };
+  }
+  if (canDown && down && signals.noNewInfo && RANK[state.depth] >= RANK.D2) {
+    return { kind: "downgrade", to: down, reason: "noNewInfo" };
+  }
+
+  const reason: UpgradeReason | null = signals.emptyResult
+    ? "emptyResult"
+    : signals.toolErrorStreak >= 2 && !signals.toolErrorIsConfig
+      ? "toolError"
+      : signals.uncertain
+        ? "uncertain"
+        : signals.contextTrimmed
+          ? "contextTrimmed"
+          : signals.followUp
+            ? "followUp"
+            : null;
+  if (!reason) return { kind: "hold" };
+  if (signals.toolErrorIsConfig) return { kind: "hold" };
+
+  const next = RANK[state.depth] < DEPTHS.length - 1 ? DEPTHS[RANK[state.depth] + 1] : null;
+  if (!next) return { kind: "hold" };
+  if (state.upgrades >= MAX_UPGRADES) return { kind: "hold" };
+  if (signals.turn - state.lastUpgradeTurn < UPGRADE_COOLDOWN_TURNS) {
+    return { kind: "hold" };
+  }
+  return { kind: "upgrade", to: next as Depth, reason };
+}
+
+/** 一次深度迁移记录（写进 DecisionTrace 迁移链） */
+export interface DepthTransition {
+  atTurn: number;
+  from: Depth;
+  to: Depth;
+  direction: "up" | "down";
+  reason: UpgradeReason | DowngradeReason;
+}
+
+/** 迁移链拍平成可读字符串，如 `D1→D2:emptyResult@t2` */
+export function formatTransitions(transitions: readonly DepthTransition[]): string {
+  if (!transitions.length) return "none";
+  return transitions
+    .map((t) => `${t.from}→${t.to}:${t.reason}@t${t.atTurn}`)
+    .join("; ");
+}
+
 /** 拍平 policy 相关字段，写入 TurnRecord.contextTrace */
 export function toPolicyTrace(input: {
   policy?: ExecutionPolicy;
@@ -293,6 +417,10 @@ export function toPolicyTrace(input: {
   };
   finalize?: { ladder: string; reason: string } | null;
   tokens: number;
+  /** 运行结束时的实际深度（升级/降级后） */
+  finalDepth?: string;
+  /** 迁移链（formatTransitions 输出） */
+  transitions?: string;
 }): Record<string, TraceValue> {
   if (!input.policy) return {};
   const policy = input.policy;
@@ -313,5 +441,7 @@ export function toPolicyTrace(input: {
     policyFinalizeLadder: input.finalize?.ladder ?? null,
     policyFinalizeReason: input.finalize?.reason ?? "completed",
     policyTokens: input.tokens,
+    policyFinalDepth: input.finalDepth ?? policy.depth,
+    policyTransitions: input.transitions ?? "none",
   };
 }

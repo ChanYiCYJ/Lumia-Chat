@@ -169,6 +169,7 @@ import type { RunAgentResult } from "../lib/agent/piRunner";
 import {
   completeShadow,
   decideTurnPolicy,
+  formatTransitions,
   isOrchestratorV2Enabled,
   loadCallsPerTurnOverride,
   looksEmptyResult,
@@ -3613,6 +3614,9 @@ export function AIChat({
     const shadowStats = { turns: 0, toolCalls: 0, tokens: 0 };
     /** P3：本次运行实际触发的收尾阶梯（由 runner 回传） */
     let runFinalize: RunAgentResult["finalize"];
+    /** P3：深度迁移链与最终深度 */
+    let runTransitions: RunAgentResult["transitions"];
+    let runDepth: string | undefined;
     try {
       beginStreaming();
       if (nativeEnabled) {
@@ -3805,6 +3809,8 @@ export function AIChat({
         shadowStats.toolCalls = res.toolCalls;
         shadowStats.tokens = res.usage.totalTokens;
         runFinalize = res.finalize;
+        runTransitions = res.transitions;
+        runDepth = res.depth;
         // 记录运行结果；模型不支持 tools 时本轮回退旧通道，交由后续逻辑收尾
         if (!res.toolsUnsupported) {
           finishCheckpoint(
@@ -3949,6 +3955,8 @@ export function AIChat({
           limits: policyLimits,
           finalize: runFinalize,
           tokens: shadowStats.tokens,
+          finalDepth: runDepth,
+          transitions: formatTransitions(runTransitions ?? []),
         }),
         selectedOptionId: selectedChoice?.id ?? null,
         pendingChoice: applicableChoice?.sourceMessageId ?? null,

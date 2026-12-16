@@ -6,16 +6,25 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   CALLS_PER_TURN_KEY,
   DEPTH_BUDGET,
+  MAX_UPGRADES,
   ORCHESTRATOR_V2_KEY,
+  UPGRADE_COOLDOWN_TURNS,
   decideLadder,
+  decideRuntimeDepth,
   decideTurnPolicy,
+  formatTransitions,
   isOrchestratorV2Enabled,
   loadCallsPerTurnOverride,
   toPolicyTrace,
   withDepth,
   type LadderLimits,
+  type RuntimeSignals,
 } from "../agent/orchestrator";
-import { resolveRunLimits, runAgentTurn } from "../agent/piRunner";
+import {
+  FINALIZE_STRUCTURED_TEXT,
+  resolveRunLimits,
+  runAgentTurn,
+} from "../agent/piRunner";
 import type { AIChatConfig } from "../types";
 
 const cfg: AIChatConfig = {
@@ -343,4 +352,217 @@ describe("P3 runner：预算与收尾实际生效", () => {
     });
     expect(res.content).toContain("最终回答");
   });
+
+  it("L3 端到端：L2 轮无正文 → 禁用工具并注入「结论/依据/缺口」", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(sse([TOOL_CALL_CHUNK, usageChunk(200)]))
+      .mockResolvedValueOnce(sse([TOOL_CALL_CHUNK, TEXT_TOOL_CALL_STOP]))
+      .mockResolvedValueOnce(sse([textStopChunk]));
+    vi.stubGlobal("fetch", fetchMock);
+    const policy = decideTurnPolicy({ mode: "deep", depth: "D3" });
+    const res = await runAgentTurn({
+      cfg,
+      systemPrompt: "",
+      history: [],
+      userText: "整理成文章",
+      signal: new AbortController().signal,
+      policy: {
+        ...policy,
+        budget: { ...policy.budget, softTokens: 100, hardTokens: 300_000 },
+      },
+      toolContext: {
+        pageId: 1,
+        sessionId: "p3-l3",
+        mode: "deep",
+        webEnabled: true,
+        policy: policy.tools,
+      },
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(res.finalize?.ladder).toBe("L3");
+    // 收尾提示词要求模型按「结论 / 依据 / 缺口」输出
+    expect(FINALIZE_STRUCTURED_TEXT).toContain("结论 / 依据 / 缺口");
+    // L2 收尾轮工具被收缩到只允许一次 write_artifact
+    const l2Body = JSON.parse(
+      String((fetchMock.mock.calls[2]?.[1] as RequestInit)?.body ?? "{}"),
+    ) as { tools?: { function: { name: string } }[] };
+    expect(l2Body.tools?.map((t) => t.function.name)).toEqual([
+      "write_artifact",
+    ]);
+  });
+
+  it("模型自述不确定 → 升级 D1→D2 并写入迁移链", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      sse([
+        '{"choices":[{"delta":{"content":"信息不足，我无法确定当前版本"},"finish_reason":"stop"}]}',
+      ]),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const policy = decideTurnPolicy({ mode: "auto", depth: "D1" });
+    const res = await runAgentTurn({
+      cfg,
+      systemPrompt: "",
+      history: [],
+      userText: "这个版本什么时候发布",
+      signal: new AbortController().signal,
+      policy,
+      toolContext: {
+        pageId: 1,
+        sessionId: "p3-upgrade",
+        mode: "auto",
+        webEnabled: true,
+        policy: policy.tools,
+      },
+    });
+    expect(res.depth).toBe("D2");
+    expect(res.transitions).toEqual([
+      {
+        atTurn: 1,
+        from: "D1",
+        to: "D2",
+        direction: "up",
+        reason: "uncertain",
+      },
+    ]);
+    expect(formatTransitions(res.transitions ?? [])).toBe(
+      "D1→D2:uncertain@t1",
+    );
+  });
+
+  it("回滚：无 policy 时不产生迁移链与深度", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      sse([
+        '{"choices":[{"delta":{"content":"信息不足"},"finish_reason":"stop"}]}',
+      ]),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const res = await runAgentTurn({
+      cfg,
+      systemPrompt: "",
+      history: [],
+      userText: "随便聊聊",
+      signal: new AbortController().signal,
+      toolContext: {
+        pageId: 1,
+        sessionId: "p3-rollback",
+        mode: "auto",
+        webEnabled: true,
+      },
+    });
+    expect(res.transitions).toEqual([]);
+    expect(res.depth).toBeUndefined();
+  });
 });
+
+/** 工具调用且 finish_reason=tool_calls（第二轮模拟重复落盘） */
+const TEXT_TOOL_CALL_STOP =
+  '{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}';
+
+const runtimeSignals = (over: Partial<RuntimeSignals> = {}): RuntimeSignals => ({
+  turn: 2,
+  tokens: 0,
+  emptyResult: false,
+  toolErrorStreak: 0,
+  toolErrorIsConfig: false,
+  uncertain: false,
+  contextTrimmed: false,
+  followUp: false,
+  noNewInfo: false,
+  toolUnavailable: false,
+  ...over,
+});
+
+const runtimeState = (over: Partial<Parameters<typeof decideRuntimeDepth>[0]> = {}) => ({
+  depth: "D1" as const,
+  upgrades: 0,
+  downgrades: 0,
+  lastUpgradeTurn: -99,
+  ...over,
+});
+
+describe("P3 运行时升级/降级 decideRuntimeDepth", () => {
+  it("五类加深信号：空结果/工具失败/不确定/上下文被裁/追问", () => {
+    expect(decideRuntimeDepth(runtimeState(), runtimeSignals({ emptyResult: true }))).toMatchObject({
+      kind: "upgrade",
+      to: "D2",
+      reason: "emptyResult",
+    });
+    expect(
+      decideRuntimeDepth(runtimeState(), runtimeSignals({ toolErrorStreak: 2 })),
+    ).toMatchObject({ kind: "upgrade", reason: "toolError" });
+    expect(
+      decideRuntimeDepth(runtimeState(), runtimeSignals({ uncertain: true })),
+    ).toMatchObject({ kind: "upgrade", reason: "uncertain" });
+    expect(
+      decideRuntimeDepth(runtimeState(), runtimeSignals({ contextTrimmed: true })),
+    ).toMatchObject({ kind: "upgrade", reason: "contextTrimmed" });
+    expect(
+      decideRuntimeDepth(runtimeState(), runtimeSignals({ followUp: true })),
+    ).toMatchObject({ kind: "upgrade", reason: "followUp" });
+  });
+
+  it("配置类失败不加深（交给收敛），连续失败才加深", () => {
+    expect(
+      decideRuntimeDepth(
+        runtimeState(),
+        runtimeSignals({ toolErrorStreak: 3, toolErrorIsConfig: true }),
+      ),
+    ).toEqual({ kind: "hold" });
+    expect(MAX_UPGRADES).toBe(2);
+    expect(UPGRADE_COOLDOWN_TURNS).toBe(1);
+  });
+
+  it("冷却：升级后至少观察 1 轮", () => {
+    const state = runtimeState({ depth: "D2", upgrades: 1, lastUpgradeTurn: 3 });
+    expect(
+      decideRuntimeDepth(state, runtimeSignals({ turn: 3, emptyResult: true })),
+    ).toEqual({ kind: "hold" });
+    expect(
+      decideRuntimeDepth(state, runtimeSignals({ turn: 4, emptyResult: true })),
+    ).toMatchObject({ kind: "upgrade", to: "D3" });
+  });
+
+  it("上限：最多升级 2 次、D3 不能继续加深", () => {
+    expect(
+      decideRuntimeDepth(
+        runtimeState({ depth: "D2", upgrades: 2 }),
+        runtimeSignals({ emptyResult: true }),
+      ),
+    ).toEqual({ kind: "hold" });
+    expect(
+      decideRuntimeDepth(
+        runtimeState({ depth: "D3", upgrades: 1 }),
+        runtimeSignals({ uncertain: true }),
+      ),
+    ).toEqual({ kind: "hold" });
+  });
+
+  it("收敛：工具通道不可用 → D0；无新信息 → 降一档且只降一次", () => {
+    expect(
+      decideRuntimeDepth(
+        runtimeState({ depth: "D2" }),
+        runtimeSignals({ toolUnavailable: true }),
+      ),
+    ).toEqual({ kind: "downgrade", to: "D0", reason: "toolUnavailable" });
+    expect(
+      decideRuntimeDepth(
+        runtimeState({ depth: "D2" }),
+        runtimeSignals({ noNewInfo: true }),
+      ),
+    ).toEqual({ kind: "downgrade", to: "D1", reason: "noNewInfo" });
+    expect(
+      decideRuntimeDepth(
+        runtimeState({ depth: "D2", downgrades: 1 }),
+        runtimeSignals({ noNewInfo: true }),
+      ),
+    ).toEqual({ kind: "hold" });
+    expect(
+      decideRuntimeDepth(
+        runtimeState({ depth: "D1" }),
+        runtimeSignals({ noNewInfo: true }),
+      ),
+    ).toEqual({ kind: "hold" });
+  });
+});
+
