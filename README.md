@@ -182,9 +182,13 @@ src/
 │  ├─ study.ts          # 学习系统数据层
 │  ├─ srs.ts            # 间隔重复（FSRS-5 简化调度、复习日志、卡片导入导出）
 │  ├─ avatarEvents.ts   # Live2D 业务事件总线（复习/失败 → 角色表情）
-│  └─ __tests__/        # Vitest 单测（47 个文件 / 804 用例）
-├─ worker.js            # Cloudflare Worker（搜索、Live2D、API 代理）
-└─ wrangler.jsonc       # Workers 配置（静态资源 + SPA 回退）
+│  └─ __tests__/        # Vitest 单测（69 个文件 / 1041 用例；lib 67 + components 2）
+worker.js               # Cloudflare Worker（搜索、Live2D、API 代理）
+wrangler.jsonc          # Workers 配置（静态资源 + SPA 回退）
+docs/                   # 设计、审计与执行记录
+perf/                   # 性能基线采集与预算（perf/run.mjs + perf/lib）
+public/lib/             # vendored Live2D 运行时（live2d*.min.js，勿改）
+.github/workflows/      # CI（lint/build/test）与 perf 定时任务
 ```
 
 ## 常用脚本

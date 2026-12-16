@@ -14,13 +14,13 @@
 |---|---|---|---|
 | G1 | **无静态立绘兜底** | `Live2DStage.tsx:277`、`Live2DBackground.tsx:55` 失败时只有文字+重试按钮；全仓无 `立绘/poster` 实现 | 失败=空白画面；每次失败用户看到 0 角色内容直到手动重试 |
 | G2 | **无 WebGL 上下文丢失恢复** | 全仓 `grep webglcontextlost` 零命中 | GPU 进程崩溃/驱动重置/Tauri 端 GPU 切换后永久空白，只能刷新页面；Android 后台被 LMK 回收后同理 |
-| G3 | **切换角色不回收纹理** | `destroy({texture:false, baseTexture:false})`（`live2dCore.ts:528/933/953`） | 单模型 VRAM 实测 4 MB（1 贴图）/8 MB（2 贴图），切 10 个角色理论累积 ~51 MB 常驻 |
-| G4 | **帧率不分场景** | 仅低端 `maxFPS=30`（`live2dCore.ts:518`）；其余按显示器刷新率跑 | 120/144 Hz 屏上 idle 也跑满帧；idle 帧量可安全砍 50% |
-| G5 | **分辨率只在启动时定一次** | `resolution` 在 `new PIXI.Application`（`live2dCore.ts:492-515`）固定，沉浸/面板切换后不再调整；无像素面积上限 | 2x DPR + MSAA 下 framebuffer 可到 ~17 MB/帧；无低帧率动态降级 |
+| G3 | **切换角色不回收纹理** | `destroy({texture:false, baseTexture:false})`（`live2dCoreImpl.ts`） | 单模型 VRAM 实测 4 MB（1 贴图）/8 MB（2 贴图），切 10 个角色理论累积 ~51 MB 常驻 |
+| G4 | **帧率不分场景** | 仅低端 `maxFPS=30`（`live2dCoreImpl.ts`）；其余按显示器刷新率跑 | 120/144 Hz 屏上 idle 也跑满帧；idle 帧量可安全砍 50% |
+| G5 | **分辨率只在启动时定一次** | `resolution` 在 `new PIXI.Application`（`live2dCoreImpl.ts`）固定，沉浸/面板切换后不再调整；无像素面积上限 | 2x DPR + MSAA 下 framebuffer 可到 ~17 MB/帧；无低帧率动态降级 |
 | G6 | **双挂载点争用同一 canvas** | 沉浸态 `Live2DBackground` 同时挂载于 `AIChat.tsx:4785` 与 `AIChat.tsx:6264` | 两个容器必有其一空白；多余 attach/detach 抖动 |
-| G7 | **朗读音频节点泄漏** | 每次 `speakAudio` 新建 `Audio` + `createMediaElementSource`（`live2dCore.ts:2009-2018`），`stopAudioLipSync` 只 pause 不 disconnect（`:1609`） | 每次朗读泄漏 1 个不可回收 AudioNode；长会话音频图线性膨胀 |
-| G8 | **加载失败无自动降级** | 运行时脚本 20 s 超时（`:151`）、模型 30 s 超时（`:447`）后直接 error 态，无重试退避、无备选模型/静态兜底 | 弱网下"重试"是唯一手段；首帧失败率不可观测 |
-| G9 | **`dispose()` 从未被调用** | `dispose` 仅导出（`:1184`），`grep` 无调用方 | 关闭 Live2D 开关后 PIXI app/WebGL 上下文仍常驻 |
+| G7 | **朗读音频节点泄漏** | 每次 `speakAudio` 新建 `Audio` + `createMediaElementSource`（`live2dCoreImpl.ts`），`stopAudioLipSync` 只 pause 不 disconnect（`live2dCoreImpl.ts`） | 每次朗读泄漏 1 个不可回收 AudioNode；长会话音频图线性膨胀 |
+| G8 | **加载失败无自动降级** | 运行时脚本 20 s 超时（`live2dCoreImpl.ts`）、模型 30 s 超时（`live2dCoreImpl.ts`）后直接 error 态，无重试退避、无备选模型/静态兜底 | 弱网下"重试"是唯一手段；首帧失败率不可观测 |
+| G9 | **`dispose()` 从未被调用** | `dispose` 仅导出（`live2dCoreImpl.ts`），`grep` 无调用方 | 关闭 Live2D 开关后 PIXI app/WebGL 上下文仍常驻 |
 
 ---
 
@@ -30,7 +30,7 @@
 
 | 组成 | raw | gzip | 说明 | 可优化 |
 |---|---|---|---|---|
-| `public/lib/live2dcubismcore.min.js` | 206,492 B | 61,280 B | Cubism3/4 运行时；当前**固定走 cubism2 子路径**（`live2dCore.ts:194`）却仍串行前置加载 | ✅ 省 61 KB gz + 1 RTT |
+| `public/lib/live2dcubismcore.min.js` | 206,492 B | 61,280 B | Cubism3/4 运行时；当前**固定走 cubism2 子路径**（`live2dCoreImpl.ts`）却仍串行前置加载 | ✅ 省 61 KB gz + 1 RTT |
 | `public/lib/live2d.min.js` | 129,055 B | 33,594 B | Cubism2 运行时（必需） | — |
 | 引擎 chunk `pixi-*.js` | 238.90 kB | 65.84 kB | `import("pixi.js")` 懒加载 | 部分 |
 | 引擎 chunk `display-*.js` | 262.39 kB | 75.64 kB | `import("pixi-live2d-display/cubism2")` 公共部分 | — |
@@ -54,9 +54,9 @@
 
 | 项 | 现状 | 实测/代码 |
 |---|---|---|
-| 动作预取 | 全情绪池 ∪ ambient 池，2 并发 `no-cors` | `001_casual`：32 个文件 **486 KB**；`026_casual`：12 个 **201 KB**（`live2dCore.ts:869`） |
+| 动作预取 | 全情绪池 ∪ ambient 池，2 并发 `no-cors` | `001_casual`：32 个文件 **486 KB**；`026_casual`：12 个 **201 KB**（`live2dCoreImpl.ts`） |
 | 表情预取 | 全量表情，2 并发 | 17 个文件（体积小，可留） |
-| 低端跳过预取 | ✅ `lowPerf` 直接 return | `:871`、`:909` |
+| 低端跳过预取 | ✅ `lowPerf` 直接 return | `live2dCoreImpl.ts` |
 | 代理缓存头 | `public, max-age=86400`，无 `immutable`、**无 `caches.default` 边缘缓存** | `proxyGuard.ts:61`、`worker.js:444-484` |
 | 客户端 settings 缓存 | 无（每次 `fetchBuildData` 走 1 RTT，靠 HTTP 缓存兜底） | `live2d.ts:202` |
 
@@ -88,9 +88,9 @@
 
 ### 2.1 加载链路
 
-时序：`attach` → `loadModel`（`live2dCore.ts:440`）→ `ensureEngine`（`:184`：串行 `loadScript` ×2 → `import("pixi.js")` → `import("pixi-live2d-display/cubism2")`）→ `fetchBuildData`（`live2d.ts:202`，1 RTT）→ 贴图 404 探测（`canLoadImage` ×N，`:473`）→ `Live2DModel.from(settings)`（moc + physics + texture）→ `fitModel` → 首帧。
+时序：`attach` → `loadModel`（`live2dCoreImpl.ts`）→ `ensureEngine`（`live2dCoreImpl.ts`：串行 `loadScript` ×2 → `import("pixi.js")` → `import("pixi-live2d-display/cubism2")`）→ `fetchBuildData`（`live2d.ts:202`，1 RTT）→ 贴图 404 探测（`canLoadImage` ×N，`live2dCoreImpl.ts`）→ `Live2DModel.from(settings)`（moc + physics + texture）→ `fitModel` → 首帧。
 
-- **L1** `live2dcubismcore.min.js` 串行前置但当前路径用不到（Cubism2-only）。两个脚本还是**串行** `await`（`:171-173`），可并行 → 首帧多 1 RTT。
+- **L1** `live2dcubismcore.min.js` 串行前置但当前路径用不到（Cubism2-only）。两个脚本还是**串行** `await`（`live2dCoreImpl.ts`），可并行 → 首帧多 1 RTT。
 - **L2** 贴图探测用 `Image()` 先拉一遍，再交给 PIXI loader 拉一遍（浏览器缓存命中，但多一次解码路径与串行等待）；探测结果仅用于"404 → 透明 PNG"。
 - **L3** 除整体 30 s 超时外无单资源超时；单张贴图挂住 → 30 s 后才报错。
 - **L4** `buildData` 无本地缓存（可用 localStorage + SWR，1 RTT → 0）。
@@ -99,25 +99,25 @@
 ### 2.2 纹理与内存
 
 - 贴图 1024² RGBA，无 mipmap（正确，Cubism2 不需要）。
-- **M1** 切换/超时丢弃的模型用 `destroy({texture:false, baseTexture:false})`（`:528`、`:933`、`:953`），贴图留在 PIXI `TextureCache` → 每切换一个新角色 +4~8 MB。
-- **M2** 交叉淡化期间新旧两份模型共存（`:929-976`，240 ms）→ 峰值 VRAM/堆 +1 份，可接受但需计入预算。
+- **M1** 切换/超时丢弃的模型用 `destroy({texture:false, baseTexture:false})`（`live2dCoreImpl.ts`），贴图留在 PIXI `TextureCache` → 每切换一个新角色 +4~8 MB。
+- **M2** 交叉淡化期间新旧两份模型共存（`live2dCoreImpl.ts`，240 ms）→ 峰值 VRAM/堆 +1 份，可接受但需计入预算。
 - **M3** `dispose()` 无调用方（G9）：关闭开关后 `app`/`canvas`/WebGL 上下文常驻。
-- **M4** `speakAudio` 每次 `new Audio()` + `createMediaElementSource` 且从不 disconnect（`:2009-2018`、`:1609-1634`）→ 每次朗读泄漏一个音频节点。
+- **M4** `speakAudio` 每次 `new Audio()` + `createMediaElementSource` 且从不 disconnect（`live2dCoreImpl.ts`）→ 每次朗读泄漏一个音频节点。
 - 堆内存侧：`moc` 解析后的 Cubism2 内部结构远大于文件本身，需用 DevTools 堆快照按模型采样（P0-1 一并做）。
 
 ### 2.3 渲染循环与帧率
 
-- `sharedTicker: true`（`:504`）是关键正解：渲染与模型 update 同循环，解决了口型被 motion 覆写为 0 的跳变问题，**这一项不要动**。
-- **F1** `maxFPS` 仅低端设 30（`:518-520`），非低端跟随显示器刷新率（120/144 Hz 屏上无收益）。
-- **F2** 8 条独立 `requestAnimationFrame` 循环（眨眼 `:818`、表情插值 `:403`、gaze `:2219`、说话摇摆 `:714`、微点头 `:1902`、口型回落 `:1960`、LOOK `:1347`、PARAM 指令 `:1309`）与 PIXI 渲染并行。`setLive2dBusy` 只停 ambient（`:1172-1182`），gaze/微点头仍在主线程繁忙时跑。
+- `sharedTicker: true`（`live2dCoreImpl.ts`）是关键正解：渲染与模型 update 同循环，解决了口型被 motion 覆写为 0 的跳变问题，**这一项不要动**。
+- **F1** `maxFPS` 仅低端设 30（`live2dCoreImpl.ts`），非低端跟随显示器刷新率（120/144 Hz 屏上无收益）。
+- **F2** 8 条独立 `requestAnimationFrame` 循环（眨眼、表情插值、gaze、说话摇摆、微点头、口型回落、LOOK、PARAM 指令，均在 `live2dCoreImpl.ts`）与 PIXI 渲染并行。`setLive2dBusy` 只停 ambient（`live2dCoreImpl.ts`），gaze/微点头仍在主线程繁忙时跑。
 - **F3** 无帧预算与自适应降级（连续长帧 → 降 resolution / 关 gaze / 降 fps）。
 
 ### 2.4 DPR / 分辨率
 
-- 现状：`lowPerf ? 1 : min(max(1, dpr), 沉浸?1.5:2)`（`:507-513`），`antialias: !lowPerf`（`:495`）。
+- 现状：`lowPerf ? 1 : min(max(1, dpr), 沉浸?1.5:2)`（`live2dCoreImpl.ts`），`antialias: !lowPerf`（`live2dCoreImpl.ts`）。
 - **R1** 分辨率在 app 创建时**一次性**决定；之后从面板切沉浸（`setLive2dVerticalCenter`）不会调整 → 面板态建的 app 在沉浸态仍是 2x。
 - **R2** 无像素面积上限：2x + 900×1000 CSS → 1800×2000 ≈ 3.6 M 像素；叠加 MSAA(4x) 颜色缓冲约 17 MB/帧。
-- **R3** `fitModel` 每次尺寸变化即 `renderer.resize`（`:239`）：键盘弹出/面板拖拽期间连续重分配 framebuffer（沉浸态约 3 MB/次，2x 约 17 MB/次）→ 抖动与 GC 压力。
+- **R3** `fitModel` 每次尺寸变化即 `renderer.resize`（`live2dCoreImpl.ts`）：键盘弹出/面板拖拽期间连续重分配 framebuffer（沉浸态约 3 MB/次，2x 约 17 MB/次）→ 抖动与 GC 压力。
 - **R4** 无"低帧率 → 降分辨率"闭环。
 
 ### 2.5 GPU
@@ -131,17 +131,17 @@
 - `worker.js:444-484` 反代 `/api/live2d/asset|api/*` → `bestdori.com`，`redirect: follow`，`Cache-Control: public, max-age=86400`。
 - 无 `caches.default` 边缘缓存 → 每个用户首次拉模型都要回源 bestdori；bestdori 抖动直接变成首帧抖动，且**无重试**。
 - 无 `ETag`/`immutable`：24 h 后强制回源（模型内容几乎不变，纯浪费）。
-- `/api/live2d/proxy`（`:488`）给第三方模型用，走 `isProxyableUrl` 白名单校验（合规可接受）。
+- `/api/live2d/proxy`（`live2dCoreImpl.ts`）给第三方模型用，走 `isProxyableUrl` 白名单校验（合规可接受）。
 
 ### 2.7 失败与降级
 
 | 场景 | 现状 | 缺口 |
 |---|---|---|
-| 运行时脚本失败（20 s） | error 态（`:151-163`） | 无静态立绘兜底、无退避重试 |
-| 模型加载超时（30 s） | error 态（`:447`） | 同上 |
-| 贴图 404 | 透明 PNG 兜底（`:473-483`） | 会静默掩盖"贴图缺失"，无上报 |
+| 运行时脚本失败（20 s） | error 态（`live2dCoreImpl.ts`） | 无静态立绘兜底、无退避重试 |
+| 模型加载超时（30 s） | error 态（`live2dCoreImpl.ts`） | 同上 |
+| 贴图 404 | 透明 PNG 兜底（`live2dCoreImpl.ts`） | 会静默掩盖"贴图缺失"，无上报 |
 | WebGL 上下文丢失 | **无监听** | 永久空白（G2） |
-| 页面隐藏 | `visibilitychange` 停 ticker（`:994-1010`） | 无 `blur/pagehide` 兜底（WebView2 最小化到托盘、Android 部分 WebView 不触发）；无 `IntersectionObserver`（元素滚出视口仍渲染） |
+| 页面隐藏 | `visibilitychange` 停 ticker（`live2dCoreImpl.ts`） | 无 `blur/pagehide` 兜底（WebView2 最小化到托盘、Android 部分 WebView 不触发）；无 `IntersectionObserver`（元素滚出视口仍渲染） |
 | 主线程忙碌（流式） | 低端 `setLive2dBusy`（`AIChat.tsx:1657-1664`） | 仅低端；busy 期间 gaze 等 rAF 未停 |
 | 关闭开关 | 组件 early-return（`Live2DStage.tsx:204`） | 不 `dispose`，显存不释放（G9） |
 
@@ -152,15 +152,15 @@
 | 表情 ↔ 业务事件（复习四档） | ✅ 完整 | `avatarEvents.ts` + `AIChat.tsx:1852-1866` + `learning/feedback.ts`（again→shy / hard→thinking / good→happy / easy→wink） |
 | 学习会话事件（started/revealed/rated/completed） | ✅ | `learning/live2dBridge.ts`，且做了会话隔离 |
 | AI 对话情绪 | ✅ 三级来源 | `[表情:x]` 标签（`live2d.ts:906`）→ 括号表演提示 → 关键词规则（`live2d.ts:841-871`） |
-| 参数级动作指令 | ✅ | `[PARAM:]/[MOTION:]/[EXPRESSION:]/[LOOK:]`（`live2dCore.ts:1264`）+ Agent 工具 `live2d_perform`（`agent/plugins/live2dPlugin.ts`） |
-| 动作优先级 | ✅ FORCE/NORMAL 分级，情绪不被 ambient 顶掉 | `:114-115`、`:330`、`:861` |
-| 待机/随机动作 | ✅ 眨眼 2–6 s、随机小动作 3–7 s、避免连播 | `:632-657`、`:845-863` |
-| 鼠标凝视 | ✅ 但低端禁用，静止 2 s 停 | `:2191-2279` |
-| 点按/拖拽交互 | ✅ 头/身分区反应 + 拖拽 ±25° 回弹 | `:1019-1132` |
-| TTS 口型同步 | ✅ 双路径（波形 RMS + 离线序列），频谱驱动嘴型三维 | `:1641`（实时）、`:1829`（查表）、`:1752`（离线生成） |
-| 口型与表情冲突处理 | ✅ `lipSyncActive` 接管嘴部参数、朗读后 300 ms 交叉淡化 | `:409`、`:396-401` |
+| 参数级动作指令 | ✅ | `[PARAM:]/[MOTION:]/[EXPRESSION:]/[LOOK:]`（`live2dCoreImpl.ts`）+ Agent 工具 `live2d_perform`（`agent/plugins/live2dPlugin.ts`） |
+| 动作优先级 | ✅ FORCE/NORMAL 分级，情绪不被 ambient 顶掉 | `live2dCoreImpl.ts` |
+| 待机/随机动作 | ✅ 眨眼 2–6 s、随机小动作 3–7 s、避免连播 | `live2dCoreImpl.ts` |
+| 鼠标凝视 | ✅ 但低端禁用，静止 2 s 停 | `live2dCoreImpl.ts` |
+| 点按/拖拽交互 | ✅ 头/身分区反应 + 拖拽 ±25° 回弹 | `live2dCoreImpl.ts` |
+| TTS 口型同步 | ✅ 双路径（波形 RMS + 离线序列），频谱驱动嘴型三维 | `live2dCoreImpl.ts`（实时）、`live2dCoreImpl.ts`（查表）、`live2dCoreImpl.ts`（离线生成） |
+| 口型与表情冲突处理 | ✅ `lipSyncActive` 接管嘴部参数、朗读后 300 ms 交叉淡化 | `live2dCoreImpl.ts` |
 | 低端设备降档 | ⚠️ 部分 | `perf.ts:14`（≤4 核/≤4 GB）；降 1x、关 AA、30 fps、跳预取/频谱/gaze；缺内存/GPU 维度 |
-| 页面隐藏停渲染 | ✅ | `:984-1010` |
+| 页面隐藏停渲染 | ✅ | `live2dCoreImpl.ts` |
 | 窗口遮挡检测 | ❌ | 无 `blur`/`IntersectionObserver` |
 | WebGL 上下文丢失恢复 | ❌ | 零实现 |
 | 静态立绘兜底 | ❌ | 零实现 |
@@ -195,7 +195,7 @@
 - 风险：误删共享贴图 → 需按 URL 前缀匹配（`/api/live2d/asset/jp/live2d/chara/<name>_rip/`）精确回收。
 
 **P0-4 去掉双挂载点**
-- 改动：沉浸态只保留一个 `Live2DBackground` 挂载点（`AIChat.tsx:4785` 与 `:6264` 二选一，按实际布局决定）。
+- 改动：沉浸态只保留一个 `Live2DBackground` 挂载点（`AIChat.tsx:4785` 与 `live2dCoreImpl.ts` 二选一，按实际布局决定）。
 - 指标：沉浸态 `attach()` 调用次数由 ≥2 降为 1；不再出现"一个容器空白"。
 - 验证：沉浸开关各 10 次，统计 attach/detach 次数与 canvas 父节点数量。
 - 风险：涉及布局层级，需移动端截图对比（视觉回归）。
@@ -217,7 +217,7 @@
 - 改动：`RUNTIME_SCRIPTS` 仅保留 `live2d.min.js`；把 cubismcore 改为"需要 Cubism3/4 时按需加载"；两脚本改为可并行。
 - 指标：首次开启少 1 RTT、少 61 KB gzip（206 KB raw）；首帧 p95 降幅以埋点为准。
 - 验证：DevTools Network 确认请求数与体积；Cubism2 加载/播放回归。
-- 风险：未来切回 `pixi-live2d-display` index（`:190` 注释所述方向）时需同时加载，需留好分支。
+- 风险：未来切回 `pixi-live2d-display` index（`live2dCoreImpl.ts` 注释所述方向）时需同时加载，需留好分支。
 
 **P1-3 预取分层**
 - 改动：首屏只预取当前情绪 + 最近 3 个动作（≤5 文件）；其余在 idle（`requestIdleCallback`）或网络良好时补；`navigator.connection.saveData` / `effectiveType` 为 2g/3g 时全部跳过。
@@ -276,7 +276,7 @@
 
 补充：
 - **Tauri**：仓库内暂无 Tauri 代码，桌面形态通过 WebView2 承载同一 Web 产物；上表 "Windows 桌面" 列即可直接落地，宿主侧只需提供 `window-state`（最小化/遮挡）信号。
-- **Android WebView**：`AudioContext` 可能 `suspended`（已有手势 resume 逻辑 `live2dCore.ts:1595-1607`）；WebGL 上下文丢失概率显著高于桌面 → P0-2 是移动端上线的硬前置。
+- **Android WebView**：`AudioContext` 可能 `suspended`（已有手势 resume 逻辑 `live2dCoreImpl.ts`）；WebGL 上下文丢失概率显著高于桌面 → P0-2 是移动端上线的硬前置。
 
 ---
 
@@ -304,14 +304,14 @@ c.getContext('webgl').getExtension('WEBGL_lose_context').loseContext();
 - `rAF` delta 环形缓冲（120 帧），输出 p50/p95、>50 ms 帧占比；分 idle / motion / lipSync 三个场景分别统计。
 
 **5.5 回归门禁**
-- `npm run lint`、`npm run build`、`npm test`（当前 55 文件 / 867 用例）必须通过；Live2D 相关纯函数已有 `src/lib/__tests__/live2d.test.ts`，新增的"降级决策/像素预算/回收键匹配"应写为纯函数并补单测。
+- `npm run lint`、`npm run build`、`npm test`（当前 69 文件 / 1041 用例）必须通过；Live2D 相关纯函数已有 `src/lib/__tests__/live2d.test.ts`，新增的"降级决策/像素预算/回收键匹配"应写为纯函数并补单测。
 
 ---
 
 ## 6. 边界与风险声明
 
-- 不改 `public/lib/live2d*.min.js`；不升级 `pixi.js@6.5.10` / `pixi-live2d-display@0.4.0`（升级需单独评估，`:190` 注释已说明 index 入口曾出现空白渲染）。
-- 不动 `sharedTicker: true` 与 `internalModel.update` 口型 hook（`:504`、`:1542`），这两处是口型稳定的根因修复。
+- 不改 `public/lib/live2d*.min.js`；不升级 `pixi.js@6.5.10` / `pixi-live2d-display@0.4.0`（升级需单独评估，`live2dCoreImpl.ts` 注释已说明 index 入口曾出现空白渲染）。
+- 不动 `sharedTicker: true` 与 `internalModel.update` 口型 hook（`live2dCoreImpl.ts`），这两处是口型稳定的根因修复。
 - 不改业务事件映射（复习/学习/情绪标签语义），只改渲染与降级层。
 - 本轮未在真机采集 FPS/GPU：缺少设备与埋点。**先 P0-1 再谈数值目标**，目标值为待校准阈值。
 - worker 边缘缓存改动属部署层（`worker.js` / `wrangler.jsonc`），需与部署负责人确认后实施，不在本轮范围。
@@ -334,31 +334,31 @@ c.getContext('webgl').getExtension('WEBGL_lose_context').loseContext();
 
 | 关注点 | 位置 |
 |---|---|
-| 运行时脚本注入 / 超时 | `src/lib/live2dCore.ts:44-46`、`:141-197` |
-| 引擎懒加载（pixi + cubism2） | `:184-197` |
-| PIXI Application / DPR / 抗锯齿 / 低端降档 | `:485-522` |
-| 模型加载主流程 / 30 s 超时 | `:440-609`、`:447` |
-| 贴图 404 探测 → 透明兜底 | `:473-483` |
-| 尺寸适配 / resize | `:217-301` |
-| 情绪表情（参数插值 + 防抖 + 自动复位） | `:348-423` |
-| 情绪动作（FORCE 优先级、连播） | `:304-345`、`:114-115` |
-| 待机/眨眼/随机动作 | `:612-863` |
-| 动作/表情预取 | `:869-926` |
-| 交叉淡化 + 旧模型销毁 | `:929-976` |
-| ticker 收敛 + visibility | `:978-1010` |
-| 点按/拖拽交互 | `:1019-1132` |
-| attach / detach / busy / dispose | `:1135-1241` |
-| AI 动作指令执行 | `:1264-1322` |
-| 口型（hook / 实时 RMS / 离线序列 / 播放） | `:1383-2190` |
-| 凝视 | `:2191-2279` |
+| 运行时脚本注入 / 超时 | `src/lib/live2dCoreImpl.ts` |
+| 引擎懒加载（pixi + cubism2） | `live2dCoreImpl.ts` |
+| PIXI Application / DPR / 抗锯齿 / 低端降档 | `live2dCoreImpl.ts` |
+| 模型加载主流程 / 30 s 超时 | `live2dCoreImpl.ts` |
+| 贴图 404 探测 → 透明兜底 | `live2dCoreImpl.ts` |
+| 尺寸适配 / resize | `live2dCoreImpl.ts` |
+| 情绪表情（参数插值 + 防抖 + 自动复位） | `live2dCoreImpl.ts` |
+| 情绪动作（FORCE 优先级、连播） | `live2dCoreImpl.ts` |
+| 待机/眨眼/随机动作 | `live2dCoreImpl.ts` |
+| 动作/表情预取 | `live2dCoreImpl.ts` |
+| 交叉淡化 + 旧模型销毁 | `live2dCoreImpl.ts` |
+| ticker 收敛 + visibility | `live2dCoreImpl.ts` |
+| 点按/拖拽交互 | `live2dCoreImpl.ts` |
+| attach / detach / busy / dispose | `live2dCoreImpl.ts` |
+| AI 动作指令执行 | `live2dCoreImpl.ts` |
+| 口型（hook / 实时 RMS / 离线序列 / 播放） | `live2dCoreImpl.ts` |
+| 凝视 | `live2dCoreImpl.ts` |
 | 资源 URL 构造 / settings | `src/lib/live2d.ts:178-235` |
-| 情绪预设 / 动作候选 / 关键词规则 | `live2d.ts:427-584`、`:841-901` |
+| 情绪预设 / 动作候选 / 关键词规则 | `live2d.ts:427-584`、`live2dCoreImpl.ts` |
 | 代理与缓存头 | `worker.js:444-521`、`src/lib/proxyGuard.ts:50-63` |
 | 失败 UI | `src/components/Live2DStage.tsx:271-285`、`Live2DBackground.tsx:55-70` |
 | 业务事件映射 | `src/lib/avatarEvents.ts`、`src/lib/learning/live2dBridge.ts`、`src/lib/learning/feedback.ts`、`AIChat.tsx:1852-1866` |
 | 流式期间降级 | `AIChat.tsx:1657-1664` |
 | 低端设备判定 | `src/lib/perf.ts:14-38` |
-| 双挂载点 | `AIChat.tsx:4785-4789`、`:6264` |
+| 双挂载点 | `AIChat.tsx:4785-4789`、`live2dCoreImpl.ts` |
 
 ---
 
@@ -389,7 +389,7 @@ c.getContext('webgl').getExtension('WEBGL_lose_context').loseContext();
 | 上下文丢失（不可恢复） | 无降级、无立绘、`newCanvasAt=null`（永久空白） | 立绘状态 **216 ms** 可用；新 canvas 1232 ms、画布恢复 **1252 ms** | 失败恢复 ∞ → **1.25 s** ✅ |
 | 真实沉浸 UI 出立绘 | 无 | `<img data-live2d-poster>` **305 ms**（含浏览器 `webglcontextlost` 异步派发约 200–250 ms，我方处理 <20 ms） | 目标 ≤300 ms，实测 305 ms（差 5 ms，见 8.3） |
 | 真实沉浸 UI 恢复 | 无 | canvas 重建并恢复渲染 **1347 ms** | ✅ ≤1.5 s |
-| 沉浸态挂载点 | 2 个（`AIChat.tsx:4785` 与 `:6264` 各一个） | **1 个**（`canvasCount=1`，父节点 `.absolute inset-0 touch-none`） | ✅ 无争用 |
+| 沉浸态挂载点 | 2 个（`AIChat.tsx:4785` 与 `live2dCoreImpl.ts` 各一个） | **1 个**（`canvasCount=1`，父节点 `.absolute inset-0 touch-none`） | ✅ 无争用 |
 | `dispose()` 后贴图显存 | 4 MB → 4 MB（**0 释放**） | 4 MB → **0 B** | ✅ |
 | 音频节点（6 次朗读）create / disconnect | 6 / **0** | 6 / **6** | ✅ 泄漏消除 |
 | 埋点 `window.__l2dStats()` | 不可用 | 可用：`timeline.first-frame=215ms`、`model-ready=176ms`、`vram.total=5.27MB`(贴图 4MB+framebuffer 1.03MB) | ✅ |

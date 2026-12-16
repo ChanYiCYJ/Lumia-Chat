@@ -200,7 +200,7 @@ Viewport  1440×900 @1x
    - 方案：只渲染可视区 + 上下缓冲；或首帧先渲染最近 N 条，剩余在 `requestIdleCallback`/分片任务中补齐；流式期间保持最后一条直渲染。
    - 验证：`node perf/run.mjs --only longlist --compare perf/baseline.json`，同时看 `domNodes` 与 1000 条滚动帧率不回退。
 
-2. **把 Agent 与 Markdown 管线移出首屏关键路径（P0/P1）**
+2. **把 Agent 与 Markdown 管线移出首屏关键路径（P0/P1）** —— 已完成（见 §P0）
    - 目标：首屏 gzip 从 303.5 KB 降到 ≤240 KB。
    - 方案：`piRunner`/`pi-schema` 改为首次发送或打开 Agent 面板时动态 `import()`；`FusionMarkdown` 在无消息的空态延迟加载；`LocalApiForm` 随弹窗懒加载；评估移除 `react-router`（当前只有单页入口）或改用更轻的路由。
    - 预期：Agent 两包约 124 KB（rendered）+ live2dCore 43 KB + Markdown 约 150 KB 中可延迟的部分；实际 gzip 收益需用 `perf:bundle` 复测。

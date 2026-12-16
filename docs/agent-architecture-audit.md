@@ -2,7 +2,7 @@
 
 审计对象：`ChanYiCYJ/LumiaChat`（本地优先的 React 19 + Vite + Cloudflare Worker AI 应用）
 方法：Ponytail `ponytail` / `ponytail-audit` 规则——先读真实代码与调用链，只报有具体触发场景的问题，给最小修复。
-基线（实测）：构建通过；46 个测试文件 / 788 用例全绿；lint 0 error。此前已完成：worker 死代码清理、代理守卫、存储写失败提示、面板懒加载、CI。
+基线（实测）：构建通过；69 个测试文件 / 1041 用例全绿；lint 0 error。此前已完成：worker 死代码清理、代理守卫、存储写失败提示、面板懒加载、CI。
 
 假设负载：单用户浏览器本地使用；数据量按「数千条消息 / 数千张卡」评估。多标签页与多设备同时写属于当前架构的真实边界。
 
@@ -12,19 +12,19 @@
 
 | 层 | 位置 | 职责 |
 |---|---|---|
-| UI 容器 | `src/components/AIChat.tsx`（5722 行） | 会话、发送、流式、面板开关、主视图、Live2D 开关、持久化 |
+| UI 容器 | `src/components/AIChat.tsx`（6533 行） | 会话、发送、流式、面板开关、主视图、Live2D 开关、持久化 |
 | 面板/页面 | `AgentPanel.tsx`、`PluginsPage.tsx`、`StudyWorkspace.tsx`、`SettingsTab.tsx` | 知识库/产物/Live2D/设置；插件管理；学习库 |
 | Agent 运行时 | `src/lib/agent/piRunner.ts` | `runAgentTurn`：pi-agent-core Agent、多轮工具循环、预算、abort、上下文裁剪 |
 | 模型适配 | `src/lib/agent/piLlm.ts` | 流式函数、provider → pi model、tools 不支持检测 |
 | 工具注册表 | `src/lib/agent/plugins/index.ts` | `import.meta.glob` 自动发现、priority、禁用开关、守卫、工具 UI、提示词 |
-| 工具实现 | `plugins/*Plugin.ts`（14 个，35 个工具） | web/kb/artifacts/notion/todo/study/anki/live2d/mcp/forge/image |
+| 工具实现 | `plugins/*Plugin.ts`（12 个插件，39 个静态工具；其中 4 个是 `plugin_forge_*` 元工具，且不含 forge 运行时生成的 `u_*` 工具） | web/kb/artifacts/notion/todo/study/anki/live2d/mcp/forge/image |
 | 上下文 | `src/lib/contextMode.ts` | `fitMessages`：字符预算裁剪，保留 system 与 tool 结果 |
 | 知识库 | `src/lib/kb.ts`、`kbStore.ts`、`plugins/kbPlugin.ts` | 条目级 Markdown，localStorage 全量数组；关键词 `includes` |
 | 学习 | `src/lib/study.ts`、`studyChat.ts`、`plugins/studyPlugin.ts` | 科目/知识点/课件/进度；对话卡引用 |
 | 复习 | `src/lib/srs.ts`、`plugins/ankiPlugin.ts`、`StudyChatCard.tsx` | 卡片与 SM-2 变体调度；四档评分；对话内复习 |
 | Live2D | `src/lib/live2dCore.ts`、`live2d.ts`、`Live2DStage.tsx`、`plugins/live2dPlugin.ts` | 模型/动作/情绪；Agent 指令通道 |
 | 持久化 | localStorage（89 个 key） | 会话、卡片、科目、KB、产物、待办、设置 |
-| 边缘 | `worker.js`（554 行） | `/api/deepseek/*`、图片搜索、TTS、Live2D 代理、静态资源 |
+| 边缘 | `worker.js`（886 行） | `/api/deepseek/*`、图片搜索、TTS、Live2D 代理、静态资源 |
 
 **关键结论：统一 Runtime 已经存在**（`runAgentTurn` + 插件注册表 + pi-agent-core 的工具循环）。不需要再建 Orchestrator / ToolRegistry / Executor 四套新服务；Ponytail 原则下应整理现有实现，而不是平移到新抽象层。
 
@@ -272,7 +272,7 @@ ReviewLog（新增 key: kimo_srs_reviews_v1，追加写）
 | Live2D 响应业务事件 | 仅指令/点击 | `live2dBus` 接入 6 类事件 |
 | PC/移动功能 | 面板双挂载、tab 双写 | Phase 5 收敛 |
 | 历史数据保留 | 全部 localStorage | 只加可选字段与只读日志，不改旧 key 结构 |
-| 核心逻辑测试 | 788 用例，缺上述分支 | 每批带测试 |
+| 核心逻辑测试 | 1041 用例，缺上述分支 | 每批带测试 |
 
 ---
 
@@ -309,7 +309,7 @@ ReviewLog（新增 key: kimo_srs_reviews_v1，追加写）
 - 复习页：抽出 `ReviewSession`（对话卡片与独立页共用），学习库新增「数据 / 复习」切换，按牌组列出今日到期；队列是进入时快照，评分即时落库，退出重进从剩余到期卡继续。
 - Live2D：新增 `avatarEvents` 轻量总线，复习开始/四档评分/完成广播事件；AIChat 订阅映射为思考/开心/失落/平静；工具调用开始进入思考态，请求失败先给失落反馈。
 - Agent 能力：新增 `anki_stats`（总数/到期/新卡/长期卡、近 7 天四档分布与留存率、最容易忘的卡片），支撑「哪里薄弱、为什么总忘」类问题。
-- 测试：47 个文件 / 804 用例全绿；lint 0 error（53 warning 与基线一致）；构建通过。
+- 测试：69 个文件 / 1041 用例全绿；lint 0 error（53 warning 与基线一致）；构建通过。
 
 **尚未实施**
 - KB 块级检索与来源定位（当前仍是整条 `includes`）。

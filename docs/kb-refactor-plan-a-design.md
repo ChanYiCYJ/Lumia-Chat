@@ -24,14 +24,14 @@
 
 - 不更换编辑器（不引入外部编辑器项目），不迁移到 IndexedDB，不做多端实时协同。
 - 不做 Anki `.apkg`、不做知识库→复习卡自动桥接（`source.type:"kb"` 当前无写入，见评估文档 §3.3）。
-- 不改 `worker.js` / `wrangler.jsonc` 的 `/api` 代理协议；Notion 请求仍走 `notionRequest`（[notion.ts](file:///workspace/LumiaChat-td19y9db/src/lib/notion.ts#L104)）。
+- 不改 `worker.js` / `wrangler.jsonc` 的 `/api` 代理协议；Notion 请求仍走 `notionRequest`（[notion.ts](../src/lib/notion.ts)）。
 - 不改 vendored 的 `public/lib/live2d*.min.js` 与锁定的 `@earendil-works/pi-agent-core@1.5.2`。
 
 ### 1.3 完成定义（DoD）
 
 - `npm run lint` 0 errors（当前基线 53 warnings，允许不新增 warning）
 - `npm run build` 成功，且体积预算满足 §9.3
-- `npm test` 全绿（当前 55 文件 / 867 用例），新增用例覆盖 store、索引、冲突合并
+- `npm test` 全绿（当前 69 文件 / 1041 用例），新增用例覆盖 store、索引、冲突合并
 - §9.2 手工矩阵全部通过（桌面 3 档宽度 + 移动 2 档 + Notion 冲突场景）
 
 ---
@@ -58,7 +58,7 @@
       └─ 命令面板：跳页 / 新建 / 导入导出 / 打开同步面板
 ```
 
-**[现状]** 全屏页由 `mainView` 本地 state 控制（[AIChat.tsx](file:///workspace/LumiaChat-td19y9db/src/components/AIChat.tsx#L1695-L1697)），知识库内容是 `AgentPanel fullscreen` 的 `kb`/`edit` 两 tab（[AgentPanel.tsx](file:///workspace/LumiaChat-td19y9db/src/components/AgentPanel.tsx#L1168-L1573)），右栏在 `<lg` 直接 CSS 隐藏（[KbInsightPanel.tsx](file:///workspace/LumiaChat-td19y9db/src/components/KbInsightPanel.tsx#L95)）。
+**[现状]** 全屏页由 `mainView` 本地 state 控制（[AIChat.tsx](../src/components/AIChat.tsx)），知识库内容是 `AgentPanel fullscreen` 的 `kb`/`edit` 两 tab（[AgentPanel.tsx](../src/components/AgentPanel.tsx)），右栏在 `<lg` 直接 CSS 隐藏（[KbInsightPanel.tsx](../src/components/KbInsightPanel.tsx)）。
 
 ### 2.2 状态模型
 
@@ -101,12 +101,12 @@ export interface KbWorkspaceUiState {
 
 | 状态 | 现状证据 | 处置 |
 |---|---|---|
-| `AgentTab` 里的 `"kb"` / `"edit"` / `"settings"` | [AgentPanel.tsx](file:///workspace/LumiaChat-td19y9db/src/components/AgentPanel.tsx#L110-L120)、[AIChat.tsx](file:///workspace/LumiaChat-td19y9db/src/components/AIChat.tsx#L1880-L1901) | 收敛为 `"artifacts" \| "live2d"`；旧持久值迁移映射到 `artifacts` |
+| `AgentTab` 里的 `"kb"` / `"edit"` / `"settings"` | [AgentPanel.tsx](../src/components/AgentPanel.tsx)、[AIChat.tsx](../src/components/AIChat.tsx) | 收敛为 `"artifacts" \| "live2d"`；旧持久值迁移映射到 `artifacts` |
 | `kbPaneTab` | `AIChat.tsx:1897`、`4325/4358/4408/4424/4562` | 删除；AI 定位改用 `openEntryRequest` |
 | 抽屉模式兜底改 tab 的 effect | `AgentPanel.tsx:341-347` | 随 kb/edit/settings 分支一起删除 |
-| `KbPicker` 内的 `KbNote` 类型 | [KbPicker.tsx](file:///workspace/LumiaChat-td19y9db/src/components/KbPicker.tsx#L15-L22) | 改为从 `src/lib/kb.ts` 导入统一类型 |
-| 多草稿 `kimo_editor_drafts` | [kb.ts](file:///workspace/LumiaChat-td19y9db/src/lib/kb.ts#L546-L590) | 删除（仅测试引用） |
-| 单草稿 `kimo_editor_draft` | [AgentPanel.tsx](file:///workspace/LumiaChat-td19y9db/src/components/AgentPanel.tsx#L254-L291) | 改为「恢复未保存草稿」一次性提示，不再作为第二存储 |
+| `KbPicker` 内的 `KbNote` 类型 | [KbPicker.tsx](../src/components/KbPicker.tsx) | 改为从 `src/lib/kb.ts` 导入统一类型 |
+| 多草稿 `kimo_editor_drafts` | [kb.ts](../src/lib/kb.ts) | 删除（仅测试引用） |
+| 单草稿 `kimo_editor_draft` | [AgentPanel.tsx](../src/components/AgentPanel.tsx) | 改为「恢复未保存草稿」一次性提示，不再作为第二存储 |
 
 ### 2.3 打开与定位协议
 
@@ -206,8 +206,8 @@ src/lib/kb/
 
 ### 3.5 AI 工具与文本协议的收敛（与 UI 相关部分）
 
-- `kb_search / kb_read / kb_save / kb_delete`（[kbPlugin.ts](file:///workspace/LumiaChat-td19y9db/src/lib/agent/plugins/kbPlugin.ts#L28-L159)）保留为唯一写通道。
-- `[KB-SAVE/EDIT/DELETE]` 文本协议与 `detectKbSaveIntent` 兜底（[kb.ts](file:///workspace/LumiaChat-td19y9db/src/lib/kb.ts#L54-L182)、[AIChat.tsx](file:///workspace/LumiaChat-td19y9db/src/components/AIChat.tsx#L4316-L4386)）：
+- `kb_search / kb_read / kb_save / kb_delete`（[kbPlugin.ts](../src/lib/agent/plugins/kbPlugin.ts)）保留为唯一写通道。
+- `[KB-SAVE/EDIT/DELETE]` 文本协议与 `detectKbSaveIntent` 兜底（[kb.ts](../src/lib/kb.ts)、[AIChat.tsx](../src/components/AIChat.tsx)）：
   - P1 先删「意图兜底」分支（误触发面最大）；
   - P2 再删文本协议解析与 `tagGate.kb` 分支，保留 `kbPlugin` 工具；
   - 验收：删后 `AIChat` 的 KB 保存只走工具结果 → `openEntryRequest`。
@@ -565,7 +565,7 @@ if (!draggedId) return; // 不是页面树拖拽 → 忽略（编辑器块拖拽
 
 ### 9.1 现状与缺口
 
-**[现状]** 拉取时以 `notionSyncedAt < lastEdited` 判断远端更新，dirty 条目跳过覆盖（[kbStore.ts](file:///workspace/LumiaChat-td19y9db/src/lib/kbStore.ts#L817-L865)）；推送时直接镜像覆盖（`kbStore.ts:413-453`）。问题：
+**[现状]** 拉取时以 `notionSyncedAt < lastEdited` 判断远端更新，dirty 条目跳过覆盖（[kbStore.ts](../src/lib/kbStore.ts)）；推送时直接镜像覆盖（`kbStore.ts:413-453`）。问题：
 
 1. 没有「本地最后修改时间」字段，无法判定「本地也改过」；`KbEntryRecord` 只有 `createdAt` 与 `notionSyncedAt`（`kb.ts:185-208`）。
 2. 冲突没有入口，dirty 只是「暂不覆盖」，用户看不到差异。
@@ -796,7 +796,7 @@ T4.1/T4.2 依赖 T0.1/T0.2，可与 T2/T3 并行
 npm ci
 npm run lint     # 0 errors（当前 53 warnings 基线，不新增）
 npm run build    # 成功；记录 dist 体积
-npm test         # 当前 55 files / 867 tests
+npm test         # 当前 69 files / 1041 tests
 ```
 
 ### 11.2 手工矩阵
