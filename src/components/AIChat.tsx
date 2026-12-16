@@ -265,6 +265,11 @@ import { buildCrossSessionDigest } from "../lib/crossSession";
 import type { AgentSettingsProps } from "./SettingsTab";
 import { useToast } from "../lib/toast";
 import { Live2DBackground } from "./Live2DBackground";
+import { Live2DInteractionCapsules } from "./Live2DInteractionCapsules";
+import {
+  createCharacterAgentInteractionSource,
+  createCharacterInteractionMachine,
+} from "../lib/character/interaction";
 import { ConsentPage } from "./ConsentPage";
 import { buildRecentMessages } from "../lib/context/messages";
 import {
@@ -1733,6 +1738,25 @@ export function AIChat({
     return 0;
   });
   const [speakingIdx, setSpeakingIdx] = useState(-1);
+  /**
+   * 角色交互状态层（纯逻辑）：由真实事件推进——用户发送、piRunner 生命周期回调、
+   * 工具开始/结束、流式 token、TTS 播放。胶囊只订阅快照，不做关键词/定时推断。
+   * 放在组件内保证多会话实例互不串状态。
+   */
+  const interaction = useMemo(() => {
+    const machine = createCharacterInteractionMachine();
+    return {
+      machine,
+      source: createCharacterAgentInteractionSource({ machine }),
+    };
+  }, []);
+  const [interactionSnapshot, setInteractionSnapshot] = useState(() =>
+    interaction.machine.getSnapshot(),
+  );
+  useEffect(
+    () => interaction.machine.subscribe((snap) => setInteractionSnapshot(snap)),
+    [interaction],
+  );
   /** 朗读播放 token：新朗读/停止会使 in-flight 异步合成作废（防旧的缓存命中后覆盖新朗读） */
   const ttsPlayRef = useRef(0);
   const [stick, setStick] = useState(true);
@@ -3478,6 +3502,8 @@ export function AIChat({
     const summaryForPrompt = [summary, crossMemoryText]
       .filter(Boolean)
       .join("\n\n");
+    // 角色交互状态层：本轮开始（清理上一轮遗留的搜索/工具任务）
+    interaction.source.beginTurn({ turnId: user.turnId });
     if (!opts?.retry) updateActive((prev) => [...prev, user]);
     setInput("");
     setKbAttachments([]);
@@ -3560,10 +3586,22 @@ export function AIChat({
     let activeSearchOps = 0;
     const beginSearchOp = () => {
       activeSearchOps++;
+      // 前端预搜索/搜索重答都是真实联网操作：进入 searching（taskId 与计数配对）
+      interaction.machine.dispatch({
+        type: "WEB_SEARCH_STARTED",
+        taskId: `front-search-${activeSearchOps}`,
+        toolName: "web_search",
+      });
       setSearching(true);
       setSearchPlan({ stage: "thinking" });
     };
     const endSearchOp = () => {
+      interaction.machine.dispatch({
+        type: "WEB_SEARCH_COMPLETED",
+        taskId: `front-search-${activeSearchOps}`,
+        toolName: "web_search",
+        ok: true,
+      });
       activeSearchOps--;
       if (activeSearchOps <= 0) {
         setSearching(false);
@@ -3615,6 +3653,16 @@ export function AIChat({
           : [...prev, { role: "assistant" as const, content }];
       });
     });
+    /** 正文增量：先推进交互状态（STREAM_STARTED 只发一次），再写节流后的消息内容 */
+    const onStreamToken = (content: string) => {
+      interaction.source.onToken();
+      upsertAssistant(content);
+    };
+    /** 思考增量：start 缺失时由首个 thinking_delta 兜底进入思考态 */
+    const onThinkingDelta = () => {
+      interaction.source.onThinking();
+      onThinkChunk();
+    };
     // 每次发送时实时读取知识库（尊重 AI读取开关 + 附件；供主回复与 auto 重答共用）
     const kbKnowledge = (() => {
       try {
@@ -3725,6 +3773,18 @@ export function AIChat({
     let agentRunId = "";
     /** 本轮是否生成失败：失败消息保留在原位并展示重试入口 */
     let failed = false;
+    /** 本轮是否被中断（AbortError / res.aborted）：交互状态按取消收尾 */
+    let abortedRun = false;
+    /** 交互状态一轮只收尾一次：中断/失败在 finally，成功在整轮结束后 */
+    let interactionSettled = false;
+    const settleInteraction = (
+      status: "completed" | "failed" | "cancelled",
+    ) => {
+      if (interactionSettled) return;
+      interactionSettled = true;
+      if (status === "cancelled") interaction.source.cancel();
+      else interaction.source.completeStream(status);
+    };
     /** 失败归类（鉴权/额度/网络…）：决定错误块是否给「打开设置」入口 */
     let errorKind: ChatErrorKind | undefined;
     /** 本轮实际执行过的工具名（双通道去重依据） */
@@ -3835,9 +3895,19 @@ export function AIChat({
             generate: (system, user, opts) =>
               completeText(effCfgRef.current, system, user, opts),
           },
-          onToken: upsertAssistant,
-          onThinking: onThinkChunk,
+          onToken: onStreamToken,
+          onThinking: onThinkingDelta,
+          // pi 生命周期：不用等首个正文/思考增量，开始即进入对应状态
+          onAgentStart: () => interaction.source.onAgentStart(),
+          onTurnStart: () => interaction.source.onTurnStart(),
+          onAssistantMessageStart: () => interaction.source.onAssistantMessageStart(),
+          onThinkingStart: () => interaction.source.onThinkingStart(),
+          onStreamStart: () => interaction.source.onStreamStart(),
           onToolStart: (info) => {
+            interaction.source.onToolStart({
+              toolCallId: info.toolCallId,
+              toolName: info.toolName,
+            });
             ranTools.add(info.toolName);
             const ui = tools.toolUi(info.toolName);
             const a = (info.args || {}) as {
@@ -3877,6 +3947,11 @@ export function AIChat({
             if (l2dEnabled) applyL2dEmotion("thinking");
           },
           onToolEnd: (info) => {
+            interaction.source.onToolEnd({
+              toolCallId: info.toolCallId,
+              toolName: info.toolName,
+              isError: !!info.isError,
+            });
             // P1 Shadow：只采集「连续失败 / 空结果」信号，不影响工具处理
             if (info.isError) shadowObs.toolErrors += 1;
             else shadowObs.toolErrors = 0;
@@ -3956,6 +4031,7 @@ export function AIChat({
           // 记住该 endpoint+model 不支持原生 tools，下一轮直接走旧通道
           capability?.markToolSupport(effCfg.endpoint, effCfg.model, "unsupported");
         } else if (res.aborted) {
+          abortedRun = true;
           return;
         } else if (res.content) {
           reply = res.content;
@@ -3975,7 +4051,7 @@ export function AIChat({
         const result = await streamChat(
           effCfg,
           injectAttachments(recent),
-          upsertAssistant,
+          onStreamToken,
           ctrl.signal,
           summaryForPrompt,
           kbKnowledge,
@@ -3997,12 +4073,13 @@ export function AIChat({
           notion,
           notionIntent,
           choiceNote,
-          onThinkChunk,
+          onThinkingDelta,
         );
         reply = result.content;
       }
     } catch (e: unknown) {
       if ((e as Error).name === "AbortError") {
+        abortedRun = true;
         resetThinking();
         return;
       }
@@ -4025,6 +4102,9 @@ export function AIChat({
       endStreaming();
       setLoading(false);
       setGeneratingId(null);
+      // 中断/失败立即收尾胶囊；成功在整轮结束（含搜索重答）后统一收尾
+      if (abortedRun) settleInteraction("cancelled");
+      else if (failed) settleInteraction("failed");
     }
     // Live2D 化身：AI 控制表情（[表情:xxx] 标签优先；无标签则按回复的表演提示推断）
     // 标签一律从显示文本剥离（含方括号/中文括号），Live2D 关闭时也隐藏，避免露出明文
@@ -4396,7 +4476,7 @@ export function AIChat({
             const result = await streamChat(
               effCfg,
               injectAttachments(recent),
-              upsertAssistant,
+              onStreamToken,
               ctrl.signal,
               summary,
               kbKnowledge,
@@ -4753,6 +4833,8 @@ export function AIChat({
           personaRunningRef.current = false;
         });
     }
+    // 整轮结束（含搜索重答）：交互状态回到 idle/success，胶囊自动收起
+    settleInteraction(failed ? "failed" : "completed");
   };
 
   // 「让 AI 继续」需要最新 send 闭包：每次渲染同步一次引用
@@ -5012,6 +5094,15 @@ export function AIChat({
         <div className="absolute inset-0 z-[var(--z-base)] overflow-hidden">
           <Live2DBackground />
         </div>
+      )}
+      {/* 手机沉浸：语音/思考胶囊挂在角色头顶锚点，状态由交互状态机推进 */}
+      {live2dImmersive && (
+        <Live2DInteractionCapsules
+          snapshot={interactionSnapshot}
+          ttsOn={ttsOn}
+          speaking={speakingIdx >= 0}
+          onToggleVoice={toggleTts}
+        />
       )}
       {/* 顶栏：菜单 / 品牌 / Agent 入口（无硬边框，随内容自然过渡） */}
       <div
