@@ -304,6 +304,8 @@ interface Message {
  */
 import { stripToolCmds } from "../lib/toolCmds";
 import { describeChatError, type ChatErrorKind } from "../lib/chatError";
+import { ThinkingBlock } from "./ThinkingBlock";
+import { loadThinking, saveThinking } from "./thinkingCache";
 // 性能优化：低性能设备检测 + 流式更新节流（同一帧/短窗口内合并多次 chunk 更新）
 import {
   createStreamThrottle,
@@ -547,6 +549,9 @@ const MessageItem = memo(function MessageItem({
   bubble,
   onRetry,
   onOpenSettings,
+  thinkingText,
+  thinkingMs,
+  thinkingStreaming,
   choiceOptions,
   onChooseOption,
 }: {
@@ -579,6 +584,12 @@ const MessageItem = memo(function MessageItem({
   onRetry?: (index: number) => void;
   /** 失败消息的「打开设置」入口（仅鉴权类失败出现） */
   onOpenSettings?: () => void;
+  /** 思考过程正文（来自展示缓存，不在消息结构里）；流式中由 liveThink 提供 */
+  thinkingText?: string;
+  /** 思考耗时（毫秒）：用于「已思考 N 秒」摘要 */
+  thinkingMs?: number;
+  /** 该条消息的思考是否仍在流式进行 */
+  thinkingStreaming?: boolean;
   /** 最近一条助手消息给出的结构化选项（点击等同发送选项字母） */
   choiceOptions?: ChoiceOption[];
   onChooseOption?: (id: string) => void;
@@ -615,6 +626,14 @@ const MessageItem = memo(function MessageItem({
               }`
         }`}
       >
+        {m.role === "assistant" && (thinkingText || thinkingStreaming) && (
+          <ThinkingBlock
+            text={thinkingText || ""}
+            streaming={thinkingStreaming}
+            durationMs={thinkingMs}
+            className="mb-1.5"
+          />
+        )}
         {m.role === "assistant" ? (
           m.error ? null : (
             <CollapsibleBody enabled={!!collapsible} streaming={isStreamingMsg}>
@@ -688,8 +707,8 @@ const MessageItem = memo(function MessageItem({
         {m.role === "assistant" &&
           !isStreamingMsg &&
           sourceLinks.length >= 2 && (
-            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs leading-4 text-fg-faint">
-              <span>来源</span>
+            <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 border-t border-line/70 pt-1.5 text-xs leading-4 text-fg-faint">
+              <span className="text-fg-muted">参考</span>
               {sourceLinks.map((l) => (
                 <a
                   key={l.url}
@@ -1223,6 +1242,8 @@ async function streamChat(
   notion = "",
   notionIntent = false,
   turnNote = "",
+  /** 思考过程回调：只用于展示层（不写入消息内容） */
+  onReasoning?: (text: string) => void,
 ) {
   // skill 模块化：按轮次上下文与开关「just-in-time」组装 system 提示词。
   // 每个功能一个独立 skill 段（搜索/知识库/View/人格/记忆/Live2D），只注入相关段，
@@ -1306,6 +1327,7 @@ async function streamChat(
         // 形如 <|thinking|>...<|/thinking|> 时剥离，仅保留正文
         if (rt) {
           reasoning += rt;
+          onReasoning?.(reasoning);
         } else if (t) {
           const isReasoningStream =
             cfg.model.toLowerCase().includes("reasoner") ||
@@ -1328,6 +1350,7 @@ async function streamChat(
             }
             full += rest;
             onUpdate(full);
+            onReasoning?.(reasoning);
           } else {
             full += t;
             onUpdate(full);
@@ -2099,6 +2122,9 @@ export function AIChat({
   const [searching, setSearching] = useState(false);
   /** 分段搜索进度（阶段文字 + 子查询进度） */
   const [searchPlan, setSearchPlan] = useState<SearchProgress | null>(null);
+  /** 思考过程（仅展示层）：流式中逐字更新，结束后写入展示缓存，不进消息数据结构 */
+  const [liveThink, setLiveThink] = useState("");
+  const thinkRef = useRef({ text: "", start: 0, paint: 0 });
   /** 当前轮次在对话中展示的搜索结果（auto 折叠结果卡，点击在新标签打开来源，非 view 入口） */
   const [dialogResults, setDialogResults] = useState<
     { title: string; url: string; source: string }[]
@@ -2722,6 +2748,23 @@ export function AIChat({
   }, []);
 
   /** 失败消息重试：原地移除错误消息，复用原用户消息重新生成（不重复插入用户气泡） */
+  /** 思考过程回调：节流写入 state（~160ms），并记录起始时间用于「已思考 N 秒」 */
+  const onThinkChunk = (text: string) => {
+    const st = thinkRef.current;
+    if (!st.start) st.start = Date.now();
+    st.text = text;
+    const now = Date.now();
+    if (now - st.paint > 160) {
+      st.paint = now;
+      setLiveThink(text);
+    }
+  };
+  /** 清空本轮的思考展示状态（思考正文已在结束时写入展示缓存） */
+  const resetThinking = () => {
+    thinkRef.current = { text: "", start: 0, paint: 0 };
+    setLiveThink("");
+  };
+
   const retryAssistant = useCallback(
     (index: number) => {
       const msgs = messagesRef.current;
@@ -3714,6 +3757,7 @@ export function AIChat({
               completeText(effCfgRef.current, system, user, opts),
           },
           onToken: upsertAssistant,
+          onThinking: onThinkChunk,
           onToolStart: (info) => {
             ranTools.add(info.toolName);
             const ui = toolUi(info.toolName);
@@ -3863,11 +3907,15 @@ export function AIChat({
           notion,
           notionIntent,
           choiceNote,
+          onThinkChunk,
         );
         reply = result.content;
       }
     } catch (e: unknown) {
-      if ((e as Error).name === "AbortError") return;
+      if ((e as Error).name === "AbortError") {
+        resetThinking();
+        return;
+      }
       // 失败时角色先做一次失落的真实反馈（不打断错误文案展示）
       if (l2dEnabled) applyL2dEmotion("sad");
       // 违规/敏感内容被模型或网关拒绝（400/403 内容策略）→ 友好兜底，不显示"错误：…"红字
@@ -3903,6 +3951,16 @@ export function AIChat({
     // 再统一补写失败标记，确保错误状态与最终文本一致。
     upsertAssistant(reply);
     const assistantMessageId = newId("msg");
+    // 思考过程落盘到「展示缓存」（按消息 id 索引，不进消息结构/上下文），
+    // 这样结束后标题行显示「已思考 N 秒」，点开仍可回看。
+    if (thinkRef.current.text.trim()) {
+      saveThinking(
+        assistantMessageId,
+        thinkRef.current.text,
+        thinkRef.current.start ? Date.now() - thinkRef.current.start : undefined,
+      );
+    }
+    resetThinking();
     const assistantTurnId = previousUser?.turnId || turn.turnId;
     updateActive((prev) => {
       const last = prev[prev.length - 1];
@@ -5209,6 +5267,14 @@ export function AIChat({
                         const i = live2dImmersive
                           ? messages.length - 1
                           : idx;
+                        const isStreamingThis =
+                          streaming &&
+                          i === messages.length - 1 &&
+                          m.role === "assistant";
+                        const cachedThink =
+                          m.role === "assistant" && !isStreamingThis
+                            ? loadThinking(m.id)
+                            : undefined;
                         return (
                           <MessageItem
                             key={live2dImmersive ? `latest-${i}` : i}
@@ -5235,6 +5301,15 @@ export function AIChat({
                             bubble={live2dImmersive}
                             onRetry={retryAssistant}
                             onOpenSettings={openSettingsPage}
+                            thinkingText={
+                              isStreamingThis
+                                ? liveThink || undefined
+                                : cachedThink?.text
+                            }
+                            thinkingMs={cachedThink?.ms}
+                            thinkingStreaming={
+                              isStreamingThis && !!liveThink && loading
+                            }
                             sessionId={activeId}
                             choiceOptions={
                               pendingChoiceForUi &&
@@ -5261,6 +5336,18 @@ export function AIChat({
                           label={generatingLabel}
                           compact
                         />
+                      )}
+                    {/* 思考先到、正文未到：在状态行位置先展示可折叠的思考块 */}
+                    {!live2dImmersive &&
+                      liveThink &&
+                      streaming &&
+                      !(
+                        messages.length > 0 &&
+                        messages[messages.length - 1].role === "assistant"
+                      ) && (
+                        <div className="max-w-[72ch] py-1 sm:pl-11">
+                          <ThinkingBlock text={liveThink} streaming />
+                        </div>
                       )}
                     {/* 桌面：沿用极简状态行（搜索/生成 + 当前动作 + 条数） */}
                     {!live2dImmersive && loading && (

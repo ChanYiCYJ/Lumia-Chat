@@ -762,7 +762,7 @@ body {
   margin-bottom: 0;
 }
 .chat-md p {
-  margin: 0.55em 0;
+  margin: 0.75em 0;
 }
 .chat-md h1,
 .chat-md h2,
@@ -853,27 +853,33 @@ body {
   margin: 1em 0;
 }
 
-/* ===== 知识融合：<details> 折叠块 + callout 引用块 ===== */
+/* ===== 知识融合：<details> 折叠块 + callout 引用块 =====
+   折叠块是「次级信息」（模型自述/思考/补充说明），视觉权重必须低于正文：
+   无卡片底、无圆角、只用 2px 左轨 + 12px 标题 + 13px 弱化正文。 */
 .chat-md details.chat-details,
 .chat-md > details.chat-details {
-  margin: 0.6em 0;
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-control);
-  background: var(--color-surface-raised);
-  overflow: hidden;
-  transition: border-color var(--dur-base) var(--ease-standard);
+  margin: 0.75em 0;
+  border: 0;
+  border-left: 2px solid var(--color-line-strong);
+  border-radius: 0;
+  background: transparent;
+  padding-left: 0.7em;
 }
 .chat-md details.chat-details > summary {
   cursor: pointer;
   list-style: none;
-  padding: 0.55em 0.9em;
-  font-size: 0.9em;
-  font-weight: 600;
-  color: var(--color-fg);
+  padding: 0.15em 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-fg-muted);
   user-select: none;
   display: flex;
   align-items: center;
-  gap: 0.45em;
+  gap: 0.4em;
+  transition: color var(--dur-quick) var(--ease-standard);
+}
+.chat-md details.chat-details > summary:hover {
+  color: var(--color-fg);
 }
 .chat-md details.chat-details > summary::-webkit-details-marker {
   display: none;
@@ -881,17 +887,20 @@ body {
 .chat-md details.chat-details > summary::before {
   content: "▸";
   display: inline-block;
-  color: var(--color-fg-muted);
-  font-size: 0.85em;
-  transition: transform var(--dur-base) var(--ease-standard);
+  color: var(--color-fg-faint);
+  font-size: 11px;
+  transform: translateY(0.5px);
+  transition: transform var(--dur-quick) var(--ease-soft);
 }
 .chat-md details.chat-details[open] > summary::before {
-  transform: rotate(90deg);
+  transform: rotate(90deg) translateX(0.5px);
 }
 .chat-md details.chat-details .chat-details-body {
-  border-top: 1px solid var(--color-line);
-  padding: 0.5em 0.9em 0.7em;
-  font-size: 0.9em;
+  border-top: 0;
+  padding: 0.35em 0 0.15em;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--color-fg-faint);
 }
 /* callout：💡 等标记开头的引用块 → 柔和沙色左边条 */
 .chat-md blockquote.callout {
