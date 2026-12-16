@@ -232,6 +232,8 @@ describe("Character Agent · 切换与回滚", () => {
       previousCharacterId: "",
       personaVersion: "1.2.0",
       changed: true,
+      runtimeStatus: "degraded",
+      modelLoadingStatus: "missing",
     });
 
     const second = await run("switch_character", { characterId: "official-002" });
@@ -251,6 +253,8 @@ describe("Character Agent · 切换与回滚", () => {
       characterId: "official-002",
       previousCharacterId: "official-001",
       personaVersion: "1.2.0",
+      runtimeStatus: "degraded",
+      modelLoadingStatus: "missing",
     });
   });
 

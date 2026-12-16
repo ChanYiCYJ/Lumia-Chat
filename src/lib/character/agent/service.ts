@@ -12,7 +12,6 @@ import { queryCharacterRelationships } from "../knowledge/query";
 import type { CharacterKnowledgeItem, CharacterKnowledgeRecord } from "../knowledge/types";
 import {
   loadCharacterSessionState,
-  saveCharacterSessionState,
   type CharacterSessionState,
 } from "../session";
 import {
@@ -20,6 +19,16 @@ import {
   saveCharacterMemory,
   type CharacterMemoryEntry,
 } from "../memory";
+import { createDefaultCharacterRuntimePorts } from "../runtime/defaultPorts";
+import {
+  loadCharacterRuntimeState,
+  syncRuntimeRelationshipMemory,
+} from "../runtime/state";
+import { runCharacterSwitchTransaction } from "../runtime/transaction";
+import type {
+  CharacterModelLoadingStatus,
+  CharacterRuntimeStatus,
+} from "../runtime/types";
 import type { CharacterRecord } from "../types";
 import {
   CharacterToolError,
@@ -42,6 +51,8 @@ export interface CurrentCharacter {
   readonly session: CharacterSessionState | null;
   readonly previousCharacterId: string;
   readonly source: "session" | "global";
+  readonly runtimeStatus: CharacterRuntimeStatus | null;
+  readonly modelLoadingStatus: CharacterModelLoadingStatus | null;
 }
 
 export interface CharacterSearchItem {
@@ -66,6 +77,8 @@ export interface CharacterSwitchResult {
   readonly state: CharacterSessionState;
   readonly character: CharacterRecord;
   readonly changed: boolean;
+  readonly runtimeStatus: CharacterRuntimeStatus;
+  readonly modelLoadingStatus: CharacterModelLoadingStatus;
 }
 
 export interface RelationshipMemoryResult {
@@ -132,9 +145,12 @@ export function currentCharacterOrNull(
   if (list.length === 0) {
     throw new CharacterToolError("NO_DATA", "本地没有任何角色数据。");
   }
+  const runtime = loadCharacterRuntimeState(sessionId);
   const session = loadCharacterSessionState(sessionId);
   const global = loadCharacterState();
-  const activeId = clean(session?.activeCharacterId) || clean(global?.activeCharacterId);
+  const activeId = runtime
+    ? clean(runtime.activeCharacterId)
+    : clean(session?.activeCharacterId) || clean(global?.activeCharacterId);
   if (!activeId) return null;
   const character = list.find((item) => item.identity.characterId === activeId);
   if (!character) {
@@ -144,10 +160,14 @@ export function currentCharacterOrNull(
   }
   return {
     character,
-    personaVersion: clean(character.identity.version) || "1.0.0",
+    personaVersion:
+      clean(runtime?.personaVersion) || clean(character.identity.version) || "1.0.0",
     session,
-    previousCharacterId: clean(session?.previousCharacterId),
-    source: session?.activeCharacterId ? "session" : "global",
+    previousCharacterId:
+      clean(runtime?.previousCharacterId) || clean(session?.previousCharacterId),
+    source: runtime?.activeCharacterId || session?.activeCharacterId ? "session" : "global",
+    runtimeStatus: runtime?.runtimeStatus ?? null,
+    modelLoadingStatus: runtime?.modelLoadingStatus ?? null,
   };
 }
 
@@ -314,38 +334,60 @@ export function getCharacterRelationships(
   return result;
 }
 
-export function switchCharacter(
+function toToolErrorCode(
+  code: import("../runtime/types").CharacterSwitchFailureCode,
+): "NOT_FOUND" | "AMBIGUOUS" | "INVALID_ARGUMENT" | "NO_DATA" {
+  if (code === "NOT_FOUND" || code === "CHARACTER_DELETED") return "NOT_FOUND";
+  if (code === "AMBIGUOUS") return "AMBIGUOUS";
+  if (code === "INVALID_ARGUMENT") return "INVALID_ARGUMENT";
+  return "NO_DATA";
+}
+
+/**
+ * Phase 4：切换走 Session Runtime 事务。模型加载/人格构建/Live2D/回复任一阶段失败
+ * 都回滚到原角色；模型缺失时事务成功但 runtimeStatus=degraded（纯对话）。
+ */
+export async function switchCharacter(
   input: CharacterTargetInput,
   sessionId: string,
   now: number = Date.now(),
-): CharacterSwitchResult {
+): Promise<CharacterSwitchResult> {
   const id = clean(sessionId);
   if (!id) {
     throw new CharacterToolError("INVALID_ARGUMENT", "缺少 sessionId，无法更新会话角色。");
   }
-  // 先解析目标；解析失败不会写任何状态，原角色保持不变。
-  const target = resolveCharacter(input, id, { fallbackToCurrent: false });
-  const session = loadCharacterSessionState(id);
-  const global = loadCharacterState();
-  const previousActiveId = clean(session?.activeCharacterId) || clean(global?.activeCharacterId);
-  const changed = previousActiveId !== target.identity.characterId;
-  const previousCharacterId = changed
-    ? previousActiveId
-    : clean(session?.previousCharacterId);
-
+  const result = await runCharacterSwitchTransaction(
+    {
+      sessionId: id,
+      characterId: clean(input.characterId),
+      characterName: clean(input.characterName),
+    },
+    { ports: createDefaultCharacterRuntimePorts(), now },
+  );
+  if (!result.ok) {
+    throw new CharacterToolError(toToolErrorCode(result.code), result.message, {
+      runtimeCode: result.code,
+      stage: result.stage,
+      ...(result.candidates ? { candidates: result.candidates } : {}),
+      rollback: result.rollback,
+    });
+  }
   const state: CharacterSessionState = {
     schemaVersion: 1,
-    sessionId: id,
-    activeCharacterId: target.identity.characterId,
-    previousCharacterId,
-    personaVersion: clean(target.identity.version) || "1.0.0",
-    updatedAt: new Date(now).toISOString(),
+    sessionId: result.state.sessionId,
+    activeCharacterId: result.state.activeCharacterId,
+    previousCharacterId: result.state.previousCharacterId,
+    personaVersion: result.state.personaVersion,
+    updatedAt: result.state.updatedAt,
     updatedBy: "agent",
   };
-  if (!saveCharacterSessionState(state)) {
-    throw new CharacterToolError("NO_DATA", "会话状态写入失败（存储不可用），原角色未改变。");
-  }
-  return { state, character: target, changed };
+  return {
+    state,
+    character: result.character,
+    changed: result.changed,
+    runtimeStatus: result.state.runtimeStatus,
+    modelLoadingStatus: result.state.modelLoadingStatus,
+  };
 }
 
 export function getCurrentCharacter(sessionId: string): CurrentCharacter {
@@ -401,10 +443,11 @@ export function updateRelationshipMemory(
       throw new CharacterToolError("NOT_FOUND", `未找到关系记忆：${memoryId}`, { memoryId });
     }
   }
+  const memorySessionId = clean(input.sessionId) || sessionId;
   const memory = saveCharacterMemory({
     characterId: character.identity.characterId,
     content,
-    sessionId: clean(input.sessionId) || sessionId,
+    sessionId: memorySessionId,
     source: "user",
     ...(memoryId ? { memoryId } : {}),
     now,
@@ -415,5 +458,7 @@ export function updateRelationshipMemory(
       "关系记忆写入失败（存储不可用或目标不存在）。",
     );
   }
+  // 会话级 runtime 快照同步；只影响 relationshipMemory，不碰官方知识。
+  syncRuntimeRelationshipMemory(memorySessionId, character.identity.characterId, now);
   return { character, memory };
 }
