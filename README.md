@@ -1,7 +1,7 @@
 <div align="center">
-  <img src="public/lumia-avatar.png" alt="Lumia Chat 黑白二次元少女 Logo" width="112" />
+  <img src="assets/lumia-avatar.png" alt="Lumia Project" width="112" />
 
-  <h1>Lumia Chat</h1>
+  <h1>Lumia-chat</h1>
 
   <p><strong>把 AI 对话、Agent 工具箱、知识库、学习系统和 Live2D 角色放进同一页面。</strong></p>
 
@@ -25,7 +25,7 @@
 
 ---
 
-Lumia Chat 最初从 Lumia 博客前端拆分而来，现在是一个独立的 AI 工作台：对话不只是聊天，还能调用工具生成产物、维护知识库、管理学习进度、接入外部 MCP 服务，并让 Live2D 角色配合说话与做动作。
+Lumia-chat 最初从 Lumia 博客前端拆分而来，现在是一个独立的 AI 工作台：对话不只是聊天，还能调用工具生成产物、维护知识库、管理学习进度、接入外部 MCP 服务，并让 Live2D 角色配合说话与做动作。
 
 **快速导航：** [功能](#功能) · [快速开始](#快速开始) · [配置](#配置) · [Agent 架构](#agent-架构) · [目录结构](#目录结构) · [常用脚本](#常用脚本) · [部署](#部署到-cloudflare-workers) · [数据与隐私](#数据与隐私)
 
