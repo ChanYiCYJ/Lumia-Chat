@@ -9,6 +9,7 @@
  * - `session` / `memory` Phase 3 会话角色状态与关系记忆（Agent 工具使用）；
  * - `runtime`   Phase 4 会话 runtime、切换事务、模型准备端口与会话恢复；
  * - `expression` Phase 5 结构化情绪事件、每模型 Expression/Motion 映射与 Live2D 适配；
+ * - `interaction` 对话期角色交互状态层（idle/listening/thinking/searching/retrieving/tool_executing/speaking/success/error）；
  * - `studio`    Phase 6a 角色 Studio 数据/服务层（CRUD、包、版本、AI 草稿、资源）；
  * - `voice`     Phase 7a Voice Engine 合同、状态机、字幕与口型适配；
  * - `gallery`   Character Gallery 的条目合并与收藏/最近使用本地偏好。
@@ -26,5 +27,6 @@ export * from "./session";
 export * from "./memory";
 export * from "./runtime";
 export * from "./expression";
+export * from "./interaction";
 export * from "./studio";
 export * from "./voice";
