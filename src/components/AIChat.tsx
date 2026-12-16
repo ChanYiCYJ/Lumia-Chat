@@ -5208,8 +5208,8 @@ export function AIChat({
                   />
                 </svg>
               )}
-              {/* 移动端小提示：浏览/知识库/编辑器 */}
-              {agentHint && (
+              {/* 移动端小提示：浏览/知识库/编辑器（仅对话页展示，避免箭头/气泡溢出到全屏子页上） */}
+              {agentHint && mainView === "chat" && (
                 <span className="pointer-events-none absolute -bottom-9 right-0 z-[var(--z-dropdown)] whitespace-nowrap rounded-xl bg-fg px-3 py-1.5 text-xs font-medium text-bg shadow-lg animate-[kfade_0.3s_ease-out]">
                   浏览 · 知识库 · 编辑器
                   <span
@@ -6353,16 +6353,29 @@ export function AIChat({
               </Suspense>
             ) : (
               <div className="flex h-full min-h-0 flex-col bg-surface">
-                {/* 页面标题（全屏页保留顶栏与侧边栏） */}
-                <div className="shrink-0 px-7 pb-4 pt-6">
-                  <h1 className="text-2xl font-semibold tracking-[-0.02em] text-fg">
-                    {mainView === "kb" ? "知识库" : "设置"}
-                  </h1>
-                  <p className="mt-1.5 text-sub text-fg-muted">
-                    {mainView === "kb"
-                      ? "页面树 · 全文搜索 · Notion 双向同步"
-                      : "模型 API · 搜索数据源 · 外观与数据同步"}
-                  </p>
+                {/* 页面标题（全屏页保留顶栏与侧边栏）；设置页标题与下方卡片同宽对齐 */}
+                <div
+                  className={
+                    "shrink-0 pb-4 pt-6 " +
+                    (mainView === "kb" ? "px-7" : "px-4 sm:px-8")
+                  }
+                >
+                  <div
+                    className={
+                      mainView === "kb"
+                        ? ""
+                        : "mx-auto w-full max-w-3xl"
+                    }
+                  >
+                    <h1 className="text-2xl font-semibold tracking-[-0.02em] text-fg">
+                      {mainView === "kb" ? "知识库" : "设置"}
+                    </h1>
+                    <p className="mt-1.5 text-sub text-fg-muted">
+                      {mainView === "kb"
+                        ? "页面树 · 全文搜索 · Notion 双向同步"
+                        : "模型 API · 搜索数据源 · 外观与数据同步"}
+                    </p>
+                  </div>
                 </div>
                 <div className="min-h-0 flex-1 overflow-hidden">
                   <Suspense fallback={null}>
