@@ -5284,15 +5284,15 @@ export function AIChat({
         <div className="pointer-events-none min-h-0 flex-1" aria-hidden />
       )}
 
-      {/* 消息区：桌面为常规列表；手机沉浸只展示最新一条，但内容超高时可滚动
-          （不再用 overflow-hidden 裁掉正文），滚动只有一个容器，避免嵌套滚动 */}
+      {/* 消息区：桌面为常规列表；手机沉浸只展示最新一条，内容超高时可滚动。
+          沉浸区最大高度按角色人脸安全区限制（36dvh），保证角色头部不被消息卡片盖住 */}
       <div
         ref={live2dImmersive ? msgListRef : null}
         onScroll={live2dImmersive ? onScroll : undefined}
         className={
           "relative z-[var(--z-sticky)] min-h-0 " +
           (live2dImmersive
-            ? "no-scrollbar max-h-[64dvh] shrink overflow-y-auto overscroll-contain landscape:max-h-[60dvh]"
+            ? "no-scrollbar max-h-[36dvh] shrink overflow-y-auto overscroll-contain landscape:max-h-[32dvh]"
             : "flex-1")
         }
       >
