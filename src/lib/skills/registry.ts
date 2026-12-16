@@ -32,7 +32,7 @@ import { pluginSystemSections } from "../agent/plugins";
  * 段顺序（与旧实现保持一致）：knowledge → persona → memory → personaNotes → summary →
  * web → viewIntro → view → mode → toolUsage → kb(+toolPreface) → live2d(可选)。
  */
-export function assembleSystem(ctx: SkillContext): string {
+export function assembleSkillSections(ctx: SkillContext): SkillSection[] {
   const sections: SkillSection[] = [
     knowledgeSection(ctx.knowledge || ""),
     siteDocSection(ctx.siteDoc || ""),
@@ -61,7 +61,11 @@ export function assembleSystem(ctx: SkillContext): string {
       text: "\n\n【语音朗读模式】当前开启了语音朗读（音频 TTS），请完全像真人一样说话：只说自然口语、简短（2~4 句即可）、别列长清单；禁止任何括号动作描写/表演提示/旁白（如（歪头打量）（忍不住笑起来）（语气放软）这类括号内容都不要出现），也不要输出旁白叙述；Live2D 表情/动作指令照常可附（如 [表情:开心]）。",
     });
   }
-  return sections
+  return sections;
+}
+
+export function assembleSystem(ctx: SkillContext): string {
+  return assembleSkillSections(ctx)
     .map((s) => s.text)
     .filter(Boolean)
     .join("");
