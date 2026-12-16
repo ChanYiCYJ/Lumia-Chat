@@ -68,8 +68,6 @@ describe("runAgentTurn 工具循环", () => {
       toolContext: {
         pageId: 9,
         sessionId: "s-run",
-        mode: "auto",
-        webEnabled: true,
       },
       onToken: (text) => tokens.push(text),
       onToolStart,
@@ -119,8 +117,6 @@ describe("runAgentTurn 工具循环", () => {
       toolContext: {
         pageId: 9,
         sessionId: "s-run",
-        mode: "auto",
-        webEnabled: true,
       },
     });
 
@@ -144,8 +140,6 @@ describe("runAgentTurn 工具循环", () => {
       toolContext: {
         pageId: 9,
         sessionId: "s-run",
-        mode: "auto",
-        webEnabled: true,
       },
     });
 

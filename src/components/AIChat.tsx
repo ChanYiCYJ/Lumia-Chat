@@ -91,12 +91,7 @@ import {
   loadAgentNativeTools,
   loadSearchApiKey,
   loadChatFontSize,
-  loadNetMode,
-  saveNetMode,
-  loadSearchSpeed,
-  saveSearchSpeed,
-  loadSearchDepth,
-  saveSearchDepth,
+  loadLegacyDepth,
   loadMemory,
   saveMemory,
   saveChatFontSize,
@@ -117,9 +112,6 @@ import {
   type TtsVolume,
   type TtsVoice,
   type ChatFontSize,
-  type ChatNetMode,
-  type ChatSearchSpeed,
-  type ChatSearchDepth,
 } from "../lib/chatSettings";
 import { clearAvatar, loadAvatar, saveAvatar } from "../lib/avatar";
 import { LocalApiModal } from "./LocalApiModal";
@@ -164,7 +156,19 @@ import {
   type ArtifactKind,
   type BrowseArtifactInput,
 } from "../lib/artifacts";
-import { runAgentTurn } from "../lib/agent/piRunner";
+import { resolveRunLimits, runAgentTurn } from "../lib/agent/piRunner";
+import type { RunAgentResult } from "../lib/agent/piRunner";
+import {
+  completeShadow,
+  decideTurnPolicy,
+  formatTransitions,
+  isOrchestratorV2Enabled,
+  loadCallsPerTurnOverride,
+  looksEmptyResult,
+  planShadow,
+  toContextTrace,
+  toPolicyTrace,
+} from "../lib/agent/orchestrator";
 import { toolUi } from "../lib/agent/piTools";
 import { getToolSupport, markToolSupport } from "../lib/agent/capability";
 import { createTagGate } from "../lib/agent/tagBridge";
@@ -2164,50 +2168,10 @@ export function AIChat({
         speakWithBrowser(clean, { volume: vol, onEnd });
       });
   }, [ttsSource, ttsVoice, ttsVolume, l2dEnabled]);
-  /** 网络模式：Auto(智能,默认,先按速度回答，缺准确数据自动升级) / search(联网搜索并自动生成综合文章；原 view 已整合进 search) */
-  const [netMode, setNetMode] = useState<ChatNetMode>(() => loadNetMode());
-  const browseAgentOn = netMode === "search"; // 仅 Deep 模式（netMode=search）：搜索并生成综合文章，View 页面仅此模式可调用
-  const changeNetMode = useCallback((mode: ChatNetMode) => {
-    setNetMode(mode);
-    saveNetMode(mode);
-  }, []);
-  // 搜索速度（Fast=快速）/ 搜索深度（auto=按时敏自动判断）
-  const [searchSpeed, setSearchSpeed] = useState<ChatSearchSpeed>(() =>
-    loadSearchSpeed(),
-  );
-  const [searchDepth, setSearchDepth] = useState<ChatSearchDepth>(() =>
-    loadSearchDepth(),
-  );
-  const changeSearchSpeed = useCallback((v: ChatSearchSpeed) => {
-    setSearchSpeed(v);
-    saveSearchSpeed(v);
-  }, []);
-  const changeSearchDepth = useCallback((v: ChatSearchDepth) => {
-    setSearchDepth(v);
-    saveSearchDepth(v);
-  }, []);
-  /** 搜索模式（设置页「搜索模式」卡片与「/」弹窗共用同一单选，双向同步） */
-  const searchMode: "fast" | "auto" | "deep" =
-    netMode === "search" ? "deep" : searchSpeed === "fast" ? "fast" : "auto";
-  const changeSearchMode = useCallback(
-    (m: "fast" | "auto" | "deep") => {
-      if (m === "fast") {
-        changeNetMode("auto");
-        changeSearchSpeed("fast");
-        changeSearchDepth("auto");
-      } else if (m === "deep") {
-        changeNetMode("search");
-        changeSearchSpeed("standard");
-        changeSearchDepth("deep");
-      } else {
-        changeNetMode("auto");
-        changeSearchSpeed("standard");
-        changeSearchDepth("auto");
-      }
-      queueBackupSync("settings"); // 设置变更 → 自动备份
-    },
-    [changeNetMode, changeSearchSpeed, changeSearchDepth],
-  );
+  /** P4：不再让用户选档。旧设置（netMode / searchSpeed）只在读取时映射成默认深度，
+   * 旧 key 保留、不做破坏性迁移；从未设置过时默认 D2。 */
+  const legacyDepth = loadLegacyDepth();
+  const browseAgentOn = legacyDepth === "D3"; // 旧 Deep 用户仍可打开浏览 Agent / 生成文章
   /** auto-knowledge：对话后自动学习人格笔记，越聊越贴合人设（默认开启） */
   const [personaKnowledge, setPersonaKnowledge] = useState(() =>
     loadPersonaKnowledge(pageId),
@@ -3457,7 +3421,7 @@ export function AIChat({
         setSearchPlan(null);
       }
     };
-    if (!browseAgentOn && !urlMatch && isInfoQuery && searchMode === "auto") {
+    if (!browseAgentOn && !urlMatch && isInfoQuery && legacyDepth === "D2") {
       // 仅 Auto 模式做前端适当联网搜索（Fast=纯本地不做；Deep 由浏览面板搜索生成文章承担）
       preSearchPromise = (async () => {
         beginSearchOp();
@@ -3561,6 +3525,37 @@ export function AIChat({
     } else {
       notionIntent = isNotionQuery(t);
     }
+    // P1 Shadow（docs/agent-modes-redesign.md §3）：只做深度判定 + 记录。
+    const shadowPlan = planShadow({
+      text: t,
+      infoQuery: isInfoQuery,
+      hasUrl: !!urlMatch,
+      siteDoc: !!siteDoc,
+      kbSave: !!kbSaveIntent,
+      attachments: kbAttachments.length,
+      notion: isNotionQuery(t) || isPersonalKnowledgeQuery(t),
+      fusion: knowledgeFusion,
+      followUp: /继续|接着|还有吗|再查|再搜/.test(t),
+      webAllowed: true,
+    });
+    // P4：本轮实际深度 = 分类结果与旧设置映射的较深者（旧 deep 用户的默认下限）
+    const DEPTH_RANK: Record<string, number> = { D0: 0, D1: 1, D2: 2, D3: 3 };
+    const runDepth: "D0" | "D1" | "D2" | "D3" =
+      DEPTH_RANK[shadowPlan.depth] >= DEPTH_RANK[legacyDepth]
+        ? shadowPlan.depth
+        : legacyDepth;
+    const isDeepRun = runDepth === "D3";
+    const isQuickRun = runDepth === "D0";
+    // P2：执行策略接管预算与工具下发（kimo_orchestrator_v2="0" 时回滚到旧路径）
+    const executionPolicy = isOrchestratorV2Enabled()
+      ? decideTurnPolicy({
+          mode: "auto",
+          webEnabled: true,
+          text: t,
+          depth: runDepth,
+          callsPerTurn: loadCallsPerTurnOverride(),
+        })
+      : undefined;
     // 原生工具调用通道（pi-agent-core）：默认开启，模型不支持 tools 时自动回退旧 [TAG:] 通道
     const msgIdx = opts?.retry ? history.length : messages.length + 1;
     const nativeEnabled =
@@ -3573,6 +3568,14 @@ export function AIChat({
     let failed = false;
     /** 本轮实际执行过的工具名（双通道去重依据） */
     const ranTools = new Set<string>();
+    /** P1 Shadow 运行观测：只累加信号，不参与任何判定 */
+    const shadowObs = { toolErrors: 0, emptyResults: 0 };
+    const shadowStats = { turns: 0, toolCalls: 0, tokens: 0 };
+    /** P3：本次运行实际触发的收尾阶梯（由 runner 回传） */
+    let runFinalize: RunAgentResult["finalize"];
+    /** P3：深度迁移链与最终深度 */
+    let runTransitions: RunAgentResult["transitions"];
+    let runFinalDepth: string | undefined;
     try {
       beginStreaming();
       if (nativeEnabled) {
@@ -3599,10 +3602,10 @@ export function AIChat({
           lorePrompt,
           systemPrompt: effCfg.systemPrompt,
           pureRole: personaMode === "role",
-          webTools: searchMode !== "fast",
+          webTools: true,
           browseMode: browseAgentOn,
-          autoMode: searchMode === "auto",
-          fastMode: searchMode === "fast",
+          autoMode: !isDeepRun,
+          fastMode: isQuickRun,
           l2dEnabled,
           ttsMode: ttsOn && (ttsSource === "backend" || !!loadTtsAudioUrl()),
           agentNative: true,
@@ -3628,12 +3631,12 @@ export function AIChat({
           history: historyMsgs,
           userText,
           signal: ctrl.signal,
+          policy: executionPolicy,
           onUsage: setAgentUsage,
           toolContext: {
             pageId,
             sessionId: activeId,
-            mode: searchMode,
-            webEnabled: searchMode !== "fast",
+            policy: executionPolicy?.tools,
             notionToken: hasNotionCfg() ? loadNotionCfg().token : undefined,
             notionDbId: loadNotionDbId() || undefined,
             openPanel: (tab, artifactId, force) => {
@@ -3702,6 +3705,10 @@ export function AIChat({
             if (l2dEnabled) applyL2dEmotion("thinking");
           },
           onToolEnd: (info) => {
+            // P1 Shadow：只采集「连续失败 / 空结果」信号，不影响工具处理
+            if (info.isError) shadowObs.toolErrors += 1;
+            else shadowObs.toolErrors = 0;
+            if (looksEmptyResult(info.result)) shadowObs.emptyResults += 1;
             // checkpoint 只记录工具名与成败，不落参数，避免敏感内容持久化
             recordCheckpointStep(activeId, {
               toolName: info.toolName,
@@ -3754,6 +3761,13 @@ export function AIChat({
           },
         });
         agentRunId = checkpoint.runId;
+        // P1 Shadow：汇总本轮真实消耗（仅记录，不参与判定）
+        shadowStats.turns = res.turns;
+        shadowStats.toolCalls = res.toolCalls;
+        shadowStats.tokens = res.usage.totalTokens;
+        runFinalize = res.finalize;
+        runTransitions = res.transitions;
+        runFinalDepth = res.depth;
         // 记录运行结果；模型不支持 tools 时本轮回退旧通道，交由后续逻辑收尾
         if (!res.toolsUnsupported) {
           finishCheckpoint(
@@ -3793,13 +3807,13 @@ export function AIChat({
           kbKnowledge,
           memoryForPrompt,
           web,
-          searchMode !== "fast",
+          true,
           browseAgentOn,
           viewArticle,
           viewIntroText,
           personaKnowledge,
-          searchMode === "auto",
-          searchMode === "fast",
+          !isDeepRun,
+          isQuickRun,
           lorePrompt,
           personaMode === "role",
           l2dEnabled,
@@ -3871,6 +3885,20 @@ export function AIChat({
             },
           ];
     });
+    // P1 Shadow：汇总本次运行的判定建议（只落 trace 与 DEV 日志，不改变行为）
+    const shadowTrace = completeShadow(shadowPlan, {
+      turns: shadowStats.turns,
+      toolCalls: shadowStats.toolCalls,
+      tokens: shadowStats.tokens,
+      toolErrors: shadowObs.toolErrors,
+      emptyResults: shadowObs.emptyResults,
+      answerText: reply,
+    });
+    if (import.meta.env.DEV) console.debug("[shadow]", shadowTrace);
+    // P3：把本次实际生效的预算与收尾原因一并落盘（回滚时 executionPolicy 为 undefined）
+    const policyLimits = executionPolicy
+      ? resolveRunLimits({ policy: executionPolicy })
+      : undefined;
     // 轮次收尾：把助手消息、Agent runId 与上下文 trace 落盘，供刷新/重试后追溯
     completeTurn(turn, {
       assistantMessageId,
@@ -3878,6 +3906,15 @@ export function AIChat({
       failed,
       contextTrace: {
         ...recentContext.trace,
+        ...toContextTrace(shadowTrace),
+        ...toPolicyTrace({
+          policy: executionPolicy,
+          limits: policyLimits,
+          finalize: runFinalize,
+          tokens: shadowStats.tokens,
+          finalDepth: runFinalDepth,
+          transitions: formatTransitions(runTransitions ?? []),
+        }),
         selectedOptionId: selectedChoice?.id ?? null,
         pendingChoice: applicableChoice?.sourceMessageId ?? null,
       },
@@ -3996,7 +4033,7 @@ export function AIChat({
     ) => {
       // 防线（关键）：仅 Deep 模式可触发 view 生成/打开面板；
       // auto/fast 一律直接忽略——即使未来新增任何误调路径也绝不自动打开 view
-      if (searchMode !== "deep") return;
+      if (!isDeepRun) return;
       setAgentTab("artifacts");
       setAgentInitUrl(q);
       autoOpenAgent();
@@ -4014,9 +4051,8 @@ export function AIChat({
         },
       ]);
       // 来源数/正文长度按速度与深度调整：Fast 精简、deep 加量
-      const srcs = searchSpeed === "fast" ? 3 : searchDepth === "deep" ? 7 : 5;
-      const chars =
-        searchSpeed === "fast" ? 1400 : searchDepth === "deep" ? 2600 : 2200;
+      const srcs = isQuickRun ? 3 : isDeepRun ? 7 : 5;
+      const chars = isQuickRun ? 1400 : isDeepRun ? 2600 : 2200;
       searchWithCache(q, { maxSources: srcs, perSourceChars: chars })
         .then((r) => {
           // 生成成功：记录当前 View 文章话题，供 AI 读取 / 对话续优化
@@ -4177,7 +4213,7 @@ export function AIChat({
               viewArticle,
               viewIntroText,
               personaKnowledge,
-              searchMode === "auto",
+              !isDeepRun,
               false,
               lorePrompt,
               personaMode === "role",
@@ -4231,7 +4267,7 @@ export function AIChat({
       const vc = (viewCmd[1] || "").trim();
       // 判断是「更新当前浏览文章」（有浏览文章且内容为完整长文）还是「请求生成新文章」
       const looksLikeArticle = vc.length > 80 || vc.includes("\n\n");
-      if (searchMode === "deep" && viewTopic && looksLikeArticle) {
+      if (isDeepRun && viewTopic && looksLikeArticle) {
         // AI 基于当前浏览文章输出优化后的完整文章 → 更新 View 面板（写缓存 + 重触发浏览；仅 Deep 模式可调用 View，auto/fast 不碰）
         if (vc) {
           writeSearchCache(viewTopic, { article: vc });
@@ -4263,11 +4299,11 @@ export function AIChat({
             },
           ]);
         }
-      } else if (searchMode === "deep" && vc) {
+      } else if (isDeepRun && vc) {
         // Deep：仅此模式可调用 View 页面生成完整文章（兜底，AI 通常走 [SEARCH:] 生成文章）
         const sq = vc.slice(0, 60);
         if (sq) triggerBrowse(sq, "Search");
-      } else if (searchMode === "auto" && vc) {
+      } else if (!isDeepRun && vc) {
         // Auto：彻底禁止 AI 调用 View 生成详细文章（慢、质量差）——[VIEW:] 一律作为普通文本
         // 回复展示（不写缓存、不开面板、不二次搜索）。完整文章生成仅限 Deep 模式。
         updateActive((prev) => {
@@ -4384,7 +4420,7 @@ export function AIChat({
         return prev;
       });
       reply += confirm;
-    } else if (browseCmd && searchMode === "deep" && tagGate.browse) {
+    } else if (browseCmd && isDeepRun && tagGate.browse) {
       // Deep：仅此模式可调用 View 页面（[BROWSE:url] 抓取并生成文章）；Auto/Fast 中用户粘贴 URL 已由顶部 urlMatch 自动抓取注入上下文
       setAgentEditContent(undefined);
       triggerBrowse(browseCmd[1], "Search", { keepReply: true });
@@ -4392,13 +4428,13 @@ export function AIChat({
       tagGate.search &&
       (searchCmd ||
         // 兜底：AI 回复被截断在 '['（本应是 [SEARCH:...]）→ 视为搜索意图，用原查询重答
-        (searchMode === "auto" && isInfoQuery && /[\[【]\s*$/.test(reply)))
+        (!isDeepRun && isInfoQuery && /[\[【]\s*$/.test(reply)))
     ) {
       const sq = (searchCmd ? searchCmd[1] : "").trim() || t.trim();
       if (browseAgentOn) {
         // Deep 搜索模式开启时自动生成文章：桌面自动开面板，手机只出卡片（生成中→可点）
         if (sq) triggerBrowse(sq, "Search");
-      } else if (searchMode === "auto" && sq) {
+      } else if (!isDeepRun && sq) {
         // AUTO：AI 认为缺少数据 → 联网搜索重答（结果只以对话文字展示，不产生 view 卡片）
         reply = await autoSearchAndReanswer(sq);
       }
@@ -4592,8 +4628,6 @@ export function AIChat({
       canManage: !!canManage,
       hasCustom,
       botName: config.botName || "AI",
-      searchMode,
-      onSetSearchMode: changeSearchMode,
       deepseekReady,
       chatFontSize,
       onSetFontSize: (v) => {
@@ -4622,8 +4656,6 @@ export function AIChat({
       canManage,
       hasCustom,
       config.botName,
-      searchMode,
-      changeSearchMode,
       deepseekReady,
       chatFontSize,
       onCustomSaved,
@@ -5426,8 +5458,6 @@ export function AIChat({
               </button>
               {chatPrefsOpen && (
                 <ChatPreferences
-                  mode={searchMode}
-                  onModeChange={changeSearchMode}
                   live2dOn={live2dOn}
                   onToggleLive2d={toggleLive2d}
                   selectedKbCount={kbAttachments.length}
@@ -5504,7 +5534,6 @@ export function AIChat({
               <span className="shrink-0">Shift+Enter 换行 · AI 生成内容仅供参考</span>
               <PowerlineFooter
                 model={effCfg.model}
-                mode={searchMode}
                 usage={agentUsage}
               />
             </div>

@@ -1,18 +1,8 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
-type SearchMode = "fast" | "auto" | "deep";
-
-const MODES: { value: SearchMode; label: string; desc: string }[] = [
-  { value: "fast", label: "Fast", desc: "本地快速：不联网、不生成文章" },
-  { value: "auto", label: "Auto", desc: "适当联网搜索快速回答，不生成文章" },
-  { value: "deep", label: "Deep", desc: "联网并生成完整文章（仅此模式）" },
-];
-
-/** 输入区收缩菜单：保持原有模式 / Live2D / 知识库入口，知识库选择另行弹出 */
+/** 输入区收缩菜单：Live2D / 知识库入口（P4 起不再提供三档模式选择，深度由编排层决定） */
 export function ChatPreferences({
-  mode,
-  onModeChange,
   live2dOn,
   onToggleLive2d,
   onOpenKb,
@@ -20,8 +10,6 @@ export function ChatPreferences({
   anchorRef,
   onClose,
 }: {
-  mode: SearchMode;
-  onModeChange: (mode: SearchMode) => void;
   live2dOn: boolean;
   onToggleLive2d: () => void;
   onOpenKb: () => void;
@@ -75,25 +63,6 @@ export function ChatPreferences({
         className="fixed z-[110] animate-[kpop_0.2s_var(--ease-soft)] rounded-card border border-line bg-surface p-3 shadow-float"
         style={pos ?? { display: "none" }}
       >
-        <div className="flex items-center gap-1 rounded-control bg-sunken p-1">
-          {MODES.map((item) => (
-            <button
-              key={item.value}
-              type="button"
-              onClick={() => onModeChange(item.value)}
-              title={item.desc}
-              aria-pressed={mode === item.value}
-              className={
-                "flex flex-1 items-center justify-center rounded-[9px] px-2 py-1.5 text-xs font-medium transition duration-200 " +
-                (mode === item.value
-                  ? "bg-surface text-fg shadow-soft"
-                  : "text-fg-muted hover:text-fg")
-              }
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
         <div className="mt-1.5 flex items-center justify-between rounded-xl px-2 py-1.5">
           <span className="text-sm font-medium text-fg-muted">Live2D</span>
           <button

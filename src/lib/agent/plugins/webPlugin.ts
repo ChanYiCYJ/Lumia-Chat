@@ -12,6 +12,7 @@ import {
   requireWeb,
   saveArtifact,
   searchResultsBrief,
+  webDepthOf,
 } from "./shared";
 
 const plugin: AgentPlugin = {
@@ -176,9 +177,10 @@ const plugin: AgentPlugin = {
         const topic = (params.topic || "").trim();
         if (!topic) fail("topic 不能为空");
         requireWeb(ctx, "generate_article");
+        const deep = params.deep || webDepthOf(ctx) === "deep";
         const result = await searchWithCache(topic, {
-          maxSources: params.deep || ctx.mode === "deep" ? 7 : 5,
-          perSourceChars: params.deep || ctx.mode === "deep" ? 2600 : 2200,
+          maxSources: deep ? 7 : 5,
+          perSourceChars: deep ? 2600 : 2200,
         });
         const article = (result.article || result.content || "").trim();
         if (!article) fail(`文章生成失败：${topic}`);

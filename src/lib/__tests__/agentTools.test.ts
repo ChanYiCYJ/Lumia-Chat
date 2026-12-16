@@ -9,14 +9,16 @@ import {
   toolSupportKey,
 } from "../agent/capability";
 import { listArtifacts } from "../artifacts";
+import { decideTurnPolicy } from "../agent/orchestrator";
 import { saveKbEntry } from "../kb";
+
+/** P4：联网与否由 policy 决定；缺省（无 policy）按允许处理 */
+const noWebPolicy = () => decideTurnPolicy({ webEnabled: false }).tools;
 
 function ctx(overrides: Partial<Parameters<typeof createAgentTools>[0]> = {}) {
   return {
     pageId: 3,
-    sessionId: "s1",
-    mode: "auto" as const,
-    webEnabled: true,
+    sessionId: "s1" as const,
     ...overrides,
   };
 }
@@ -57,8 +59,8 @@ describe("原生工具注册", () => {
     }
   });
 
-  it("联网关闭时不下发联网工具（省 token，也避免无效调用）", () => {
-    const names = createAgentTools(ctx({ webEnabled: false })).map(
+  it("策略禁止联网时不下发联网工具（省 token，也避免无效调用）", () => {
+    const names = createAgentTools(ctx({ policy: noWebPolicy() })).map(
       (t) => t.name,
     );
     expect(names).not.toContain("open_webpage");
@@ -97,17 +99,9 @@ describe("原生工具注册", () => {
     expect(onArtifactRemoved).toHaveBeenCalledTimes(1);
   });
 
-  it("联网关闭时不注入联网工具", () => {
-    const names = createAgentTools(ctx({ webEnabled: false })).map(
-      (t) => t.name,
-    );
-    expect(names).not.toContain("web_search");
-  });
-
-  it("Fast 模式不下发联网工具，只保留本地工具", () => {
-    const names = createAgentTools(ctx({ mode: "fast" })).map((t) => t.name);
-    expect(names).not.toContain("web_search");
-    expect(names).not.toContain("generate_article");
+  it("无 policy（回滚路径）时允许联网工具", () => {
+    const names = createAgentTools(ctx({})).map((t) => t.name);
+    expect(names).toContain("web_search");
     expect(names).toContain("kb_search");
   });
 

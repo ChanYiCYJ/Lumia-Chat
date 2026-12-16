@@ -18,6 +18,11 @@ import {
 } from "./piLlm";
 import { createAgentTools, guardTool } from "./piTools";
 import type { ToolContext } from "./piTools";
+import type { ExecutionPolicy } from "./orchestrator/policy";
+import { decideLadder, decideRuntimeDepth, withDepth } from "./orchestrator/policy";
+import type { DepthTransition, RuntimeState } from "./orchestrator/policy";
+import { looksEmptyResult } from "./orchestrator/shadow";
+import type { FinalizeLadder, FinalizeReason } from "./orchestrator/types";
 import { fitMessages } from "../contextMode";
 
 /**
@@ -30,6 +35,47 @@ const BUDGET = {
   auto: { turns: 10, calls: 20 },
   deep: { turns: 16, calls: 36 },
 } as const;
+
+/** 解析后的运行上限（policy 存在时优先，缺省走旧 BUDGET，保证等价与回滚） */
+export interface RunLimits {
+  turnLimit: number;
+  callLimit: number;
+  /** 单轮工具上限；0 = 不限 */
+  callsPerTurn: number;
+  maxRequestChars: number;
+  finalizeTurnsBefore: number;
+  finalizeCallsBefore: number;
+  /** token 软预算（0 = 不启用，回滚路径即 0） */
+  softTokens: number;
+  /** token 硬预算（0 = 不启用） */
+  hardTokens: number;
+  /** 收尾轮允许保留的工具（D3 = write_artifact） */
+  finalizeTools: string[];
+}
+
+/** 纯函数：policy 存在时按深度预算；缺省走旧 BUDGET（P4 回滚路径，等价旧的 auto 档） */
+export function resolveRunLimits(input: {
+  policy?: ExecutionPolicy;
+  maxTurns?: number;
+  maxToolCalls?: number;
+  contextMaxChars?: number;
+}): RunLimits {
+  const legacy = BUDGET.auto;
+  return {
+    turnLimit: input.maxTurns ?? input.policy?.budget.turns ?? legacy.turns,
+    callLimit: input.maxToolCalls ?? input.policy?.budget.toolCalls ?? legacy.calls,
+    callsPerTurn: input.policy?.budget.callsPerTurn ?? 0,
+    maxRequestChars:
+      input.contextMaxChars ??
+      input.policy?.context.maxRequestChars ??
+      60_000,
+    finalizeTurnsBefore: input.policy?.finalize.turnsBefore ?? 2,
+    finalizeCallsBefore: input.policy?.finalize.callsBefore ?? 4,
+    softTokens: input.policy?.budget.softTokens ?? 0,
+    hardTokens: input.policy?.budget.hardTokens ?? 0,
+    finalizeTools: input.policy?.finalize.tools ?? [],
+  };
+}
 
 /** 累计 token 用量（含服务端 prompt cache 命中量） */
 export interface TokenUsage {
@@ -70,7 +116,9 @@ export interface RunAgentOptions {
   maxTurns?: number;
   /** 工具调用上限（默认按模式：fast 8 / auto 20 / deep 36） */
   maxToolCalls?: number;
-  /** context-mode 字符预算（默认 60k ≈ 30k tokens） */
+  /** 执行策略（P2）：存在时接管预算 / 上下文 / 收尾阈值；缺省走旧 BUDGET */
+  policy?: ExecutionPolicy;
+  /** context-mode 字符预算（默认 60k ≈ 30k tokens；policy 存在时读 policy） */
   contextMaxChars?: number;
   /** 流式正文（每轮 assistant 消息的当前完整文本） */
   onToken?: (text: string) => void;
@@ -91,12 +139,51 @@ export interface RunAgentResult {
   turns: number;
   toolCalls: number;
   usage: TokenUsage;
+  /** P3：本次运行实际触发的收尾阶梯与原因（未触发则为 undefined = completed） */
+  finalize?: {
+    ladder: FinalizeLadder;
+    reason: FinalizeReason;
+    atTurn: number;
+    atCalls: number;
+  };
+  /** P3：运行中深度迁移链（升级/降级） */
+  transitions?: DepthTransition[];
+  /** P3：运行结束时的实际深度 */
+  depth?: string;
 }
 
 function extractText(message: AssistantMessage): string {
   return message.content
     .map((block) => (block.type === "text" ? block.text : ""))
     .join("");
+}
+
+/** 模型自述「信息不足」类表述：作为运行中加深信号 */
+const UNCERTAIN_RE = /信息不足|无法确定|不确定|没有找到|无法获取/;
+/** 工具失败里属于「配置/权限」而非「这条路该更深」的原因 */
+const CONFIG_ERROR_RE = /未配置|未设置|缺少|没有权限|无权限|API ?Key|token/i;
+
+function contentChars(content: unknown): number {
+  if (typeof content === "string") return content.length;
+  if (Array.isArray(content)) {
+    return content.reduce<number>((sum, part) => {
+      const text = (part as { text?: unknown } | null)?.text;
+      return sum + (typeof text === "string" ? text.length : 0);
+    }, 0);
+  }
+  return 0;
+}
+
+function totalChars(messages: readonly { content?: unknown }[]): number {
+  return messages.reduce((sum, m) => sum + contentChars(m.content), 0);
+}
+
+function safeText(value: unknown): string {
+  try {
+    return JSON.stringify(value ?? "").slice(0, 400);
+  } catch {
+    return String(value).slice(0, 400);
+  }
 }
 
 function toAgentMessages(history: AgentHistoryMessage[]): AgentMessage[] {
@@ -129,6 +216,17 @@ export const WRITE_TOOLS = new Set([
   "plugin_forge_delete",
 ]);
 
+/** 联网类工具：L1 收敛阶段撤下（与插件注册名保持一致） */
+export const WEB_TOOL_NAMES = new Set([
+  "web_search",
+  "read_page",
+  "generate_article",
+]);
+
+/** L3 结构化兜底提示词（单测直接断言文案，避免依赖模型输出） */
+export const FINALIZE_STRUCTURED_TEXT =
+  "【收尾·结构化】上一轮没有产出正文。请立即用「结论 / 依据 / 缺口」三段输出：结论一句话；依据列已确认的事实与来源；缺口说明还缺什么、建议用户下一步怎么做。不要再调用任何工具。";
+
 /** 运行一次 Agent（含工具循环）。永不抛错。 */
 export async function runAgentTurn(
   opts: RunAgentOptions,
@@ -142,7 +240,8 @@ export async function runAgentTurn(
     signal,
     maxTurns,
     maxToolCalls,
-    contextMaxChars = 60_000,
+    policy,
+    contextMaxChars,
     onToken,
     onToolStart,
     onToolEnd,
@@ -150,11 +249,37 @@ export async function runAgentTurn(
     onUsage,
   } = opts;
 
-  const budget = BUDGET[toolContext.mode] || BUDGET.auto;
-  const turnLimit = maxTurns ?? budget.turns;
-  const callLimit = maxToolCalls ?? budget.calls;
+  let limits = resolveRunLimits({
+    policy,
+    maxTurns,
+    maxToolCalls,
+    contextMaxChars,
+  });
+  /** P3：运行中可能升级/降级，policy 与 limits 随之重算 */
+  let currentPolicy = policy;
+  /** 深度状态机（升级次数 / 冷却 / 收缩次数） */
+  let reviewState: RuntimeState = {
+    depth: policy?.depth ?? "D1",
+    upgrades: 0,
+    downgrades: 0,
+    lastUpgradeTurn: -99,
+  };
+  const transitions: DepthTransition[] = [];
+  /** 本轮信号（finishTurn 后清零） */
+  let turnEmptyResult = false;
+  let turnUncertain = false;
+  let turnContextTrimmed = false;
+  let toolErrorStreak = 0;
+  let toolErrorIsConfig = false;
+  const followUp = /继续|接着|还有吗|再查|再搜/.test(userText);
   /** 已触发「收尾」：下一轮不再提供工具，强制模型用文字总结 */
-  let finalizing = false;
+  let stage: 0 | 1 | 2 | 3 = 0;
+  let finalizeInfo: RunAgentResult["finalize"];
+  /** 收尾轮是否已经用掉唯一一次产物落盘 */
+  let finalizeToolUsed = false;
+  const setFinalize = (ladder: FinalizeLadder, reason: FinalizeReason) => {
+    finalizeInfo = { ladder, reason, atTurn: turnCount, atCalls: toolCallCount };
+  };
   const usage: TokenUsage = {
     input: 0,
     output: 0,
@@ -170,6 +295,19 @@ export async function runAgentTurn(
       onArtifact: (artifact) => onArtifact?.(artifact),
     });
   const tools = buildTools();
+  /** 按收尾阶段收缩工具集：L1 去联网/MCP，L2 只留收尾产物（D3），L3 全禁 */
+  const stageTools = () => {
+    if (stage === 0) return buildTools();
+    if (stage === 1) {
+      return buildTools().filter(
+        (t) => !WEB_TOOL_NAMES.has(t.name) && !t.name.startsWith("mcp_"),
+      );
+    }
+    if (stage === 2 && limits.finalizeTools.length > 0) {
+      return buildTools().filter((t) => limits.finalizeTools.includes(t.name));
+    }
+    return [];
+  };
   const streamFn = createPiStreamFn(
     () => ({ endpoint: cfg.endpoint, apiKey: cfg.apiKey, model: cfg.model }),
     {
@@ -181,6 +319,8 @@ export async function runAgentTurn(
 
   let turnCount = 0;
   let toolCallCount = 0;
+  /** 本轮（turn）内的工具调用数：仅在 policy.callsPerTurn > 0 时生效 */
+  let turnCallCount = 0;
   let content = "";
   let errorMessage: string | undefined;
 
@@ -196,36 +336,84 @@ export async function runAgentTurn(
     toolExecution: "sequential",
     identity: { attribution: null },
     /** context-mode：每次请求前按字符预算裁剪 transcript（保留 tool 结果与最近消息） */
-    transformContext: async (messages) =>
-      fitMessages(messages, contextMaxChars),
+    transformContext: async (messages) => {
+      const before = totalChars(messages);
+      const fitted = fitMessages(messages, limits.maxRequestChars);
+      // 只剩最近消息 / 首条 system 之外的被丢弃 → 记一次「上下文被裁」信号
+      if (fitted.length < messages.length || before > limits.maxRequestChars) {
+        turnContextTrimmed = true;
+      }
+      return fitted;
+    },
     /**
-     * 预算将尽时强制收尾：注入一条 system 提醒，并在下一轮取消工具。
-     * 这是「查一半就停」的关键修复——之前是达到上限后直接中止，模型没机会总结。
+     * P3 收尾阶梯：L1 收敛（撤联网/MCP）→ L2 总结（工具只留产物）→ L3 结构化兜底。
+     * 每轮进入前用纯函数 decideLadder 判定，避免多层分支散落在钩子里。
      */
     prepareNextTurn: () => {
-      if (finalizing) return undefined;
-      const nearTurns = turnCount >= Math.max(2, turnLimit - 2);
-      const nearCalls = toolCallCount >= Math.max(4, callLimit - 4);
-      if (!nearTurns && !nearCalls) return undefined;
-      finalizing = true;
-      return {
-        messages: [
-          {
-            role: "system",
-            content: `【收尾】工具预算即将用尽（已用 ${turnCount} 轮 / ${toolCallCount} 次工具调用）。请立刻基于已获得的信息给出完整最终回答，不要再调用工具；若信息不足，请明确说明还缺什么，并给出已确认的结论。`,
-            timestamp: Date.now(),
-          } as AgentMessage,
-        ],
-      };
+      const action = decideLadder(
+        {
+          stage,
+          contentEmpty: !content.trim(),
+          tokens: usage.totalTokens,
+          turn: turnCount,
+          toolCalls: toolCallCount,
+        },
+        limits,
+      );
+      if (action.kind === "end") return undefined; // 由 finishTurn 结束
+      if (action.kind === "converge") {
+        stage = 1;
+        setFinalize(action.ladder, action.reason);
+        return {
+          messages: [
+            {
+              role: "system",
+              content: `【收敛】已接近本轮预算（${usage.totalTokens} tokens）。请优先直接回答，不再发起联网或 MCP 调用；确有必要时只使用本地知识库工具。`,
+              timestamp: Date.now(),
+            } as AgentMessage,
+          ],
+        };
+      }
+      if (action.kind === "summarize") {
+        stage = 2;
+        setFinalize(action.ladder, action.reason);
+        return {
+          messages: [
+            {
+              role: "system",
+              content: `【收尾】工具预算即将用尽（已用 ${turnCount} 轮 / ${toolCallCount} 次工具调用）。请立刻基于已获得的信息给出完整最终回答，不要再调用工具；若信息不足，请明确说明还缺什么，并给出已确认的结论。`,
+              timestamp: Date.now(),
+            } as AgentMessage,
+          ],
+        };
+      }
+      if (action.kind === "structured") {
+        stage = 3;
+        if (finalizeInfo) {
+          finalizeInfo = { ...finalizeInfo, ladder: "L3" };
+        } else {
+          setFinalize("L3", action.reason);
+        }
+        return {
+          messages: [
+            {
+              role: "system",
+              content: FINALIZE_STRUCTURED_TEXT,
+              timestamp: Date.now(),
+            } as AgentMessage,
+          ],
+        };
+      }
+      return undefined;
     },
     /**
      * 每次发给模型前对比工具集：数量或名字变了就换新数组。
      * 典型场景：本轮调用 plugin_forge_create 后，下一轮模型就能直接调用新工具；
-     * 收尾阶段则清空工具，避免模型继续调工具而不总结。
+     * 收尾阶段按阶梯收缩工具（D3 保留一次 write_artifact）。
      */
     prepareRequest: (request) => {
       const prev = request.context.tools || [];
-      const next = finalizing ? [] : buildTools();
+      const next = stageTools();
       const prevNames = prev
         .map((t) => t.name)
         .sort()
@@ -239,11 +427,33 @@ export async function runAgentTurn(
     },
     beforeToolCall: async ({ toolCall }) => {
       toolCallCount += 1;
-      if (toolCallCount > callLimit) {
+      turnCallCount += 1;
+      if (stage >= 3) {
+        return { block: true, reason: "已进入结构化收尾，不再调用任何工具。" };
+      }
+      if (stage === 2 && limits.finalizeTools.length > 0) {
+        if (!limits.finalizeTools.includes(toolCall.name)) {
+          return { block: true, reason: "收尾阶段不再执行工具，请直接给出最终回答。" };
+        }
+        if (finalizeToolUsed) {
+          return {
+            block: true,
+            reason: "收尾阶段只允许一次产物落盘，请直接给出最终回答。",
+          };
+        }
+        finalizeToolUsed = true;
+      }
+      if (limits.callsPerTurn > 0 && turnCallCount > limits.callsPerTurn) {
+        return {
+          block: true,
+          reason: `单轮工具调用已达上限（${limits.callsPerTurn} 次），请先基于已有信息回答，下一轮再继续。`,
+        };
+      }
+      if (toolCallCount > limits.callLimit) {
         // 不 terminate：让本轮回传错误给模型，下一轮由 prepareNextTurn 强制收尾
         return {
           block: true,
-          reason: `本轮工具调用已达上限（${callLimit} 次），请立即基于已有信息回答，不要再调用工具。`,
+          reason: `工具调用已达上限（${limits.callLimit} 次），请立即基于已有信息回答，不要再调用工具。`,
         };
       }
       // 统一守卫：联网开关 / Fast 模式 / 插件自定义可用性（如 Notion 未配置）
@@ -260,7 +470,74 @@ export async function runAgentTurn(
     },
     finishTurn: () => {
       turnCount += 1;
-      if (turnCount >= turnLimit) return { action: "end" };
+      const callsThisTurn = turnCallCount;
+      turnCallCount = 0;
+      // P3：运行中升级/降级（只在未进入收尾时判定，避免与阶梯收尾互相打架）
+      if (currentPolicy && stage === 0 && !finalizeInfo) {
+        const action = decideRuntimeDepth(reviewState, {
+          turn: turnCount,
+          tokens: usage.totalTokens,
+          emptyResult: turnEmptyResult,
+          toolErrorStreak,
+          toolErrorIsConfig,
+          uncertain: turnUncertain,
+          contextTrimmed: turnContextTrimmed,
+          followUp,
+          noNewInfo: callsThisTurn === 0 && !!content.trim(),
+          toolUnavailable:
+            toolsUnsupported ||
+            (!!errorMessage && looksLikeToolsUnsupported(400, errorMessage)),
+        });
+        if (action.kind !== "hold") {
+          const from = reviewState.depth;
+          currentPolicy = withDepth(currentPolicy, action.to);
+          limits = resolveRunLimits({
+            policy: currentPolicy,
+            maxTurns,
+            maxToolCalls,
+            contextMaxChars,
+          });
+          const up = action.kind === "upgrade";
+          reviewState = {
+            depth: action.to,
+            upgrades: reviewState.upgrades + (up ? 1 : 0),
+            downgrades: reviewState.downgrades + (up ? 0 : 1),
+            lastUpgradeTurn: up ? turnCount : reviewState.lastUpgradeTurn,
+          };
+          transitions.push({
+            atTurn: turnCount,
+            from,
+            to: action.to,
+            direction: up ? "up" : "down",
+            reason: action.reason,
+          });
+        }
+      }
+      turnEmptyResult = false;
+      turnUncertain = false;
+      turnContextTrimmed = false;
+      const action = decideLadder(
+        {
+          stage,
+          contentEmpty: !content.trim(),
+          tokens: usage.totalTokens,
+          turn: turnCount,
+          toolCalls: toolCallCount,
+        },
+        limits,
+      );
+      if (action.kind === "end") {
+        if (finalizeInfo) {
+          finalizeInfo = { ...finalizeInfo, ladder: action.ladder };
+        } else {
+          setFinalize(action.ladder, action.reason);
+        }
+        return { action: "end" };
+      }
+      if (turnCount >= limits.turnLimit) {
+        if (!finalizeInfo) setFinalize("L4", "budgetTurns");
+        return { action: "end" };
+      }
       return undefined;
     },
   });
@@ -295,6 +572,8 @@ export async function runAgentTurn(
           if (text) {
             content = text;
             onToken?.(content);
+            // 模型自述信息不足 → 运行中加深信号
+            if (UNCERTAIN_RE.test(text)) turnUncertain = true;
           }
           if (msg.stopReason === "error" && msg.errorMessage) {
             errorMessage = msg.errorMessage;
@@ -318,7 +597,15 @@ export async function runAgentTurn(
           args: event.args,
         });
         break;
-      case "tool_execution_end":
+      case "tool_execution_end": {
+        if (event.isError) {
+          toolErrorStreak += 1;
+          const text = safeText(event.result);
+          if (CONFIG_ERROR_RE.test(text)) toolErrorIsConfig = true;
+        } else {
+          toolErrorStreak = 0;
+          if (looksEmptyResult(event.result)) turnEmptyResult = true;
+        }
         onToolEnd?.({
           toolCallId: event.toolCallId,
           toolName: event.toolName,
@@ -327,6 +614,7 @@ export async function runAgentTurn(
           result: event.result,
         });
         break;
+      }
       default:
         break;
     }
@@ -377,5 +665,8 @@ export async function runAgentTurn(
     turns: turnCount,
     toolCalls: toolCallCount,
     usage,
+    finalize: finalizeInfo,
+    transitions,
+    depth: currentPolicy?.depth,
   };
 }

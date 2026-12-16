@@ -12,13 +12,12 @@ import {
   unregisterPlugin,
 } from "../agent/plugins";
 import type { AgentPlugin } from "../agent/plugins";
+import { decideTurnPolicy } from "../agent/orchestrator";
 import { stripToolCmds } from "../toolCmds";
 
 const ctx = (over: Record<string, unknown> = {}) => ({
   pageId: 1,
   sessionId: "s1",
-  mode: "auto" as const,
-  webEnabled: true,
   ...over,
 });
 
@@ -107,14 +106,17 @@ describe("Agent 插件注册表", () => {
     }
   });
 
-  it("联网守卫按插件 web 标记生效", () => {
+  it("联网守卫按插件 web 标记与 policy 生效", () => {
     expect(isWebTool("web_search")).toBe(true);
     expect(isWebTool("kb_save")).toBe(false);
-    expect(guardTool("web_search", ctx({ webEnabled: false }))).toMatch(
-      /联网工具已关闭/,
-    );
-    expect(guardTool("web_search", ctx({ mode: "fast" }))).toMatch(/Fast/);
-    expect(guardTool("kb_save", ctx({ mode: "fast" }))).toBeUndefined();
+    const noWeb = {
+      ...ctx(),
+      policy: decideTurnPolicy({ webEnabled: false }).tools,
+    };
+    expect(guardTool("web_search", noWeb)).toMatch(/不允许联网/);
+    expect(guardTool("kb_save", noWeb)).toBeUndefined();
+    // 默认策略（无 policy）允许联网
+    expect(guardTool("web_search", ctx())).toBeUndefined();
   });
 
   it("插件自定义守卫（Notion 未配置）", () => {

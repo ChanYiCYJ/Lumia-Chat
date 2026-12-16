@@ -1,25 +1,14 @@
 /**
  * Powerline 状态栏（pi-powerline-footer 的 Web 版）
  * ------------------------------------------------------------------
- * 一行显示当前会话的运行态：模型 / 模式 / 上下文 token / 提示词缓存命中 / 待办。
+ * 一行显示当前会话的运行态：模型 / 上下文 token / 提示词缓存命中 / 待办。
  * 数据来源都是真实值：usage 来自 pi-ai 归一化的 AssistantMessage.usage（含 cacheRead），
  * 待办来自 todos.ts；不做装饰性假数据。
+ * P4：不再展示档位（深度由编排层决定，用户不可选）。
  */
 import { useMemo } from "react";
 import type { TokenUsage } from "../lib/agent/piRunner";
 import { todoStats } from "../lib/todos";
-
-const MODE_LABEL: Record<string, string> = {
-  fast: "快速",
-  auto: "智能",
-  deep: "深度",
-};
-
-const MODE_DOT: Record<string, string> = {
-  fast: "bg-gray-400",
-  auto: "bg-accent",
-  deep: "bg-amber-500",
-};
 
 const fmt = (n: number): string => {
   if (n < 1000) return String(n);
@@ -29,12 +18,10 @@ const fmt = (n: number): string => {
 
 export function PowerlineFooter({
   model,
-  mode,
   usage,
   className = "",
 }: {
   model?: string;
-  mode: "fast" | "auto" | "deep";
   usage?: TokenUsage;
   className?: string;
 }) {
@@ -50,14 +37,9 @@ export function PowerlineFooter({
         "flex min-w-0 items-center justify-center gap-1.5 overflow-hidden text-[10.5px] leading-4 text-fg-muted/80 " +
         className
       }
-      title="模型 · 模式 · 上下文 token · 提示词缓存命中 · 待办"
+      title="模型 · 上下文 token · 提示词缓存命中 · 待办"
     >
-      <span
-        className={`h-1.5 w-1.5 shrink-0 rounded-full ${MODE_DOT[mode] || "bg-gray-400"}`}
-      />
       <span className="max-w-[9.5rem] truncate">{model || "默认模型"}</span>
-      <span className="shrink-0 text-gray-300 dark:text-gray-600">·</span>
-      <span className="shrink-0">{MODE_LABEL[mode] || mode}</span>
       {usage && usage.totalTokens > 0 && (
         <>
           <span className="shrink-0 text-gray-300 dark:text-gray-600">·</span>
