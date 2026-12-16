@@ -416,6 +416,12 @@ html {
   scrollbar-width: none;
 }
 
+/* 沉浸消息区顶部渐隐：内容上滚后，卡片顶边/文字不要在容器边缘被硬切一刀 */
+.immersive-scroll-fade {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 44px);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 44px);
+}
+
 /* ===== 安全区工具类（刘海 / 底部 Home 指示条）=====
    index.html 已声明 viewport-fit=cover，必须自己补内边距，
    否则手机同意页标题会被状态栏压住、底栏按钮会被指示条盖住。 */
@@ -839,8 +845,23 @@ body {
   margin: 0.4em 0;
   padding-left: 1.4em;
 }
+/* Tailwind preflight 会把 ul/ol 的 marker 清空；消息列表必须恢复序号/圆点，
+   否则多行列表会退化成一段缩进文字（桌面与手机一致）。 */
+.chat-md ul {
+  list-style: disc;
+}
+.chat-md ol {
+  list-style: decimal;
+}
 .chat-md li {
   margin: 0.22em 0;
+}
+.chat-md li > ul,
+.chat-md li > ol {
+  margin: 0.25em 0;
+}
+.chat-md li::marker {
+  color: var(--color-fg-faint);
 }
 .chat-md a {
   color: var(--color-accent);

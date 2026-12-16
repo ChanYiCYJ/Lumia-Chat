@@ -446,10 +446,13 @@ const COLLAPSE_MAX_H = 176;
 function CollapsibleBody({
   enabled,
   streaming,
+  onToggle,
   children,
 }: {
   enabled: boolean;
   streaming: boolean;
+  /** 展开/收起回调：沉浸模式外层据此决定是否继续自动滚底 */
+  onToggle?: (expanded: boolean) => void;
   children: React.ReactNode;
 }) {
   const innerRef = useRef<HTMLDivElement>(null);
@@ -485,7 +488,7 @@ function CollapsibleBody({
       <div
         ref={scrollRef}
         className={
-          "transition-[max-height] duration-[var(--dur-base)] ease-[cubic-bezier(.22,1,.36,1)] " +
+          "relative transition-[max-height] duration-[var(--dur-base)] ease-[cubic-bezier(.22,1,.36,1)] " +
           (clamped ? "overflow-hidden" : "overflow-visible")
         }
         style={{
@@ -496,10 +499,21 @@ function CollapsibleBody({
         }}
       >
         <div ref={innerRef}>{children}</div>
+        {/* 折叠预览底部渐隐：避免 max-height 把正文在行中间硬切一条 */}
+        {clamped && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-surface to-transparent"
+          />
+        )}
       </div>
       {overflowing && !streaming && (
         <button
-          onClick={() => setExpanded((v) => !v)}
+          onClick={() => {
+            const next = !expanded;
+            setExpanded(next);
+            onToggle?.(next);
+          }}
           className="mt-1.5 inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-fg-muted transition-colors duration-[var(--dur-quick)] hover:text-fg"
           aria-expanded={expanded}
         >
@@ -545,6 +559,7 @@ const MessageItem = memo(function MessageItem({
   onOpenStudy,
   collapsible,
   bubble,
+  onCollapseToggle,
   onRetry,
   onOpenSettings,
   thinkingMs,
@@ -577,6 +592,8 @@ const MessageItem = memo(function MessageItem({
   collapsible?: boolean;
   /** Live2D 沉浸对话：AI 消息使用轻盈气泡承载，与角色区分层次 */
   bubble?: boolean;
+  /** Live2D 沉浸对话：展开全文状态变化（外层据此暂停/恢复自动滚底） */
+  onCollapseToggle?: (expanded: boolean) => void;
   /** 失败消息的重试入口 */
   onRetry?: (index: number) => void;
   /** 失败消息的「打开设置」入口（仅鉴权类失败出现） */
@@ -616,7 +633,7 @@ const MessageItem = memo(function MessageItem({
             ? `max-w-[85%] rounded-[20px] rounded-br-md bg-accent-soft px-4 py-2.5 leading-relaxed text-fg sm:max-w-[70%] ${fontSizeCls}`
             : `max-w-[72ch] flex-1 leading-relaxed text-fg ${fontSizeCls} ${
                 bubble
-                  ? "rounded-[18px] rounded-tl-md border border-line/60 bg-surface px-3.5 py-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
+                  ? "rounded-[18px] rounded-tl-md border border-line/60 bg-surface px-3.5 py-2.5 shadow-soft"
                   : ""
               }`
         }`}
@@ -630,7 +647,11 @@ const MessageItem = memo(function MessageItem({
         )}
         {m.role === "assistant" ? (
           m.error ? null : (
-            <CollapsibleBody enabled={!!collapsible} streaming={isStreamingMsg}>
+            <CollapsibleBody
+              enabled={!!collapsible}
+              streaming={isStreamingMsg}
+              onToggle={onCollapseToggle}
+            >
               <div className="chat-md">
                 {isStreamingMsg ? (
                   /* 流式进行中：纯文本渲染（跳过 Markdown 解析/语法高亮），完成后切回 Markdown */
@@ -1736,6 +1757,8 @@ export function AIChat({
   /** 朗读播放 token：新朗读/停止会使 in-flight 异步合成作废（防旧的缓存命中后覆盖新朗读） */
   const ttsPlayRef = useRef(0);
   const [stick, setStick] = useState(true);
+  /** 沉浸消息区是否已向上滚动（用于顶部渐隐，避免卡片顶边被硬切） */
+  const [immersiveScrolled, setImmersiveScrolled] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
     try {
@@ -2957,8 +2980,17 @@ export function AIChat({
     // 用户回到底部附近时恢复自动跟随；离开底部则停止跟随。
     const near = isNearBottom();
     setStick((prev) => (prev === near ? prev : near));
+    const el = msgListRef.current;
+    if (el) {
+      const scrolled = el.scrollTop > 4;
+      setImmersiveScrolled((prev) => (prev === scrolled ? prev : scrolled));
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [live2dImmersive]);
+  /** 沉浸模式展开全文：暂停自动滚底（否则展开瞬间会跳到全文末尾，跳过开头） */
+  const handleCollapseToggle = useCallback((expanded: boolean) => {
+    setStick(!expanded);
+  }, []);
   useEffect(() => {
     // 手机沉浸同样跟随到底部：最新消息超高时可在卡片区域内滚动，而不是被裁掉
     if (stick) autoScroll();
@@ -4986,6 +5018,15 @@ export function AIChat({
     return streaming ? "正在生成…" : "正在思考…";
   })();
 
+  /** 沉浸消息区渲染最近 N 条：默认停在最新一条，上滑可读最近历史（此前只渲染 1 条，滚动没有内容可滚） */
+  const IMMERSIVE_HISTORY = 8;
+  const immersiveMessages = messages
+    .slice(-IMMERSIVE_HISTORY)
+    .filter(
+      (m) => !(showGenerating && m.role === "assistant" && !m.content.trim()),
+    );
+  const immersiveStart = Math.max(0, messages.length - IMMERSIVE_HISTORY);
+
   const chatBody = (
     <div
       className={
@@ -4998,6 +5039,14 @@ export function AIChat({
         <div className="absolute inset-0 z-[var(--z-base)] overflow-hidden">
           <Live2DBackground />
         </div>
+      )}
+      {/* 沉浸模式底部渐隐：卡片与输入区之间的缝隙里不再露出角色腿/裙摆碎片，
+          角色下半身自然沉入页面底色（face 区域不受影响） */}
+      {live2dImmersive && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 z-[var(--z-base)] h-[44dvh] bg-gradient-to-t from-bg via-bg/85 to-transparent"
+        />
       )}
       {/* 顶栏：菜单 / 品牌 / Agent 入口（无硬边框，随内容自然过渡） */}
       <div
@@ -5282,7 +5331,7 @@ export function AIChat({
         <div className="pointer-events-none min-h-0 flex-1" aria-hidden />
       )}
 
-      {/* 消息区：桌面为常规列表；手机沉浸只展示最新一条，内容超高时可滚动。
+      {/* 消息区：桌面为常规列表；手机沉浸展示最近若干条（默认停在最新），内容超高时内部滚动。
           沉浸区最大高度按角色人脸安全区限制（36dvh），保证角色头部不被消息卡片盖住 */}
       <div
         ref={live2dImmersive ? msgListRef : null}
@@ -5299,7 +5348,7 @@ export function AIChat({
           onScroll={live2dImmersive ? undefined : onScroll}
           className={
             live2dImmersive
-              ? "px-3 pb-2 pt-1"
+              ? "px-3 pb-2 pt-1" + (immersiveScrolled ? " immersive-scroll-fade" : "")
               : "absolute inset-0 z-[var(--z-sticky)] overflow-y-auto"
           }
         >
@@ -5358,72 +5407,72 @@ export function AIChat({
                         正在加载消息…
                       </div>
                     ) : (
-                      messages.length > 0 &&
-                      !(live2dImmersive && showGenerating) &&
-                      (live2dImmersive
-                        ? learning.status === "idle"
-                          ? messages.slice(-1)
-                          : []
-                        : messages
-                      ).map((m, idx) => {
-                        const i = live2dImmersive
-                          ? messages.length - 1
-                          : idx;
-                        const isStreamingThis =
-                          streaming &&
-                          i === messages.length - 1 &&
-                          m.role === "assistant";
-                        const cachedThinkMs =
-                          m.role === "assistant" && !isStreamingThis
-                            ? loadThinkingMs(m.id)
-                            : undefined;
-                        return (
-                          <MessageItem
-                            key={live2dImmersive ? `latest-${i}` : i}
-                            m={m}
-                            index={i}
-                            isStreamingMsg={
-                              streaming &&
-                              i === messages.length - 1 &&
-                              m.role === "assistant"
-                            }
-                            avatar={avatar}
-                            botName={config.botName || "AI"}
-                            fontSizeCls={fontSizeCls}
-                            speakingIdx={speakingIdx}
-                            ttsOn={ttsOn}
-                            onSpeak={playTTS}
-                            onOpenAgent={handleOpenAgent}
-                            feedbackRating={feedbackRatingMap[i] || 0}
-                            onFeedback={handleMessageFeedback}
-                            busy={loading}
-                            onStudyAsk={handleStudyAsk}
-                            onOpenStudy={handleOpenStudy}
-                            collapsible={live2dImmersive}
-                            bubble={live2dImmersive}
-                            onRetry={retryAssistant}
-                            onOpenSettings={openSettingsPage}
-                            thinkingMs={cachedThinkMs}
-                            thinkingStreaming={
-                              isStreamingThis && liveThinking && loading
-                            }
-                            sessionId={activeId}
-                            choiceOptions={
-                              pendingChoiceForUi &&
-                              i === messages.length - 1
-                                ? pendingChoiceForUi.options
-                                : undefined
-                            }
-                            onChooseOption={
-                              pendingChoiceForUi &&
-                              i === messages.length - 1
-                                ? (optionId) => void send(optionId)
-                                : undefined
-                            }
-                          />
-                        );
-                      }))}
-                    {/* 手机沉浸：只展示最新一条消息；生成态在消息原位显示，首字到达即替换 */}
+                      (live2dImmersive ? learning.status === "idle" : true) &&
+                      (live2dImmersive ? immersiveMessages : messages).map(
+                        (m, idx) => {
+                          const i = live2dImmersive ? immersiveStart + idx : idx;
+                          const isStreamingThis =
+                            streaming &&
+                            i === messages.length - 1 &&
+                            m.role === "assistant";
+                          const cachedThinkMs =
+                            m.role === "assistant" && !isStreamingThis
+                              ? loadThinkingMs(m.id)
+                              : undefined;
+                          return (
+                            <MessageItem
+                              key={m.id || i}
+                              m={m}
+                              index={i}
+                              isStreamingMsg={
+                                streaming &&
+                                i === messages.length - 1 &&
+                                m.role === "assistant"
+                              }
+                              avatar={avatar}
+                              botName={config.botName || "AI"}
+                              fontSizeCls={fontSizeCls}
+                              speakingIdx={speakingIdx}
+                              ttsOn={ttsOn}
+                              onSpeak={playTTS}
+                              onOpenAgent={handleOpenAgent}
+                              feedbackRating={feedbackRatingMap[i] || 0}
+                              onFeedback={handleMessageFeedback}
+                              busy={loading}
+                              onStudyAsk={handleStudyAsk}
+                              onOpenStudy={handleOpenStudy}
+                              collapsible={live2dImmersive}
+                              bubble={live2dImmersive}
+                              onCollapseToggle={
+                                live2dImmersive
+                                  ? handleCollapseToggle
+                                  : undefined
+                              }
+                              onRetry={retryAssistant}
+                              onOpenSettings={openSettingsPage}
+                              thinkingMs={cachedThinkMs}
+                              thinkingStreaming={
+                                isStreamingThis && liveThinking && loading
+                              }
+                              sessionId={activeId}
+                              choiceOptions={
+                                pendingChoiceForUi &&
+                                i === messages.length - 1
+                                  ? pendingChoiceForUi.options
+                                  : undefined
+                              }
+                              onChooseOption={
+                                pendingChoiceForUi &&
+                                i === messages.length - 1
+                                  ? (optionId) => void send(optionId)
+                                  : undefined
+                              }
+                            />
+                          );
+                        },
+                      )
+                    )}
+                    {/* 手机沉浸：生成态在消息原位显示；首字到达即替换为正式气泡 */}
 
                     {live2dImmersive &&
                       showGenerating &&

@@ -11,7 +11,7 @@ export default defineConfig({
     proxy: {
       // Live2D 资源反代（bestdori.com 无 CORS，本地开发直连；放在 /api 之前以优先匹配）
       "/api/live2d": {
-        target: "https://bestdori.com",
+        target: "http://127.0.0.1:8899",
         changeOrigin: true,
         rewrite: (p) =>
           p
