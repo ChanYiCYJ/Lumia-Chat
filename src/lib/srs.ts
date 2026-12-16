@@ -8,6 +8,7 @@
  * 明确边界：无 fuzz、无多步 learning steps、Again 固定 10 分钟、不做同日多次复习的短期调度。
  * 换算法只需实现 `Scheduler` 并调用 `setScheduler`，调用方（gradeCard/intervalLabel）不改。
  */
+import { markKnowledgeDataChanged } from "./knowledge/invalidate";
 import { notifyStorageError } from "./storageGuard";
 
 export type Grade = "again" | "hard" | "good" | "easy";
@@ -159,6 +160,7 @@ export function saveCards(cards: StudyCard[]): void {
   try {
     localStorage.setItem(CARDS_KEY, JSON.stringify(cards));
     bumpCardsRev();
+    markKnowledgeDataChanged();
   } catch {
     notifyStorageError(CARDS_KEY);
   }

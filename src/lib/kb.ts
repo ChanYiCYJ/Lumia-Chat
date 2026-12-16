@@ -3,6 +3,7 @@
  * 条目可双向同步到 Notion（见 kbStore）；页面树的父子/排序纯函数也在本文件。
  */
 
+import { markKnowledgeDataChanged } from "./knowledge/invalidate";
 import { notifyStorageError } from "./storageGuard";
 
 export interface KbNote {
@@ -260,6 +261,7 @@ function migrateLegacyEntries(): KbEntryRecord[] {
     localStorage.removeItem(LEGACY_PROMPTS_KEY);
     // 迁移完成即清掉旧笔记 key，避免以后清空知识库时又被迁移回来
     localStorage.removeItem(NOTES_KEY);
+    markKnowledgeDataChanged();
   } catch {
     /* 忽略 */
   }
@@ -270,6 +272,7 @@ function migrateLegacyEntries(): KbEntryRecord[] {
 export function writeKbEntries(entries: KbEntryRecord[]): void {
   try {
     localStorage.setItem(ENTRIES_KEY, JSON.stringify(entries));
+    markKnowledgeDataChanged();
   } catch {
     notifyStorageError(ENTRIES_KEY);
   }

@@ -10,6 +10,7 @@
  * - 复用 notion.ts 写基建 + kbStore 同步队列模式（防抖合并 + 串行链 + latest-wins）
  * - 纯函数 + 可注入 fetch（Notion 写入可单测）
  */
+import { markKnowledgeDataChanged } from "./knowledge/invalidate";
 import {
   createNotionSubPage,
   fetchNotionPageText,
@@ -529,6 +530,7 @@ function writeMergedToLocal(payload: BackupPayload): void {
     }
   }
   if (changed) {
+    markKnowledgeDataChanged();
     try {
       window.dispatchEvent(new CustomEvent("kimo:backup:restored"));
     } catch {
@@ -861,6 +863,7 @@ export async function pullBackupAll(
     else skipped.push(def.id);
   }
   saveBackupState(state);
+  if (restored.length > 0) markKnowledgeDataChanged();
   try {
     window.dispatchEvent(new CustomEvent("kimo:backup:restored"));
   } catch {

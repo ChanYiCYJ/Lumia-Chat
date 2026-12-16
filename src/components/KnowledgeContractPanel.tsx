@@ -5,7 +5,10 @@
  * - 聚合知识库/学习节点/复习卡/长期记忆，不提供编辑与写回
  */
 import { useMemo, useState } from "react";
-import { loadKnowledgeView } from "../lib/knowledge/view";
+import {
+  getKnowledgeSnapshot,
+  refreshKnowledgeStore,
+} from "../lib/knowledge/store";
 import {
   KNOWLEDGE_SOURCES,
   type KnowledgeEntryKind,
@@ -32,7 +35,7 @@ const SOURCE_BADGE: Record<KnowledgeSourceId, string> = {
 const MAX_ROWS = 60;
 
 export function KnowledgeContractPanel() {
-  const [view, setView] = useState(() => loadKnowledgeView());
+  const [view, setView] = useState(() => getKnowledgeSnapshot().view);
   const [nonce, setNonce] = useState(0);
   const [query, setQuery] = useState("");
   const [sourceFilter, setSourceFilter] = useState<"all" | KnowledgeSourceId>("all");
@@ -47,7 +50,8 @@ export function KnowledgeContractPanel() {
   }, [query, sourceFilter, view]);
 
   const refresh = () => {
-    setView(loadKnowledgeView());
+    // 走 store 而不是直接读 view：同步递增 rev，索引才会增量重建
+    setView(refreshKnowledgeStore().view);
     setNonce((n) => n + 1);
   };
 
