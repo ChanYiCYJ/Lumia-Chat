@@ -344,9 +344,9 @@ export function createCharacterTools(ctx: ToolContext): AgentTool[] {
         additionalProperties: false,
       },
       execute: async (_id, raw) =>
-        runCharacterTool(ctx, "switch_character", raw, () => {
+        runCharacterTool(ctx, "switch_character", raw, async () => {
           const params = isRecord(raw) ? raw : {};
-          const data = service.switchCharacter(
+          const data = await service.switchCharacter(
             {
               characterId: asString(params["characterId"]),
               characterName: asString(params["characterName"]),
@@ -363,6 +363,8 @@ export function createCharacterTools(ctx: ToolContext): AgentTool[] {
               personaVersion: data.state.personaVersion,
               changed: data.changed,
               sessionId: data.state.sessionId,
+              runtimeStatus: data.runtimeStatus,
+              modelLoadingStatus: data.modelLoadingStatus,
             },
             summary: `切换到 ${data.character.identity.name}`,
           };
@@ -389,6 +391,8 @@ export function createCharacterTools(ctx: ToolContext): AgentTool[] {
               personaVersion: data.personaVersion,
               previousCharacterId: data.previousCharacterId,
               source: data.source,
+              runtimeStatus: data.runtimeStatus,
+              modelLoadingStatus: data.modelLoadingStatus,
             },
             summary: `当前 ${data.character.identity.name}`,
           };
