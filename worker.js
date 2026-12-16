@@ -13,12 +13,15 @@
 //  - API_BACKEND           后端地址，不带尾部斜杠，例如 https://api.yogofor.top
 //  - PIXIV_REFRESH_TOKEN   Pixiv OAuth refresh token（可选；配置后二次元图片优先走 Pixiv）
 //  - DEEPSEEK_API_KEY      可选；配置后前端可不传 x-deepseek-key（共享部署兜底）
+//  - CORS_ALLOWED_ORIGINS  可选；逗号分隔的额外跨源白名单（内置壳源见 src/lib/cors.ts）
 //
 // 本地预览：npx wrangler dev
 // 部署：    npm run deploy:cf   （或 npx wrangler deploy）
 
 // 代理目标/响应类型守卫（src/lib/proxyGuard.ts，带单测）
 import { isProxyableUrl, proxyHeaders } from "./src/lib/proxyGuard.ts";
+// CORS 白名单（src/lib/cors.ts，带单测）：同源不加头，壳协议回显具体 Origin
+import { applyCors, preflightHeaders, resolveCors } from "./src/lib/cors.ts";
 
 const UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
@@ -521,20 +524,61 @@ export default {
     }
 
     // ── 3) API / 静态资源反代到后端 ──
+    // CORS：Web 部署同源 → 不加任何头（行为不变）；桌面/移动壳（tauri://localhost、
+    // capacitor://localhost…）跨源 → 按白名单回显 Origin，否则 WebView 读不到响应体；
+    // 白名单外的 Origin 直接 403 且不转发。白名单 = src/lib/cors.ts 内置壳源 +
+    // 环境变量 CORS_ALLOWED_ORIGINS（逗号分隔，可选追加）。
     if (pathname.startsWith("/api/") || pathname.startsWith("/static/")) {
+      const cors = resolveCors(
+        request.headers.get("Origin"),
+        url.origin,
+        env.CORS_ALLOWED_ORIGINS,
+      );
+      if (cors.kind === "denied") {
+        return new Response(
+          JSON.stringify({ error: { message: "Origin not allowed" } }),
+          {
+            status: 403,
+            headers: { "Content-Type": "application/json; charset=utf-8" },
+          },
+        );
+      }
       if (!backend) {
-        return new Response("API_BACKEND not configured", { status: 502 });
+        const msg = "API_BACKEND not configured";
+        if (cors.kind !== "allowed")
+          return new Response(msg, { status: 502 });
+        return new Response(msg, {
+          status: 502,
+          headers: applyCors(new Headers(), cors.origin),
+        });
+      }
+      // 预检：仅白名单内的跨源请求需要，直接答复，不转发到后端
+      if (request.method === "OPTIONS" && cors.kind === "allowed") {
+        return new Response(null, {
+          status: 204,
+          headers: preflightHeaders(
+            cors.origin,
+            request.headers.get("Access-Control-Request-Headers"),
+          ),
+        });
       }
       const target = backend + pathname + url.search;
       const headers = new Headers(request.headers);
       headers.set("Host", new URL(backend).host);
-      return fetch(target, {
+      const upstream = await fetch(target, {
         method: request.method,
         headers,
         body: ["GET", "HEAD"].includes(request.method)
           ? undefined
           : request.body,
         redirect: "follow",
+      });
+      if (cors.kind !== "allowed") return upstream;
+      // 回传响应补 CORS（上游自带的 ACAO 会被白名单值覆盖）
+      return new Response(upstream.body, {
+        status: upstream.status,
+        statusText: upstream.statusText,
+        headers: applyCors(new Headers(upstream.headers), cors.origin),
       });
     }
 
