@@ -25,6 +25,7 @@ import {
   bandEnergiesToMouthParams,
   adaptiveRmsGain,
   LOOK_TARGETS,
+  saveCachedPoster,
   type Emotion,
   type LookDirection,
   type SpeechBreak,
@@ -859,7 +860,12 @@ async function startLoad(clean: string): Promise<void> {
     }
     // 静态立绘兜底：贴图 URL 此时已知（浏览器 HTTP 缓存已命中），失败/上下文丢失时可直接出图
     const posterUrl = (settings.textures || [])[0];
-    if (posterUrl) setState({ poster: posterUrl });
+    if (posterUrl) {
+      setState({ poster: posterUrl });
+      // 记住该角色的立绘 URL：下次开启 Live2D 时不必等 buildData/引擎/模型，
+      // 直接用缓存贴图出静态立绘（首开不再空白）。
+      saveCachedPoster(clean, posterUrl);
+    }
 
     // 纹理 404 探测 → 透明 PNG 兜底（防破图）
     const checks = await Promise.all(

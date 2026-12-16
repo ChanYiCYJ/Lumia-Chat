@@ -496,7 +496,9 @@ function CollapsibleBody({
           maxHeight: clamped
             ? COLLAPSE_MAX_H
             : expanded
-              ? "min(46dvh, 560px)"
+              ? // 展开后正文区自己滚动；上限跟着沉浸态消息区的 42dvh 安全区走，
+                // 否则正文会被外层 max-h 裁掉一截（旧版 46dvh > 外层可视高度）
+                "min(34dvh, 480px)"
               : undefined,
         }}
       >
@@ -1876,8 +1878,10 @@ export function AIChat({
     window.addEventListener("resize", onR);
     return () => window.removeEventListener("resize", onR);
   }, []);
-  /** 手机沉浸 Live2D：角色全屏背景 + 保留顶栏/旧输入条浮空 + 只展示 AI 一句 */
-  const live2dImmersive = l2dEnabled && !agentOpen && isMobile;
+  /** 手机沉浸 Live2D：角色全屏背景 + 保留顶栏/旧输入条浮空 + 只展示 AI 一句
+   *  仅在对话页生效：知识库/学习库/设置是全屏子页，沉浸态若继续挂载背景，
+   *  顶栏透明时加载文案/角色会从顶栏与子页边缘透出来（且白渲染一整个 WebGL 循环）。 */
+  const live2dImmersive = l2dEnabled && !agentOpen && isMobile && mainView === "chat";
   /** 手机沉浸：输入框聚焦（键盘弹出）时减少底部安全区留白，避免对话栏下方出现大块空白 */
   const [inputFocused, setInputFocused] = useState(false);
   /**
@@ -5278,7 +5282,9 @@ export function AIChat({
         className={
           "relative z-[var(--z-sticky)] min-h-0 " +
           (live2dImmersive
-            ? "shrink-0 max-h-[64dvh] overflow-hidden landscape:max-h-[60dvh]"
+            ? // 沉浸态给角色留「安全区」：消息区最多占 42dvh，卡片顶边落在角色下巴以下
+              // （立绘按屏高居中缩放，脸在 ~0.49H 处），不再整块盖住角色的脸
+              "shrink-0 max-h-[42dvh] overflow-hidden landscape:max-h-[40dvh]"
             : "flex-1")
         }
       >
@@ -5287,7 +5293,10 @@ export function AIChat({
           onScroll={live2dImmersive ? undefined : onScroll}
           className={
             live2dImmersive
-              ? "overflow-hidden px-3 pb-2 pt-1"
+              ? // 内容超出可视高度时消息区自身可滚动（此前 overflow-hidden + 外层
+                // max-h 会让超长 / 展开后的回复下半段既看不到也滚不到）；
+                // 内层同样钳到 42dvh，才能把超出部分变成滚动内容而不是撑出外层被裁掉
+                "max-h-[42dvh] overflow-y-auto overscroll-contain px-3 pb-2 pt-1 [touch-action:pan-y] landscape:max-h-[40dvh]"
               : "absolute inset-0 z-[var(--z-sticky)] overflow-y-auto"
           }
         >
@@ -6353,8 +6362,17 @@ export function AIChat({
               </Suspense>
             ) : (
               <div className="flex h-full min-h-0 flex-col bg-surface">
-                {/* 页面标题（全屏页保留顶栏与侧边栏） */}
-                <div className="shrink-0 px-7 pb-4 pt-6">
+                {/* 页面标题（全屏页保留顶栏与侧边栏）
+                    设置页内容列是「居中 + max-w-3xl + p-4/sm:p-8」，标题也用同一列宽与内边距，
+                    否则标题贴左、卡片居中（手机 28px vs 16px）看起来像排版错位 */}
+                <div
+                  className={
+                    "shrink-0 pb-4 pt-6 " +
+                    (mainView === "settings"
+                      ? "mx-auto w-full max-w-3xl px-4 sm:px-8"
+                      : "px-7")
+                  }
+                >
                   <h1 className="text-2xl font-semibold tracking-[-0.02em] text-fg">
                     {mainView === "kb" ? "知识库" : "设置"}
                   </h1>

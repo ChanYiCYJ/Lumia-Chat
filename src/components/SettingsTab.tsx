@@ -327,7 +327,7 @@ export function SettingsTab({
               setKnowledgeContractEnabled(next);
             }}
             label="启用统一知识视图"
-            sub="只读聚合知识库、学习节点、复习卡与长期记忆；不改现有存储，关闭后完全回退"
+            sub="只读聚合知识库、学习节点、复习卡与长期记忆；不改变现有存储，关闭后完全回退"
           />
           {knowledgeContractOn && (
             <Suspense

@@ -152,6 +152,54 @@ export const LIVE2D_PICKER_CACHE_KEY = "kimo_live2d_picker_cache_v1";
 /** auto 哨兵：本地选择为 auto 时每次加载随机选一个角色 */
 export const LIVE2D_MODEL_AUTO = "auto";
 
+/**
+ * 角色静态立绘（= 模型第一张贴图 URL）缓存 key。
+ * 贴图本身是不可变资源（边缘 + 浏览器长缓存），所以记住 URL 就能在下次开启时
+ * 立刻出立绘占位，不用等 buildData/引擎/模型加载完成（首开不再空白）。
+ */
+export const LIVE2D_POSTER_CACHE_KEY = "kimo_live2d_poster_v1";
+/** 缓存条目上限：只保留最近使用的角色，避免 localStorage 无限增长 */
+const POSTER_CACHE_LIMIT = 24;
+
+type PosterMap = Record<string, string>;
+
+function readPosterMap(): PosterMap {
+  try {
+    const raw = lsGet(LIVE2D_POSTER_CACHE_KEY);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const out: PosterMap = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof v === "string" && v) out[k] = v;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+/** 读取角色立绘缓存 URL（无缓存返回空串） */
+export function loadCachedPoster(model: string): string {
+  const key = (model || "").trim();
+  if (!key) return "";
+  return readPosterMap()[key] || "";
+}
+
+/** 写入角色立绘缓存 URL（按最近使用裁剪到上限） */
+export function saveCachedPoster(model: string, url: string): void {
+  const key = (model || "").trim();
+  if (!key || !url) return;
+  const map = readPosterMap();
+  // 先删后插：让最近使用的角色排在最后（Map 保序）
+  delete map[key];
+  map[key] = url;
+  const keys = Object.keys(map);
+  for (const k of keys.slice(0, Math.max(0, keys.length - POSTER_CACHE_LIMIT)))
+    delete map[k];
+  lsSet(LIVE2D_POSTER_CACHE_KEY, JSON.stringify(map));
+}
+
 /** 选择器列表缓存有效期（ms） */
 export const PICKER_CACHE_TTL = 24 * 60 * 60 * 1000;
 

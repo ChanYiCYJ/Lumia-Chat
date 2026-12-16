@@ -12,7 +12,7 @@ import {
   subscribe,
   type Live2dCoreState,
 } from "../lib/live2dCore";
-import { resolveLive2dModel } from "../lib/live2d";
+import { resolveLive2dModel, loadCachedPoster } from "../lib/live2d";
 import { Live2DLoading } from "./Live2DLoading";
 
 export function Live2DBackground() {
@@ -21,6 +21,11 @@ export function Live2DBackground() {
   const { settings } = useSite();
   const ref = useRef<HTMLDivElement>(null);
   const [core, setCore] = useState<Live2dCoreState>(() => getState());
+  /** 当前应展示的模型（auto 已在 resolve 内随机；用于取缓存的静态立绘） */
+  const modelName = core.modelName || resolveLive2dModel(settings.live2d_model);
+  /** 加载中的静态立绘：state.poster（buildData 到达后）或上次记住的贴图 URL（立即可用） */
+  const loadingPoster =
+    core.poster || (modelName ? loadCachedPoster(modelName) : "");
 
   useEffect(() => {
     const unsub = subscribe(() => setCore(getState()));
@@ -76,7 +81,7 @@ export function Live2DBackground() {
             </button>
           </div>
         ) : core.status !== "ready" && !core.degraded ? (
-          <Live2DLoading text="正在召唤角色…" />
+          <Live2DLoading text="正在召唤角色…" poster={loadingPoster} />
         ) : null}
       </div>
     </div>

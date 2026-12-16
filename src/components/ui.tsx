@@ -306,12 +306,16 @@ export function Switch({
   return (
     <button
       onClick={() => onChange(!on)}
-      className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 py-1.5 text-left"
+      // 有说明文字时开关与标题首行对齐：多行说明不会让开关“漂”在段落中间，
+      // 看起来像压住了正文（移动端设置页「统一知识视图」实测问题）
+      className={`flex min-h-11 w-full cursor-pointer gap-3 py-1.5 text-left ${
+        sub ? "items-start justify-between" : "items-center justify-between"
+      }`}
       role="switch"
       aria-checked={on}
     >
       {(label || sub) && (
-        <span className="min-w-0">
+        <span className="min-w-0 flex-1">
           {label && (
             <span className="block text-sm font-medium text-fg">{label}</span>
           )}
@@ -324,8 +328,8 @@ export function Switch({
       )}
       <span
         className={`relative h-[22px] w-[38px] shrink-0 rounded-full transition-colors duration-[var(--dur-quick)] ${
-          on ? "bg-accent" : "bg-border-control"
-        }`}
+          sub ? "mt-0.5" : ""
+        } ${on ? "bg-accent" : "bg-border-control"}`}
       >
         <span
           className={`absolute top-0.5 h-[18px] w-[18px] rounded-full bg-white shadow-sm transition-[left] duration-[var(--dur-press-out)] ease-[var(--ease-soft)] ${
