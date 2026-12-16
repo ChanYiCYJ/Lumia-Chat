@@ -5,8 +5,11 @@
  *
  * 事实来源（lumia-chat 当前实现）：
  * - Chat 发送：AIChat 在调用 runner 前触发 USER_MESSAGE_RECEIVED（beginTurn）；
- * - piRunner.onThinking：pi 的 `message_update` + `thinking_delta`，首次回调即开始思考；
- * - piRunner.onToken：pi 的 `message_update` + `text_delta` / `message_end`，首次回调即流式开始；
+ * - piRunner.onAgentStart / onTurnStart / onAssistantMessageStart：pi 的
+ *   `agent_start` / `turn_start` / assistant `message_start`，用于提前进入思考态；
+ * - piRunner.onThinkingStart：pi 的 `thinking_start`（早于 thinking_delta）；
+ * - piRunner.onStreamStart：pi 的 `text_start`（早于首个 text_delta）；
+ * - piRunner.onThinking / onToken：思考/正文增量，作为 start 缺失时的回退；
  * - piRunner.onToolStart/onToolEnd：pi 的 `tool_execution_start/end`（含 toolCallId）；
  * - runAgentTurn 返回/抛错/abort：completeStream / fail / cancel。
  *
@@ -15,8 +18,13 @@
  * - 知识库插件 `kbPlugin.ts`：kb_search / kb_read 属于检索，kb_save / kb_delete 属于写操作；
  * - 其他插件工具（todo_* / study_* / anki_* / artifacts / MCP / live2d 等）走 tool_executing。
  *
- * 注意：piRunner.ts 的 `WEB_TOOL_NAMES` 仍写着 `read_page`（实际注册名是 fetch_page /
- * open_webpage），本模块不修改 runner，只按真实注册名归类；该差异已记入 PR 审计。
+ * Notion `notion_query` 归 tool_executing，而不是 knowledge_retrieval：
+ * 它是外部数据库连接（查库结果取决于 Notion 配置、权限与网络），不是本地知识库检索。
+ * 归入检索会把「Notion 未配置/无权限」误显示成「正在检索知识库」，也会和
+ * `kb_search` / `kb_read` 的本地检索语义混淆。
+ *
+ * piRunner.ts 的 `WEB_TOOL_NAMES` 与这里的 `CHARACTER_WEB_TOOL_NAMES` 必须保持同一组
+ * 真实注册名；两侧都由 `agentPlugins.test.ts` 的注册表对齐用例兜底。
  */
 
 import type {
@@ -112,6 +120,16 @@ export interface CharacterTaskFailureInput {
 export interface CharacterAgentInteractionSource {
   /** AIChat 用户发送消息时调用；同时清理上一轮遗留任务 */
   beginTurn(input?: CharacterBeginTurnInput): void;
+  /** pi agent_start：一次运行开始，提前进入思考态 */
+  onAgentStart(): void;
+  /** pi turn_start：新一轮模型调用开始，重置单条消息的 start 去重 */
+  onTurnStart(): void;
+  /** pi assistant message_start：assistant 消息开始，早于任何 delta */
+  onAssistantMessageStart(): void;
+  /** pi thinking_start：思考块开始（早于 thinking_delta） */
+  onThinkingStart(): void;
+  /** pi text_start：正文块开始（早于 text_delta） */
+  onStreamStart(): void;
   /** 绑定到 piRunner.onThinking（重复调用只发一次 THINKING_STARTED） */
   onThinking(): void;
   /** 绑定到 piRunner.onToken（重复调用只发一次 STREAM_STARTED） */
@@ -145,6 +163,26 @@ export function createCharacterAgentInteractionSource(
     streamStarted = false;
   };
 
+  const emitThinking = (): void => {
+    if (thinkingEmitted || streamStarted) return;
+    thinkingEmitted = true;
+    machine.dispatch({ type: "THINKING_STARTED" });
+  };
+
+  const emitStream = (): void => {
+    if (streamStarted) return;
+    streamStarted = true;
+    machine.dispatch({ type: "STREAM_STARTED" });
+  };
+
+  /** 新的 agent/turn/message 边界：允许下一条消息重新进入 thinking。 */
+  const beginThinkingPhase = (): void => {
+    if (machine.getState() === "thinking") return;
+    thinkingEmitted = false;
+    streamStarted = false;
+    emitThinking();
+  };
+
   const taskIdOf = (info: CharacterToolStartInfo): string => {
     return (info.toolCallId || "").trim() || info.toolName || "tool";
   };
@@ -159,19 +197,38 @@ export function createCharacterAgentInteractionSource(
       });
     },
 
+    onAgentStart(): void {
+      beginThinkingPhase();
+    },
+
+    onTurnStart(): void {
+      beginThinkingPhase();
+    },
+
+    onAssistantMessageStart(): void {
+      beginThinkingPhase();
+    },
+
+    onThinkingStart(): void {
+      emitThinking();
+    },
+
+    onStreamStart(): void {
+      emitStream();
+    },
+
     onThinking(): void {
-      if (thinkingEmitted || streamStarted) return;
-      thinkingEmitted = true;
-      machine.dispatch({ type: "THINKING_STARTED" });
+      emitThinking();
     },
 
     onToken(): void {
-      if (streamStarted) return;
-      streamStarted = true;
-      machine.dispatch({ type: "STREAM_STARTED" });
+      emitStream();
     },
 
     onToolStart(info: CharacterToolStartInfo): void {
+      // 工具开始意味着当前 assistant 消息的可见流已经结束；允许下一次 turn 重新 start。
+      thinkingEmitted = false;
+      streamStarted = false;
       machine.dispatch(characterToolStartEvent(info.toolName, taskIdOf(info)));
     },
 

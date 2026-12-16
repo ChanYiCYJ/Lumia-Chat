@@ -57,6 +57,11 @@ describe("runAgentTurn 工具循环", () => {
     const onToolStart = vi.fn();
     const onToolEnd = vi.fn();
     const onArtifact = vi.fn();
+    const onAgentStart = vi.fn();
+    const onTurnStart = vi.fn();
+    const onAssistantMessageStart = vi.fn();
+    const onThinkingStart = vi.fn();
+    const onStreamStart = vi.fn();
     const tokens: string[] = [];
 
     const res = await runAgentTurn({
@@ -70,6 +75,11 @@ describe("runAgentTurn 工具循环", () => {
         sessionId: "s-run",
       },
       onToken: (text) => tokens.push(text),
+      onAgentStart,
+      onTurnStart,
+      onAssistantMessageStart,
+      onThinkingStart,
+      onStreamStart,
       onToolStart,
       onToolEnd,
       onArtifact,
@@ -77,6 +87,13 @@ describe("runAgentTurn 工具循环", () => {
 
     // 两次模型往返
     expect(fetchMock).toHaveBeenCalledTimes(2);
+    // 生命周期信号：agent/turn/message 开始不再依赖首个正文增量
+    expect(onAgentStart).toHaveBeenCalledTimes(1);
+    expect(onTurnStart.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(onAssistantMessageStart).toHaveBeenCalledTimes(2);
+    // 第一轮只有 tool_calls，没有正文；第二轮才有 text_start
+    expect(onThinkingStart).not.toHaveBeenCalled();
+    expect(onStreamStart).toHaveBeenCalledTimes(1);
     // 工具事件
     expect(onToolStart).toHaveBeenCalledTimes(1);
     expect(onToolStart.mock.calls[0][0].toolName).toBe("write_artifact");
@@ -95,6 +112,48 @@ describe("runAgentTurn 工具循环", () => {
     expect(res.turns).toBeGreaterThanOrEqual(2);
     expect(res.toolCalls).toBe(1);
     expect(tokens.length).toBeGreaterThan(0);
+  });
+
+  it("转发 agent/turn/message/thinking_start/text_start 生命周期", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValueOnce(
+        sse([
+          '{"choices":[{"delta":{"reasoning_content":"先想一下"}}]}',
+          '{"choices":[{"delta":{"content":"答案"}}]}',
+          '{"choices":[{"delta":{},"finish_reason":"stop"}]}',
+        ]),
+      ),
+    );
+
+    const order: string[] = [];
+    await runAgentTurn({
+      cfg,
+      systemPrompt: "你是助手",
+      history: [],
+      userText: "你好",
+      signal: new AbortController().signal,
+      toolContext: { pageId: 9, sessionId: "s-start" },
+      onAgentStart: () => order.push("agent_start"),
+      onTurnStart: () => order.push("turn_start"),
+      onAssistantMessageStart: () => order.push("message_start"),
+      onThinkingStart: () => order.push("thinking_start"),
+      onThinking: () => order.push("thinking_delta"),
+      onStreamStart: () => order.push("text_start"),
+      onToken: () => order.push("text_delta"),
+    });
+
+    expect(order[0]).toBe("agent_start");
+    expect(order).toContain("turn_start");
+    expect(order).toContain("message_start");
+    expect(order.indexOf("thinking_start")).toBeGreaterThan(-1);
+    expect(order.indexOf("thinking_start")).toBeLessThan(
+      order.indexOf("thinking_delta"),
+    );
+    expect(order.indexOf("text_start")).toBeGreaterThan(-1);
+    expect(order.indexOf("text_start")).toBeLessThan(
+      order.indexOf("text_delta"),
+    );
   });
 
   it("模型不支持 tools 时回传 toolsUnsupported 供调用方回退", async () => {

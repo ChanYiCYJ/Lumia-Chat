@@ -279,6 +279,9 @@ export function createCharacterInteractionMachine(
         }
         listening = false;
         thinking = false;
+        // 工具开始 = 当前 assistant 消息的可见正文流结束，进入工具执行态；
+        // 下一轮 text_start 会重新发 STREAM_STARTED。
+        streaming = false;
         outcome = "none";
         lastError = null;
         lastToolName = task.toolName;
@@ -299,6 +302,7 @@ export function createCharacterInteractionMachine(
         }
         listening = false;
         thinking = false;
+        streaming = false;
         outcome = "none";
         lastError = null;
         lastToolName = task.toolName;
@@ -319,6 +323,7 @@ export function createCharacterInteractionMachine(
         }
         listening = false;
         thinking = false;
+        streaming = false;
         outcome = "none";
         lastError = null;
         lastToolName = task.toolName;
