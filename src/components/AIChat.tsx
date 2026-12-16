@@ -2607,6 +2607,21 @@ export function AIChat({
   const [currentModel, setCurrentModel] = useState<string>(
     () => getState().modelName || resolveLive2dModel(settings.live2d_model),
   );
+  /** 切换角色后旧的说话胶囊立即丢弃，等新角色的新回复到达再显示 */
+  const [speechDismissed, setSpeechDismissed] = useState(false);
+  const prevSpeechModel = useRef(currentModel);
+  const lastMessageId = messages[messages.length - 1]?.id || "";
+  useEffect(() => {
+    const prev = prevSpeechModel.current;
+    if (prev && currentModel && prev !== currentModel) {
+      setSpeechDismissed(true);
+    }
+    if (currentModel) prevSpeechModel.current = currentModel;
+  }, [currentModel]);
+  useEffect(() => {
+    // 新一轮消息（用户发送或 AI 回复）到达后恢复显示
+    setSpeechDismissed(false);
+  }, [lastMessageId]);
   useEffect(() => {
     const unsub = subscribe(() => {
       const st = getState();
@@ -5053,7 +5068,8 @@ export function AIChat({
     interactionSnapshot.state === "searching" ||
     interactionSnapshot.state === "retrieving" ||
     interactionSnapshot.state === "tool_executing";
-  const speechVisible = !!speechText.trim() && !speechWorking;
+  const speechVisible =
+    !!speechText.trim() && !speechWorking && !speechDismissed;
   /**
    * Live2D 对话页的消息卡：AI 正文由说话胶囊承载，不再渲染大消息卡。
    * 仅保留用户消息与需要原位交互的特殊状态（失败重试 / 学习卡 / 待选选项）。
