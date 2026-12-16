@@ -400,6 +400,22 @@ Agent 面板（右侧/全屏）
 | 降级 | `prefers-reduced-motion: reduce` 与手动 R 开关 |
 | 标注 | 数据来源、提议/未实现、边界提示 |
 
+原型截图（可直接用于评审）：
+
+| 文件 | 视口 | 内容 |
+| --- | --- | --- |
+| `screenshots/prototype-desktop-chat-empty.png` | 桌面 | 对话空态 + 3 个建议胶囊 |
+| `screenshots/prototype-desktop-chat-normal.png` | 桌面 | 正常对话：思考块、列表、来源行 |
+| `screenshots/prototype-desktop-chat-loading.png` | 桌面 | 加载：思考块 + 等待首个 token |
+| `screenshots/prototype-desktop-chat-error.png` | 桌面 | 错误：鉴权失败三段式错误块 |
+| `screenshots/prototype-desktop-character.png` | 桌面 | 角色页：舞台、人脸安全区、角色卡 |
+| `screenshots/prototype-desktop-skills.png` | 桌面 | 技能页：提议横幅、只读列表、空态 |
+| `screenshots/prototype-desktop-settings.png` | 桌面 | 设置页：锚点 + 分区表单 |
+| `screenshots/prototype-desktop-dark.png` | 桌面 | 暗色对话 |
+| `screenshots/prototype-mobile-chat.png` | 移动 | 移动对话空态 |
+| `screenshots/prototype-mobile-settings.png` | 移动 | 移动设置（单列） |
+| `screenshots/prototype-mobile-skills.png` | 移动 | 移动技能列表（上下堆叠） |
+
 未覆盖（明确不在本版）：
 - 真实消息渲染（Markdown/代码高亮）；
 - 知识库块编辑器；

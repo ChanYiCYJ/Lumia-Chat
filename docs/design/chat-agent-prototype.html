@@ -214,6 +214,7 @@ html[data-theme="dark"] .msg .avatar{color:var(--accent)}
 .msg .who{font-size:var(--fs-sub);font-weight:500;margin-bottom:4px;color:var(--fg)}
 .msg .text{font-size:var(--fs-body);line-height:1.72;color:var(--fg)}
 .msg .text p + p{margin-top:10px}
+.msg .text ul + p{margin-top:10px}
 .msg .text ul{margin:8px 0 0;padding-left:18px;list-style:disc}
 .msg .text li{margin:4px 0}
 .msg .text li::marker{color:var(--faint)}
@@ -449,8 +450,10 @@ html[data-viewport="mobile"] .field .label{width:auto;flex:none}
 html[data-viewport="mobile"] .settings-inner{grid-template-columns:1fr;gap:14px;padding:14px 12px 32px}
 html[data-viewport="mobile"] .anchors{display:none}
 html[data-viewport="mobile"] .note{display:none}
-html[data-viewport="mobile"] .skill{flex-wrap:wrap}
-html[data-viewport="mobile"] .skill .go{width:100%;margin-top:2px}
+html[data-viewport="mobile"] .skill{display:grid;grid-template-columns:34px 1fr;gap:8px 12px}
+html[data-viewport="mobile"] .skill .info{grid-column:2}
+html[data-viewport="mobile"] .skill .badge-s{grid-column:2;justify-self:start}
+html[data-viewport="mobile"] .skill .go{grid-column:1 / -1;width:100%}
 html[data-viewport="mobile"] .skill .go .btn{width:100%}
 
 /* 图例 */
@@ -490,7 +493,6 @@ html[data-viewport="mobile"] .skill .go .btn{width:100%}
     <div class="spacer"></div>
     <button class="pill-btn" id="annotateBtn" aria-pressed="true">标注</button>
     <button class="pill-btn" id="reduceBtn" aria-pressed="false">reduced-motion</button>
-    <div class="hint"><kbd>D</kbd><kbd>M</kbd><kbd>R</kbd><kbd>A</kbd></div>
   </div>
 
   <div class="frame" id="frame">
