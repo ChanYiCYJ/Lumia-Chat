@@ -200,11 +200,19 @@ export function buildDataUrl(modelName: string): string {
 
 /** 拉取 buildData.asset 并返回 .Base */
 export async function fetchBuildData(modelName: string): Promise<BuildData> {
-  const res = await fetch(buildDataUrl(modelName));
-  if (!res.ok) throw new Error(`buildData HTTP ${res.status}`);
+  const url = buildDataUrl(modelName);
+  let res: Response;
+  try {
+    res = await fetch(url);
+  } catch (e) {
+    throw new Error(
+      `buildData 请求失败：${url}（${e instanceof Error ? e.message : "网络错误"}）`,
+    );
+  }
+  if (!res.ok) throw new Error(`buildData HTTP ${res.status}：${url}`);
   const json: unknown = await res.json();
   const base = (json as { Base?: BuildData } | null)?.Base;
-  if (!base) throw new Error("buildData 缺少 Base");
+  if (!base) throw new Error(`buildData 缺少 Base：${url}`);
   return base;
 }
 

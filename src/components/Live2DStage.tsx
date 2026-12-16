@@ -4,6 +4,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useSite } from "../lib/site";
 import { Live2DLoading, Live2DSwitching } from "./Live2DLoading";
+import { Live2DFallback } from "./Live2DFallback";
+import { resolveLive2DStagePhase } from "../lib/live2dFallback";
 import {
   attach,
   detach,
@@ -269,6 +271,16 @@ export function Live2DStage({ enabled = true }: { enabled?: boolean }) {
     setPanelOpen(false);
   };
 
+  /**
+   * 覆盖层决策（纯函数）：错误/降级 → 中性占位；加载中 → 骨架/切换提示。
+   * 绝不再把 textures 图集当立绘显示。
+   */
+  const phase = resolveLive2DStagePhase({
+    status: core.status,
+    degraded: core.degraded,
+    hasFrame,
+  });
+
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       {/* 角色卡片框：圆角 + 渐变底 + 边框，容纳半身 Live2D（下半无腿也不突兀） */}
@@ -276,36 +288,20 @@ export function Live2DStage({ enabled = true }: { enabled?: boolean }) {
         ref={containerRef}
         className="relative m-2 min-h-0 min-w-0 flex-1 overflow-hidden rounded-card border border-line/60 bg-gradient-to-b from-surface via-sunken to-sunken"
       >
-        {core.status === "loading" && !core.degraded && !hasFrame && (
+        {phase === "loading" && (
           <Live2DLoading
             text={isAuto ? "正在随机挑选角色…" : "正在加载角色…"}
           />
         )}
         {/* 切换角色：保留上一帧角色，仅给一个不遮挡画面的状态提示 */}
-        {core.status === "loading" && !core.degraded && hasFrame && (
+        {phase === "switching" && (
           <Live2DSwitching
             text={isAuto ? "正在随机挑选角色…" : "正在切换角色…"}
           />
         )}
-        {/* 静态立绘兜底：加载失败 / WebGL 上下文丢失时立刻出图（贴图已在 HTTP 缓存，无额外请求） */}
-        {core.poster && (core.degraded || core.status === "error") && (
-          <img
-            data-live2d-poster="1"
-            src={core.poster}
-            alt={core.modelName || "角色立绘"}
-            draggable={false}
-            className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain"
-          />
-        )}
-        {core.status === "error" && (
-          <div className="absolute inset-0 grid place-items-center p-6">
-            <button
-              onClick={retry}
-              className="text-xs text-gray-500 underline underline-offset-2 transition hover:text-gray-700"
-            >
-              加载失败，点击重试
-            </button>
-          </div>
+        {/* 失败/降级：中性剪影占位（贴图图集绝不作为立绘展示），错误原因同时展示 */}
+        {phase === "placeholder" && (
+          <Live2DFallback error={core.error} onRetry={retry} />
         )}
         {/* 换角色：悬浮胶囊叠加在 Live2D 画面上（适配角色画面），下拉面板浮在胶囊上方 */}
         <div className="absolute inset-x-0 bottom-6 z-[var(--z-sticky)] flex flex-col items-center px-3">

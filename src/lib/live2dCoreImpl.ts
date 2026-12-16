@@ -40,15 +40,11 @@ export type Live2dStatus = "idle" | "loading" | "ready" | "error";
 
 export interface Live2dCoreState {
   status: Live2dStatus;
+  /** 最近一次失败的原始原因（UI 直接展示，控制台同时打印完整错误） */
   error?: string;
   emotion: Emotion;
   modelName: string;
-  /**
-   * 静态立绘兜底 URL（= 当前模型第一张贴图，浏览器 HTTP 缓存已命中）。
-   * 加载失败 / WebGL 上下文丢失时前端用它出图，避免空白。
-   */
-  poster?: string;
-  /** 是否处于静态兜底态（上下文丢失恢复中 / 已锁定静态） */
+  /** 是否处于渲染降级态（上下文丢失恢复中 / 已锁定占位） */
   degraded?: boolean;
 }
 
@@ -358,13 +354,14 @@ function ensureMetricsHook(): void {
   }));
 }
 
-/** 进入静态立绘兜底（不改 status，避免前端把画面切回 loading 骨架） */
+/** 进入降级占位（不改 status，避免前端把画面切回 loading 骨架） */
 function enterStaticFallback(): void {
-  if (staticOnly) {
-    setState({ degraded: true });
-    return;
-  }
-  setState({ degraded: true });
+  setState({
+    degraded: true,
+    error: staticOnly
+      ? "角色渲染已停止（WebGL 上下文多次恢复失败）"
+      : "角色渲染中断（WebGL 上下文丢失），正在尝试恢复…",
+  });
 }
 
 /** 上下文丢失：立刻切立绘 + 停渲染 + 启动 1.5s 恢复 watchdog */
@@ -377,6 +374,7 @@ function onContextLost(e: Event): void {
   if (contextLostAt) return;
   contextLostAt = performance.now();
   metrics.recordError("context-lost");
+  console.warn("[live2d] WebGL 上下文丢失，已切换到中性占位并尝试恢复");
   enterStaticFallback();
   stopAmbient();
   stopGaze();
@@ -403,7 +401,7 @@ function onContextRestored(): void {
     contextRecoverTimer = null;
   }
   metrics.recordRecovery("context-restored", ms);
-  setState({ degraded: false });
+  setState({ degraded: false, error: undefined });
   lastFitW = 0;
   lastFitH = 0;
   scheduleFit();
@@ -488,7 +486,13 @@ async function rebuildRenderer(reason: string): Promise<void> {
   if (contextRebuilds >= MAX_CONTEXT_REBUILDS) {
     staticOnly = true;
     metrics.recordError(`${reason}-permanent`);
-    setState({ degraded: true });
+    console.error(
+      `[live2d] 渲染器重建次数超限（${MAX_CONTEXT_REBUILDS}），本会话停留在占位态`,
+    );
+    setState({
+      degraded: true,
+      error: "角色渲染多次恢复失败，已停留在占位展示",
+    });
     return;
   }
   contextRebuilds += 1;
@@ -502,10 +506,14 @@ async function rebuildRenderer(reason: string): Promise<void> {
   try {
     await startLoad(name);
     metrics.recordRecovery(`${reason}-rebuilt`, performance.now() - started);
-    setState({ degraded: false });
-  } catch {
+    setState({ degraded: false, error: undefined });
+  } catch (e) {
     metrics.recordError(`${reason}-rebuild-failed`);
-    setState({ degraded: true });
+    console.error(`[live2d] 渲染器重建失败（${reason}）`, e);
+    setState({
+      degraded: true,
+      error: "角色渲染恢复失败，已切换到占位展示",
+    });
   }
 }
 
@@ -835,9 +843,14 @@ async function startLoad(clean: string): Promise<void> {
     if (loadId !== modelLoadId) return;
     modelLoadId += 1;
     metrics.recordError("model-timeout");
+    // 真实原因暴露到控制台（而不是静默回退成占位图）
+    console.error(
+      `[live2d] 模型加载超时（>${MODEL_LOAD_TIMEOUT_MS}ms）：${clean}`,
+      { model: clean },
+    );
     setState({
       status: "error",
-      error: "角色加载超时，请检查网络后重试",
+      error: `角色加载超时（>${Math.round(MODEL_LOAD_TIMEOUT_MS / 1000)}s），请检查网络后重试`,
     });
   }, MODEL_LOAD_TIMEOUT_MS);
   availableParams = null;
@@ -864,9 +877,8 @@ async function startLoad(clean: string): Promise<void> {
       await ensureCubism4Core();
       if (loadId !== modelLoadId) return;
     }
-    // 静态立绘兜底：贴图 URL 此时已知（浏览器 HTTP 缓存已命中），失败/上下文丢失时可直接出图
-    const posterUrl = (settings.textures || [])[0];
-    if (posterUrl) setState({ poster: posterUrl });
+    // 注意：绝不能把 textures[0] 当"立绘"兜底——bestdori 的 textures 是拆散的贴图图集，
+    // 失败时显示会像"人体部件散落"。失败/恢复态统一由中性的 Live2DFallback 承载。
 
     // 纹理 404 探测 → 透明 PNG 兜底（防破图）
     const checks = await Promise.all(
@@ -1010,20 +1022,42 @@ async function startLoad(clean: string): Promise<void> {
     // 预取表情文件（如有），降低首次切换表情的网络延迟
     prefetchExpressions(settings);
 
-    scheduleFit();
-    setState({ status: "ready", error: undefined, modelName: clean });
-    // 首帧埋点：下一帧渲染完成后记录（口径见 live2dMetrics）
+    // 立即适配尺寸：保证第一帧就是正确尺寸（否则首帧可能用旧/默认尺寸闪一下）
+    scheduleFit(true);
+    // 首帧渲染后再撤「加载占位」：ready 早于第一帧会把占位先撤掉，出现空窗/闪烁
     firstFramePending = true;
-    refreshVram();
+    let readyDone = false;
+    const finishReady = () => {
+      if (readyDone) return;
+      readyDone = true;
+      try {
+        app?.ticker?.remove(finishReady);
+      } catch {}
+      if (loadId !== modelLoadId) return;
+      setState({ status: "ready", error: undefined, modelName: clean });
+      refreshVram();
+    };
+    try {
+      app.ticker.add(finishReady);
+    } catch {
+      finishReady();
+    }
+    // 页面隐藏 / ticker 暂停时首帧不会到来：超时兜底，避免一直卡在加载占位
+    window.setTimeout(finishReady, 600);
     startAmbient();
     if (state.emotion !== "neutral") setEmotion(state.emotion);
   } catch (e) {
     if (loadId === modelLoadId) {
       metrics.recordError("model-load");
       metrics.recordLoad(clean, performance.now() - startedAt, false);
+      const raw = e instanceof Error ? e.message : String(e);
+      // 真实错误进控制台（含模型名），UI 同时展示 message
+      console.error(`[live2d] 模型加载失败：${clean}`, e);
       setState({
         status: "error",
-        error: e instanceof Error ? e.message : "模型加载失败",
+        error: /webgl/i.test(raw)
+          ? `当前浏览器/设备未启用 WebGL，Live2D 无法渲染：${raw}`
+          : raw || "模型加载失败",
       });
     }
   } finally {
@@ -1900,7 +1934,7 @@ export function dispose(): void {
     status: "idle",
     emotion: "neutral",
     modelName: "",
-    poster: undefined,
+    error: undefined,
     degraded: undefined,
   });
 }
