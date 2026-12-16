@@ -2,8 +2,18 @@
 // 空会话不打开 Live2D 舞台时不下载实现；状态订阅在本地镜像，面板打开后无缝接管。
 import type { Emotion } from "./live2d";
 import type { Live2dCoreState } from "./live2dCoreImpl";
+import {
+  DEFAULT_CHARACTER_HEAD_ANCHOR_RATIOS,
+  fallbackCharacterHeadAnchor,
+  type CharacterHeadAnchor,
+  type CharacterHeadAnchorRatios,
+} from "./live2dAnchor";
 
 export type { Live2dStatus, Live2dCoreState } from "./live2dCoreImpl";
+export type {
+  CharacterHeadAnchor,
+  CharacterHeadAnchorRatios,
+} from "./live2dAnchor";
 
 type Impl = typeof import("./live2dCoreImpl");
 
@@ -90,6 +100,19 @@ export function loadModel(name: string): Promise<void> {
 /** 是否已有可显示的模型帧（实现未就绪时为 false） */
 export function hasRenderedModel(): boolean {
   return impl?.hasRenderedModel() ?? false;
+}
+
+/**
+ * 角色头部锚点：实现就绪时读模型变换矩阵；未就绪时用视口尺寸 + 可配置比例兜底。
+ * 调用方在窗口/视觉视口/DPR/核心状态变化时重新调用即可。
+ */
+export function getCharacterHeadAnchor(
+  ratios: CharacterHeadAnchorRatios = DEFAULT_CHARACTER_HEAD_ANCHOR_RATIOS,
+): CharacterHeadAnchor {
+  if (impl) return impl.getCharacterHeadAnchor(ratios);
+  const cw = typeof window === "undefined" ? 1 : window.innerWidth;
+  const ch = typeof window === "undefined" ? 1 : window.innerHeight;
+  return fallbackCharacterHeadAnchor(cw, ch, ratios);
 }
 
 export function attach(container: HTMLElement): void {

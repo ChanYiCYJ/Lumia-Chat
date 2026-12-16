@@ -6,8 +6,19 @@
 // 2. 语音胶囊：TTS 开关 + 朗读中状态（朗读由 playTTS 真实播放驱动）；
 // 3. 头部锚点：胶囊固定挂在角色头顶安全区（顶栏下方、五官上方），
 //    既不遮挡角色表情，也给后续悬浮层一个统一挂载点。
-import { memo } from "react";
+import { memo, useEffect, useRef, useState, type RefObject } from "react";
 import type { CharacterInteractionSnapshot } from "../lib/character/interaction";
+import {
+  getCharacterHeadAnchor,
+  subscribe as subscribeLive2d,
+} from "../lib/live2dCore";
+import {
+  DEFAULT_CHARACTER_HEAD_ANCHOR_RATIOS,
+  fallbackCharacterHeadAnchor,
+  type CharacterHeadAnchor,
+  type CharacterHeadAnchorRatios,
+} from "../lib/live2dAnchor";
+import { CharacterSpeechCapsule } from "./CharacterSpeechCapsule";
 
 export type CapsuleSnapshot = Pick<
   CharacterInteractionSnapshot,
@@ -144,6 +155,67 @@ export interface Live2DInteractionCapsulesProps {
   speaking: boolean;
   /** 点击语音胶囊：开/关朗读 */
   onToggleVoice: () => void;
+  /** 当前 AI 文本（说话胶囊）；为空时不渲染 */
+  speechText: string;
+  /** 是否仍在流式填充 */
+  speechStreaming?: boolean;
+  /** 淡入淡出开关（工作态淡出，结束保持可见） */
+  speechVisible?: boolean;
+  /** 消息标识：变化时说话胶囊淡入替换 */
+  speechMessageId?: string;
+  /** 模型坐标不可用时的兜底比例（默认值见 DEFAULT_CHARACTER_HEAD_ANCHOR_RATIOS） */
+  fallbackAnchor?: CharacterHeadAnchorRatios;
+}
+
+/**
+ * 读取角色头部锚点：模型就绪时用变换矩阵，未就绪时用宿主容器尺寸 + 可配置比例。
+ * 窗口/横竖屏/视觉视口/DPR/核心状态变化都重新取，适应缩放与安全区。
+ */
+function useCharacterHeadAnchor(
+  hostRef: RefObject<HTMLDivElement | null>,
+  ratios: CharacterHeadAnchorRatios,
+): CharacterHeadAnchor | null {
+  const [anchor, setAnchor] = useState<CharacterHeadAnchor | null>(null);
+
+  useEffect(() => {
+    const update = () => {
+      const rect = hostRef.current?.getBoundingClientRect();
+      const next = getCharacterHeadAnchor(ratios);
+      // 实现未就绪时 wrapper 以视口兜底；这里改用真实宿主容器尺寸，
+      // 桌面（对话列）与手机沉浸共用同一套坐标。
+      if (
+        next.source === "fallback" &&
+        rect &&
+        rect.width > 1 &&
+        rect.height > 1
+      ) {
+        setAnchor(fallbackCharacterHeadAnchor(rect.width, rect.height, ratios));
+        return;
+      }
+      setAnchor(next);
+    };
+
+    update();
+    const unsub = subscribeLive2d(update);
+    const vv = window.visualViewport;
+    window.addEventListener("resize", update);
+    window.addEventListener("orientationchange", update);
+    vv?.addEventListener("resize", update);
+    const media =
+      typeof window.matchMedia === "function"
+        ? window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`)
+        : null;
+    media?.addEventListener?.("change", update);
+    return () => {
+      unsub();
+      window.removeEventListener("resize", update);
+      window.removeEventListener("orientationchange", update);
+      vv?.removeEventListener("resize", update);
+      media?.removeEventListener?.("change", update);
+    };
+  }, [hostRef, ratios]);
+
+  return anchor;
 }
 
 export const Live2DInteractionCapsules = memo(
@@ -152,58 +224,123 @@ export const Live2DInteractionCapsules = memo(
     ttsOn,
     speaking,
     onToggleVoice,
+    speechText,
+    speechStreaming = false,
+    speechVisible = true,
+    speechMessageId,
+    fallbackAnchor = DEFAULT_CHARACTER_HEAD_ANCHOR_RATIOS,
   }: Live2DInteractionCapsulesProps) {
+    const hostRef = useRef<HTMLDivElement>(null);
+    const anchor = useCharacterHeadAnchor(hostRef, fallbackAnchor);
     const status = interactionStatusLabel(snapshot);
     const isError = snapshot.state === "error";
     const tooltip =
       snapshot.state === "tool_executing" && snapshot.lastToolName
         ? snapshot.lastToolName
         : status ?? undefined;
+    // 思考/语音胶囊放头顶上方；说话胶囊放下巴下方（都不覆盖五官）
+    const statusTop = anchor ? Math.max(anchor.y - 40, 8) : 8;
+    // 头顶行同样按内容宽度布局，避免 left 定位把可用宽度压窄导致换行压到脸上
+    const statusMaxWidth = anchor
+      ? Math.max(160, anchor.containerWidth - 24)
+      : 320;
+    const statusLeft = anchor
+      ? Math.min(
+          Math.max(anchor.x, statusMaxWidth / 2 + 12),
+          Math.max(
+            anchor.containerWidth - statusMaxWidth / 2 - 12,
+            statusMaxWidth / 2 + 12,
+          ),
+        )
+      : 0;
+    const speechTop = anchor ? anchor.y + anchor.height + 10 : 0;
+    // 最大宽度 78%（要求 75–80%），桌面再收敛到 520px 保证阅读行长
+    const speechMaxWidth = anchor
+      ? Math.max(200, Math.min(anchor.containerWidth * 0.78, 520))
+      : 320;
+    // 水平方向按锚点居中，同时把胶囊夹在容器内，避免角色被拖到边缘时溢出
+    const speechLeft = anchor
+      ? Math.min(
+          Math.max(anchor.x, speechMaxWidth / 2 + 12),
+          Math.max(
+            anchor.containerWidth - speechMaxWidth / 2 - 12,
+            speechMaxWidth / 2 + 12,
+          ),
+        )
+      : 0;
 
     return (
       <div
+        ref={hostRef}
         data-character-head-anchor={CHARACTER_HEAD_ANCHOR}
-        className="pointer-events-none absolute inset-x-0 top-[calc(env(safe-area-inset-top)+3.5rem)] z-[var(--z-content)] flex flex-wrap items-center justify-center gap-1.5 px-4"
+        data-head-anchor-source={anchor?.source ?? "pending"}
+        data-head-anchor-basis={anchor?.basis ?? "pending"}
+        data-head-anchor-x={anchor ? Math.round(anchor.x) : undefined}
+        data-head-anchor-y={anchor ? Math.round(anchor.y) : undefined}
+        data-head-anchor-width={anchor ? Math.round(anchor.width) : undefined}
+        data-head-anchor-height={anchor ? Math.round(anchor.height) : undefined}
+        className="pointer-events-none absolute inset-0 z-[var(--z-content)]"
       >
-        {status && (
-          <div
-            role="status"
-            aria-live="polite"
-            data-interaction-state={snapshot.state}
-            title={tooltip}
-            className={
-              "inline-flex max-w-full items-center gap-1.5 rounded-pill border px-3 py-1.5 text-xs shadow-soft backdrop-blur " +
-              (isError
-                ? "border-warning/40 bg-surface/90 text-warning-strong"
-                : "border-line bg-surface/85 text-fg-muted")
-            }
-          >
-            {isError ? <WarningIcon /> : <Spinner />}
-            <span className="truncate">{status}</span>
-          </div>
-        )}
-        <button
-          type="button"
-          onClick={onToggleVoice}
-          aria-pressed={ttsOn}
-          data-voice-state={speaking ? "speaking" : ttsOn ? "on" : "off"}
-          title={ttsOn ? "关闭语音朗读" : "开启语音朗读"}
-          className={
-            "pointer-events-auto inline-flex h-8 items-center gap-1.5 rounded-pill border bg-surface/85 px-3 text-xs shadow-soft backdrop-blur transition duration-[var(--dur-quick)] ease-out hover:border-line-strong hover:text-fg active:scale-[0.98] " +
-            (speaking
-              ? "border-accent/50 text-accent"
-              : "border-line text-fg-muted")
-          }
-        >
-          <VoiceIcon on={ttsOn} speaking={speaking} />
-          <span>{voiceCapsuleLabel(ttsOn, speaking)}</span>
-          {speaking && (
-            <span
-              className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-accent"
-              aria-hidden="true"
+        {anchor && (
+          <>
+            <div
+              className="absolute flex w-max -translate-x-1/2 flex-wrap items-center justify-center gap-1.5"
+              style={{
+                left: statusLeft,
+                top: statusTop,
+                maxWidth: statusMaxWidth,
+              }}
+            >
+              {status && (
+                <div
+                  role="status"
+                  aria-live="polite"
+                  data-interaction-state={snapshot.state}
+                  title={tooltip}
+                  className={
+                    "inline-flex max-w-full items-center gap-1.5 rounded-pill border px-3 py-1.5 text-xs shadow-soft backdrop-blur " +
+                    (isError
+                      ? "border-warning/40 bg-surface/90 text-warning-strong"
+                      : "border-line bg-surface/85 text-fg-muted")
+                  }
+                >
+                  {isError ? <WarningIcon /> : <Spinner />}
+                  <span className="truncate">{status}</span>
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={onToggleVoice}
+                aria-pressed={ttsOn}
+                data-voice-state={speaking ? "speaking" : ttsOn ? "on" : "off"}
+                title={ttsOn ? "关闭语音朗读" : "开启语音朗读"}
+                className={
+                  "pointer-events-auto inline-flex h-8 items-center gap-1.5 rounded-pill border bg-surface/85 px-3 text-xs shadow-soft backdrop-blur transition duration-[var(--dur-quick)] ease-out hover:border-line-strong hover:text-fg active:scale-[0.98] " +
+                  (speaking
+                    ? "border-accent/50 text-accent"
+                    : "border-line text-fg-muted")
+                }
+              >
+                <VoiceIcon on={ttsOn} speaking={speaking} />
+                <span>{voiceCapsuleLabel(ttsOn, speaking)}</span>
+                {speaking && (
+                  <span
+                    className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-accent"
+                    aria-hidden="true"
+                  />
+                )}
+              </button>
+            </div>
+            <CharacterSpeechCapsule
+              key={speechMessageId || "speech"}
+              text={speechText}
+              streaming={speechStreaming}
+              visible={speechVisible}
+              maxWidth={speechMaxWidth}
+              style={{ left: speechLeft, top: speechTop }}
             />
-          )}
-        </button>
+          </>
+        )}
       </div>
     );
   },

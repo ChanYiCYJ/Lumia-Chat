@@ -112,6 +112,7 @@ describe("Live2DInteractionCapsules 渲染", () => {
           ttsOn={false}
           speaking={false}
           onToggleVoice={() => {}}
+          speechText=""
         />,
       ),
     );
@@ -120,6 +121,7 @@ describe("Live2DInteractionCapsules 渲染", () => {
       `[data-character-head-anchor="${CHARACTER_HEAD_ANCHOR}"]`,
     );
     expect(anchor).not.toBeNull();
+    expect(anchor?.getAttribute("data-head-anchor-basis")).toBe("fallback");
     expect(host.querySelector('[role="status"]')).toBeNull();
     expect(host.textContent).toBe("语音已关");
   });
@@ -139,6 +141,7 @@ describe("Live2DInteractionCapsules 渲染", () => {
           ttsOn={true}
           speaking={false}
           onToggleVoice={() => {}}
+          speechText=""
         />,
       ),
     );
@@ -165,6 +168,7 @@ describe("Live2DInteractionCapsules 渲染", () => {
           ttsOn={false}
           speaking={false}
           onToggleVoice={() => {}}
+          speechText=""
         />,
       ),
     );
@@ -182,6 +186,7 @@ describe("Live2DInteractionCapsules 渲染", () => {
           ttsOn={false}
           speaking={false}
           onToggleVoice={() => {}}
+          speechText=""
         />,
       ),
     );
@@ -200,6 +205,7 @@ describe("Live2DInteractionCapsules 渲染", () => {
           ttsOn={true}
           speaking={true}
           onToggleVoice={onToggleVoice}
+          speechText=""
         />,
       ),
     );

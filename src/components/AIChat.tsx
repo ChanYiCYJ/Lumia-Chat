@@ -1044,48 +1044,6 @@ const SearchStatusLine = memo(function SearchStatusLine({
   );
 });
 
-/**
- * 生成中的轻量占位：直接占用「AI 消息接下来要出现的位置」，
- * 与真实消息共用头像 + 内容列结构，首字到达时原地替换，不弹卡片、不遮罩。
- */
-const GeneratingBubble = memo(function GeneratingBubble({
-  avatar,
-  botName,
-  label,
-  compact,
-}: {
-  avatar?: string;
-  botName: string;
-  label: string;
-  compact?: boolean;
-}) {
-  return (
-    <div
-      className={`flex gap-3 ${compact ? "py-2" : "py-4 sm:pl-0"}`}
-      aria-live="polite"
-      aria-label={label}
-    >
-      {avatar && (
-        <img
-          src={avatar}
-          alt={botName}
-          className="mt-0.5 h-8 w-8 shrink-0 rounded-full object-cover ring-1 ring-line/60"
-        />
-      )}
-      <div className="flex min-w-0 flex-1 flex-col gap-1 pt-1.5">
-        <span className="flex items-center gap-1.5 text-fg-muted">
-          <span className="typing-dot" />
-          <span className="typing-dot" />
-          <span className="typing-dot" />
-        </span>
-        <span className="text-xs leading-4 text-fg-faint">
-          {label}
-        </span>
-      </div>
-    </div>
-  );
-});
-
 export interface BotItem {
   id: number;
   name: string;
@@ -1891,8 +1849,11 @@ export function AIChat({
     window.addEventListener("resize", onR);
     return () => window.removeEventListener("resize", onR);
   }, []);
-  /** 手机沉浸 Live2D：角色全屏背景 + 保留顶栏/旧输入条浮空 + 只展示 AI 一句 */
-  const live2dImmersive = l2dEnabled && !agentOpen && isMobile;
+  /**
+   * Live2D 对话页：角色作为对话主视觉，不再按窗口宽度关闭（手机/桌面/WebView 同一套）。
+   * 关闭 Live2D 或打开 Agent 面板时回到标准布局。
+   */
+  const live2dImmersive = l2dEnabled && !agentOpen;
   /**
    * 沉浸态“看角色”模式：收起消息卡，把躯干/手部点按区还给角色。
    * 默认仍显示最新消息，用户可一键切换（避免消息卡永久压住角色下半身）。
@@ -5074,12 +5035,36 @@ export function AIChat({
     loading &&
     generatingId === activeId &&
     !(lastMsg?.role === "assistant" && lastMsg.content.trim());
-  const generatingLabel = (() => {
-    if (searchPlan || searching) return "正在检索资料…";
-    const act = liveActivities[liveActivities.length - 1];
-    if (act?.label)
-      return `${act.label}${act.detail ? ` ${act.detail}` : ""}`;
-    return streaming ? "正在生成…" : "正在思考…";
+
+  /** 说话胶囊：当前 AI 文本（流式中随消息增长；结束后保持可见） */
+  const speechMessage = (() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i];
+      // 失败消息由原位错误卡承载，不占用角色说话胶囊
+      if (m.role === "assistant" && !m.error && m.content.trim()) return m;
+    }
+    return undefined;
+  })();
+  const speechText = speechMessage ? stripToolCmds(speechMessage.content) : "";
+  /** 工作态淡出旧回复，首个正文 token 到达后淡入新回复 */
+  const speechWorking =
+    interactionSnapshot.state === "listening" ||
+    interactionSnapshot.state === "thinking" ||
+    interactionSnapshot.state === "searching" ||
+    interactionSnapshot.state === "retrieving" ||
+    interactionSnapshot.state === "tool_executing";
+  const speechVisible = !!speechText.trim() && !speechWorking;
+  /**
+   * Live2D 对话页的消息卡：AI 正文由说话胶囊承载，不再渲染大消息卡。
+   * 仅保留用户消息与需要原位交互的特殊状态（失败重试 / 学习卡 / 待选选项）。
+   */
+  const immersiveMessageCards = (() => {
+    const last = messages[messages.length - 1];
+    if (!last) return [] as Message[];
+    if (last.role === "user") return [last];
+    if (last.error || last.studyCards?.length) return [last];
+    if (pendingChoiceForUi) return [last];
+    return [] as Message[];
   })();
 
   const chatBody = (
@@ -5095,13 +5080,17 @@ export function AIChat({
           <Live2DBackground />
         </div>
       )}
-      {/* 手机沉浸：语音/思考胶囊挂在角色头顶锚点，状态由交互状态机推进 */}
+      {/* Live2D 对话页：语音/思考/说话胶囊挂在角色头部锚点，状态由交互状态机推进 */}
       {live2dImmersive && (
         <Live2DInteractionCapsules
           snapshot={interactionSnapshot}
           ttsOn={ttsOn}
           speaking={speakingIdx >= 0}
           onToggleVoice={toggleTts}
+          speechText={speechText}
+          speechStreaming={streaming && speechVisible}
+          speechVisible={speechVisible}
+          speechMessageId={speechMessage?.id || `speech-${messages.length - 1}`}
         />
       )}
       {/* 顶栏：菜单 / 品牌 / Agent 入口（无硬边框，随内容自然过渡） */}
@@ -5505,7 +5494,7 @@ export function AIChat({
                       !(live2dImmersive && showGenerating) &&
                       (live2dImmersive
                         ? learning.status === "idle"
-                          ? messages.slice(-1)
+                          ? immersiveMessageCards
                           : []
                         : messages
                       ).map((m, idx) => {
@@ -5568,16 +5557,7 @@ export function AIChat({
                       }))}
                     {/* 手机沉浸：只展示最新一条消息；生成态在消息原位显示，首字到达即替换 */}
 
-                    {live2dImmersive &&
-                      showGenerating &&
-                      learning.status === "idle" && (
-                        <GeneratingBubble
-                          avatar={avatar}
-                          botName={config.botName || "AI"}
-                          label={generatingLabel}
-                          compact
-                        />
-                      )}
+                    {/* Live2D 对话页的生成态由头部思考胶囊承载；大消息卡不再出现 */}
                     {/* 思考先到、正文未到：只给一行「正在思考…」，不展示模型原文 */}
                     {!live2dImmersive &&
                       liveThinking &&
