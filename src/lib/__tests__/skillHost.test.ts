@@ -64,7 +64,7 @@ function fakeHost() {
       },
     ),
     emit(event: { type?: string } & AgentSkillProgress) {
-      for (const listener of [...listeners]) listener(event);
+      for (const listener of listeners.slice()) listener(event);
     },
   };
 }
