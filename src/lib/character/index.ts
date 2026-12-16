@@ -8,7 +8,8 @@
  * - `knowledge` Phase 2 Character Knowledge Engine（L1/L2/L3 + 统一检索）；
  * - `session` / `memory` Phase 3 会话角色状态与关系记忆（Agent 工具使用）；
  * - `runtime`   Phase 4 会话 runtime、切换事务、模型准备端口与会话恢复；
- * - `expression` Phase 5 结构化情绪事件、每模型 Expression/Motion 映射与 Live2D 适配。
+ * - `expression` Phase 5 结构化情绪事件、每模型 Expression/Motion 映射与 Live2D 适配；
+ * - `studio`    Phase 6a 角色 Studio 数据/服务层（CRUD、包、版本、AI 草稿、资源）。
  *
  * 本模块不渲染 UI、不接管 Live2D 运行时、不改会话消息。
  */
@@ -22,3 +23,4 @@ export * from "./session";
 export * from "./memory";
 export * from "./runtime";
 export * from "./expression";
+export * from "./studio";
