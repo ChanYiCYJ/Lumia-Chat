@@ -1,52 +1,52 @@
 /**
- * 思考过程展示缓存（展示层专用）
+ * 思考状态缓存（展示层专用，只存耗时）
  * ------------------------------------------------------------------
- * 思考内容不属于消息数据：既不能进 `Message` 结构，也不能进 AI 上下文。
- * 但「结束后自动收起、点开可回看」需要它在刷新后仍然存在，因此在展示层
- * 单独存一份（内存 Map + sessionStorage，键为消息 id）。
+ * 思考正文属于 OOC 内容：不入 `Message` 结构、不进 AI 上下文，也不进任何
+ * 存储。这里只按消息 id 记住「思考了多少毫秒」，用于刷新后仍能显示
+ * 「已思考 N 秒」这一行状态。
  *
  * 约束：
- *  - 单条最多保留 6 000 字（超出截断，避免把 sessionStorage 写满）；
- *  - 任何异常都静默降级（隐私模式/配额满时只是不再记得思考过程）；
- *  - 切换/删除会话不会主动清理，会话删除时由 storageGuard 统一清理无关键。
+ *  - 只写 `{ ms }`，任何时候都不写模型原文；
+ *  - 旧版本曾把原文写进 `kimo_think_<msgId>`（含 `text` 字段）：读到这类
+ *    历史缓存一律忽略并顺手删除，绝不读回展示；
+ *  - 任何异常都静默降级（隐私模式/配额满时只是不再记得耗时）。
  */
 
 const PREFIX = "kimo_think_";
-const MAX_CHARS = 6000;
 
-export interface CachedThinking {
-  text: string;
-  /** 思考耗时（毫秒） */
-  ms?: number;
-}
+const mem = new Map<string, number>();
 
-const mem = new Map<string, CachedThinking>();
-
-export function saveThinking(id: string, text: string, ms?: number): void {
-  if (!id || !text) return;
-  const item: CachedThinking = {
-    text: text.length > MAX_CHARS ? `${text.slice(0, MAX_CHARS)}…` : text,
-    ms,
-  };
-  mem.set(id, item);
+export function saveThinkingMs(id: string, ms?: number): void {
+  if (!id || !ms || ms <= 0) return;
+  const value = Math.round(ms);
+  mem.set(id, value);
   try {
-    sessionStorage.setItem(`${PREFIX}${id}`, JSON.stringify(item));
+    sessionStorage.setItem(`${PREFIX}${id}`, JSON.stringify({ ms: value }));
   } catch {
     /* 配额/隐私模式：只留内存 */
   }
 }
 
-export function loadThinking(id?: string): CachedThinking | undefined {
+export function loadThinkingMs(id?: string): number | undefined {
   if (!id) return undefined;
   const hit = mem.get(id);
-  if (hit) return hit;
+  if (hit !== undefined) return hit;
+  const key = `${PREFIX}${id}`;
   try {
-    const raw = sessionStorage.getItem(`${PREFIX}${id}`);
+    const raw = sessionStorage.getItem(key);
     if (!raw) return undefined;
-    const parsed = JSON.parse(raw) as CachedThinking;
-    if (!parsed || typeof parsed.text !== "string") return undefined;
-    mem.set(id, parsed);
-    return parsed;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return undefined;
+    // 历史缓存带模型原文：忽略并清掉，避免 OOC 文本继续留在浏览器里
+    if ("text" in (parsed as Record<string, unknown>)) {
+      sessionStorage.removeItem(key);
+      return undefined;
+    }
+    const ms = (parsed as { ms?: unknown }).ms;
+    if (typeof ms !== "number" || !Number.isFinite(ms) || ms <= 0) return undefined;
+    const value = Math.round(ms);
+    mem.set(id, value);
+    return value;
   } catch {
     return undefined;
   }
