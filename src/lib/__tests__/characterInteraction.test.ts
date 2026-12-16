@@ -351,7 +351,7 @@ describe("Character Interaction · 乱序与单调性", () => {
       }),
     );
     expect(machine.getSnapshot()).toMatchObject({
-      state: "speaking",
+      state: "tool_executing",
       active: { total: 1, tool: 1 },
       seq: 12,
     });
@@ -376,7 +376,7 @@ describe("Character Interaction · 乱序与单调性", () => {
       }),
     );
     expect(machine.getSnapshot()).toMatchObject({
-      state: "speaking",
+      state: "success",
       active: { total: 0 },
       seq: 13,
     });
@@ -399,7 +399,7 @@ describe("Character Interaction · 乱序与单调性", () => {
     );
     expect(accepted.accepted).toBe(true);
     expect(machine.getSnapshot()).toMatchObject({
-      state: "speaking",
+      state: "tool_executing",
       active: { total: 1, tool: 1 },
       seq: 11,
     });
@@ -791,6 +791,43 @@ describe("Character Interaction · Agent 事件源", () => {
     });
   });
 
+  it("agent/turn/message/thinking/text 生命周期驱动 start 事件", () => {
+    const { machine } = setup();
+    const source = createCharacterAgentInteractionSource({ machine });
+
+    source.beginTurn();
+    source.onAgentStart();
+    expect(machine.getState()).toBe("thinking");
+
+    // agent_start 已进入 thinking，后续 turn/message 边界不重复派发
+    source.onTurnStart();
+    source.onAssistantMessageStart();
+    expect(machine.getState()).toBe("thinking");
+
+    source.onThinkingStart();
+    source.onStreamStart();
+    expect(machine.getState()).toBe("speaking");
+
+    // 工具开始结束当前可见流，工具完成后下一轮重新 thinking
+    source.onToolStart({ toolCallId: "c1", toolName: "todo_add" });
+    expect(machine.getState()).toBe("tool_executing");
+    source.onToolEnd({
+      toolCallId: "c1",
+      toolName: "todo_add",
+      isError: false,
+    });
+    expect(machine.getState()).toBe("success");
+
+    source.onTurnStart();
+    expect(machine.getState()).toBe("thinking");
+    source.onStreamStart();
+    source.onToken();
+    expect(machine.getState()).toBe("speaking");
+
+    source.completeStream();
+    expect(machine.getState()).toBe("idle");
+  });
+
   it("超时 / 取消通过显式事件清理", () => {
     const timeout = setup();
     const timeoutSource = createCharacterAgentInteractionSource({
@@ -835,7 +872,14 @@ describe("Character Interaction · Agent 事件源", () => {
       });
     }
 
-    for (const name of ["kb_save", "kb_delete", "read_page", "todo_add", ""]) {
+    for (const name of [
+      "kb_save",
+      "kb_delete",
+      "read_page",
+      "notion_query",
+      "todo_add",
+      "",
+    ]) {
       expect(classifyCharacterTool(name)).toBe("tool");
     }
 

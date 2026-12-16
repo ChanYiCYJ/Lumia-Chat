@@ -124,6 +124,16 @@ export interface RunAgentOptions {
   onToken?: (text: string) => void;
   /** 流式思考全文（纯展示，不进入 content / 消息 / 上下文） */
   onThinking?: (text: string) => void;
+  /** pi agent_start：一次 Agent 运行开始 */
+  onAgentStart?: () => void;
+  /** pi turn_start：新一轮模型调用开始 */
+  onTurnStart?: () => void;
+  /** pi message_start 且 role=assistant：assistant 消息开始（早于任何 delta） */
+  onAssistantMessageStart?: () => void;
+  /** assistant thinking_start：思考块开始（早于 thinking_delta） */
+  onThinkingStart?: () => void;
+  /** assistant text_start：正文块开始（早于 text_delta） */
+  onStreamStart?: () => void;
   onToolStart?: (info: ToolStartInfo) => void;
   onToolEnd?: (info: ToolEndInfo) => void;
   onArtifact?: (artifact: Artifact) => void;
@@ -228,7 +238,8 @@ export const WRITE_TOOLS = new Set([
 /** 联网类工具：L1 收敛阶段撤下（与插件注册名保持一致） */
 export const WEB_TOOL_NAMES = new Set([
   "web_search",
-  "read_page",
+  "fetch_page",
+  "open_webpage",
   "generate_article",
 ]);
 
@@ -254,6 +265,11 @@ export async function runAgentTurn(
     onToken,
     onToolStart,
     onThinking,
+    onAgentStart,
+    onTurnStart,
+    onAssistantMessageStart,
+    onThinkingStart,
+    onStreamStart,
     onToolEnd,
     onArtifact,
     onUsage,
@@ -567,9 +583,23 @@ export async function runAgentTurn(
 
   const unsubscribe = agent.subscribe((event: AgentEvent) => {
     switch (event.type) {
+      case "agent_start":
+        onAgentStart?.();
+        break;
+      case "turn_start":
+        onTurnStart?.();
+        break;
+      case "message_start":
+        // 工具结果/用户消息的 message_start 不是 assistant 生成开始；只转发 assistant
+        if (event.message.role === "assistant") onAssistantMessageStart?.();
+        break;
       case "message_update": {
         const ev = event.assistantMessageEvent;
-        if (ev.type === "text_delta") {
+        if (ev.type === "thinking_start") {
+          onThinkingStart?.();
+        } else if (ev.type === "text_start") {
+          onStreamStart?.();
+        } else if (ev.type === "text_delta") {
           content = extractText(ev.partial);
           onToken?.(content);
         } else if (ev.type === "thinking_delta") {

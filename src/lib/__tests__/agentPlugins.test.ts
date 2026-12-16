@@ -13,6 +13,8 @@ import {
 } from "../agent/plugins";
 import type { AgentPlugin } from "../agent/plugins";
 import { decideTurnPolicy } from "../agent/orchestrator";
+import { WEB_TOOL_NAMES } from "../agent/piRunner";
+import { CHARACTER_WEB_TOOL_NAMES } from "../character/interaction";
 import { stripToolCmds } from "../toolCmds";
 
 const ctx = (over: Record<string, unknown> = {}) => ({
@@ -104,6 +106,22 @@ describe("Agent 插件注册表", () => {
       expect(toolUi(tool.name).type).toBeTruthy();
       expect(toolUi(tool.name).type).not.toBe(tool.name);
     }
+  });
+
+  it("L1 联网工具集合与插件注册名对齐", () => {
+    const webToolNames = createAgentTools(ctx())
+      .map((tool) => tool.name)
+      .filter((name) => isWebTool(name))
+      .sort();
+    expect(webToolNames).toEqual([
+      "fetch_page",
+      "generate_article",
+      "open_webpage",
+      "web_search",
+    ]);
+    expect([...WEB_TOOL_NAMES].sort()).toEqual(webToolNames);
+    expect([...CHARACTER_WEB_TOOL_NAMES].sort()).toEqual(webToolNames);
+    expect(WEB_TOOL_NAMES.has("read_page")).toBe(false);
   });
 
   it("联网守卫按插件 web 标记与 policy 生效", () => {
