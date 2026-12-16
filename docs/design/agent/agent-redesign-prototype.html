@@ -451,6 +451,8 @@ html[data-tone-motion="instant"] *,html[data-tone-motion="instant"] *::before,ht
    ========================================================================== */
 .resizer{width:5px;flex:0 0 5px;cursor:col-resize;background:transparent;position:relative}
 .resizer::after{content:"";position:absolute;left:2px;top:0;bottom:0;width:1px;background:var(--tone-border)}
+.resizer:focus-visible{outline:none}
+.resizer:focus-visible::after{background:var(--tone-primary);width:2px}
 .app[data-context="closed"] .resizer{display:none}
 .context{
   width:300px;flex:0 0 300px;min-height:0;display:flex;flex-direction:column;
@@ -1006,7 +1008,7 @@ styles.css         754 行   单文件、深色写死、青色渐变</pre>
       </section>
     </main>
 
-    <div class="resizer" id="resizer" role="separator" aria-orientation="vertical" tabindex="0" aria-label="调整上下文面板宽度"></div>
+    <div class="resizer" id="resizer" role="separator" aria-orientation="vertical" tabindex="0" aria-label="调整上下文面板宽度" aria-valuemin="240" aria-valuemax="420" aria-valuenow="300"></div>
 
     <!-- ================= Context Panel ================= -->
     <aside class="context" aria-label="上下文面板">
@@ -1280,6 +1282,18 @@ styles.css         754 行   单文件、深色写死、青色渐变</pre>
   /* ---------- 拖拽调宽 Context Panel ---------- */
   var resizer = document.getElementById('resizer');
   var ctx = document.querySelector('.context');
+  var CTX_KEY = 'lumia.contextWidth';
+  function setCtxWidth(w, save){
+    var n = Math.min(420, Math.max(240, Math.round(w)));
+    ctx.style.width = n + 'px';
+    ctx.style.flexBasis = n + 'px';
+    resizer.setAttribute('aria-valuenow', String(n));
+    if (save){ try { localStorage.setItem(CTX_KEY, String(n)); } catch (e) {} }
+  }
+  try {
+    var savedW = parseInt(localStorage.getItem(CTX_KEY) || '', 10);
+    if (savedW) setCtxWidth(savedW, false);
+  } catch (e) {}
   var dragging = false;
   resizer.addEventListener('pointerdown', function(e){
     dragging = true;
@@ -1288,18 +1302,21 @@ styles.css         754 行   单文件、深色写死、青色渐变</pre>
   });
   resizer.addEventListener('pointermove', function(e){
     if (!dragging) return;
-    var w = Math.min(420, Math.max(240, window.innerWidth - e.clientX));
-    ctx.style.width = w + 'px';
-    ctx.style.flexBasis = w + 'px';
+    setCtxWidth(window.innerWidth - e.clientX, false);
   });
   resizer.addEventListener('pointerup', function(e){
     dragging = false;
     resizer.releasePointerCapture(e.pointerId);
     document.body.style.cursor = '';
+    setCtxWidth(ctx.getBoundingClientRect().width, true);
   });
-  resizer.addEventListener('dblclick', function(){
-    ctx.style.width = '';
-    ctx.style.flexBasis = '';
+  resizer.addEventListener('dblclick', function(){ setCtxWidth(300, true); });
+  resizer.addEventListener('keydown', function(e){
+    var cur = parseInt(resizer.getAttribute('aria-valuenow') || '300', 10);
+    if (e.key === 'ArrowLeft'){ e.preventDefault(); setCtxWidth(cur + 8, true); }
+    else if (e.key === 'ArrowRight'){ e.preventDefault(); setCtxWidth(cur - 8, true); }
+    else if (e.key === 'Home'){ e.preventDefault(); setCtxWidth(240, true); }
+    else if (e.key === 'End'){ e.preventDefault(); setCtxWidth(420, true); }
   });
 
   /* ---------- 窄窗口 ---------- */

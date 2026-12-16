@@ -2,7 +2,7 @@
 
 - 目标栈：Electron 38.8.6 + React 19.3 + Vite 8.4 + TypeScript 6 + **原生 CSS（无 Tailwind）**
 - 参考：Tone UI v1.2（`realchendahuang/tonenote`，MIT）
-- 本文只写规范与决策；现状证据见 [`agent-ui-audit.md`](./agent-ui-audit.md)；可交互原型见 [`agent-redesign-prototype.html`](./agent-redesign-prototype.html)
+- 本文只写规范与决策；现状证据见 [`agent-ui-audit.md`](./agent-ui-audit.md)；可交互原型见 [`agent-redesign-prototype.html`](./agent-redesign-prototype.html)；工程实施见 [`agent-p0-checklist.md`](./agent-p0-checklist.md)
 - 本轮为第一检查点：只覆盖 Shell、Agent Chat、Agent 管理；Projects / Tasks / Skills / Tools / Settings 在第二检查点补
 
 ---
@@ -204,7 +204,7 @@ Tone 只有**展示层**：协作 DAG、执行树、计划卡、线程列表、�
 | --- | --- | --- | --- |
 | Sidebar | 240px；折叠 64px | `⌘B` 或按钮，`width` 440ms | 折叠后仅图标，hover 显示原生 tooltip |
 | Main | 自适应；内容列 `min(720px, 100%)`；页面容器 max 1280px | — | 独立滚动，滚动条细 |
-| Context Panel | 300px；范围 240–420px | `⌘J` 或按钮，220ms 退出缓动 | 可拖拽调宽（Tone 无此能力，本项目扩展）；<1024 改为覆盖层 + 遮罩 |
+| Context Panel | 300px；范围 240–420px | `⌘J` 或按钮，220ms 退出缓动 | 可拖拽调宽（Tone 无此能力，本项目扩展），宽度写入 `localStorage["lumia.contextWidth"]`；双击手柄复位 300；`≤1024` 改为覆盖层 + 遮罩，不挤压主工作区 |
 
 断点：
 - `>1024`：三栏；
@@ -269,7 +269,7 @@ Tone 只有**展示层**：协作 DAG、执行树、计划卡、线程列表、�
 
 **明确不做**：引入 Tailwind、引入 motion/xyflow/tanstack、玻璃拟态、渐变装饰、每模块大卡片、彩色发光。
 
-**最大风险**：Markdown + 代码高亮 + 流式渲染是对话体验的核心，但当前项目没有任何 Markdown 依赖。建议 P0 先引入 `react-markdown` + `remark-gfm`（体积可控），代码高亮用 `shiki` 的按需加载或延后。
+**已定依赖**：P0 引入 `react-markdown@^10` + `remark-gfm@^4`。理由：产品级对话必须有 Markdown 与代码块；Tone 的 `ToneStreamMarkdown` 强依赖 `streamdown`，不采用。安全上不加 `rehype-raw`，不渲染原始 HTML。代码高亮不进 P0：先用等宽字体 + 复制按钮，P1 再评估 shiki 按需加载。
 
 ---
 
@@ -302,7 +302,6 @@ Tone 只有**展示层**：协作 DAG、执行树、计划卡、线程列表、�
 
 ## 11. 待确认
 
-1. 是否接受引入 `react-markdown` + `remark-gfm`（当前零 Markdown 能力）？
-2. Context Panel 拖拽调宽是扩展能力，是否保留（Tone 原版只有 240/64 与 300/0 两档）？
-3. Agent 管理的数据来源：`@lumia/core` 是否已有定义/实例模型，还是本轮新设计？
-4. 任务中心（Tasks）与 Agent 实例的关系：任务归属于 Agent 实例，还是独立实体？
+1. Agent 管理的数据来源：`@lumia/core` 是否已有定义/实例模型，还是本轮新设计？
+2. 任务中心（Tasks）与 Agent 实例的关系：任务归属于 Agent 实例，还是独立实体？
+3. 技能页（Skills）在 P2 改造时，是否需要把"调用记录 / 审计"合并为单一时间线？
