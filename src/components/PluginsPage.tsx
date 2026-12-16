@@ -20,6 +20,7 @@ import {
   removeForgeSpec,
 } from "../lib/agent/plugins/forge";
 import { hasNotionCfg } from "../lib/notion";
+import { AgentSkillsSection } from "./AgentSkillsSection";
 import { useToast } from "../lib/toast";
 
 const DESC: Record<string, string> = {
@@ -224,6 +225,8 @@ export function PluginsPanel({
           ))}
         </div>
       )}
+
+      <AgentSkillsSection compact={compact} />
 
       {readme && (
         <div className="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center p-4">
