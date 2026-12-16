@@ -25,6 +25,8 @@
   },
   "vars": {
     // API_BACKEND 用 Secret 配置，避免把后端地址写入仓库。
+    // CORS_ALLOWED_ORIGINS 可选：逗号分隔的额外跨源白名单（桌面 tauri://localhost、
+    // Capacitor capacitor://localhost 等内置壳源已在 src/lib/cors.ts，无需在此重复）。
   },
   "observability": {
     "enabled": true,
