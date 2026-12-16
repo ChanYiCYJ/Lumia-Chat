@@ -471,9 +471,27 @@ export interface RunReport {
 
 ---
 
-## 16. 待确认
+## 16. 待确认（P1 按推荐默认处理，待接管行为时再定）
 
-1. **首字延迟**：`classify` 是否允许调用 `fast` 角色模型异步 refine（会增加一次小请求）？还是 P1 只做纯本地规则？
-2. **长文默认值**：旧 `deep` 用户迁移时是否自动设为「长文：总是」（等价旧行为），还是统一「自动」并提示？
-3. **联网总开关**：设置页是否提供「联网：禁止」，作为用户对成本的最终否决权？
-4. **D3 收尾轮保留 `write_artifact`** 是否可接受（与「收尾轮不调工具」原则的例外）？
+> 以下 4 项在 P1 Shadow 阶段按「推荐默认」执行，**均不改变现有行为**，等 P2/P3 真正接管时再最终确认。
+
+| # | 问题 | P1 暂定默认 | 说明 |
+| --- | --- | --- | --- |
+| 1 | 是否允许 `fast` 角色模型异步 refine 分类 | **不做**：P1 只用纯本地规则（同步、≤50ms） | refine 会多一次小请求；等 shadow 数据显示本地规则召回不足再评估 |
+| 2 | 旧 `deep` 用户的长文默认值 | **迁移时设为「长文：总是」**（等价旧行为） | 属于 P4 的动作；P1 不迁移、不改行为 |
+| 3 | 是否提供「联网：禁止」总开关 | **提供**，放在设置页，默认关闭该开关（即允许联网） | 属于 P4；P1 仅把 `webAllowed` 作为判定输入采样 |
+| 4 | D3 收尾轮是否保留 `write_artifact` | **接受该例外**：仅 D3、仅 1 次、只允许落盘已确认结论 | P1 只写进建议（`finalize` 记录），P2 生效 |
+
+---
+
+## 17. P1 Shadow 实施记录
+
+| 项 | 内容 |
+| --- | --- |
+| 代码 | `src/lib/agent/orchestrator/`：`types.ts`（类型）、`classify.ts`（信号提取 + D0–D3 打分 + 置信度）、`review.ts`（升级/冷却/收敛/收尾建议）、`shadow.ts`（汇总 + trace 拍平）、`index.ts` |
+| 接入点 | [AIChat.tsx](file:///workspace/LumiaChat-qfsvm8gx/src/components/AIChat.tsx) `send()`：发请求前 `planShadow`，`onToolEnd` 采集连续失败/空结果，`runAgentTurn` 后汇总 `res.turns/toolCalls/usage`，`completeTurn` 写入 `contextTrace`；DEV 下 `console.debug("[shadow]", trace)` |
+| 不变项 | 预算（`BUDGET`）、工具集、收尾策略、用户可见文案、状态栏均未改动 |
+| 记录字段 | `shadowDepth` / `shadowFinalDepth` / `shadowConfidence` / `shadowSignals` / `shadowScores` / `shadowOutput` / `shadowReview` / `shadowFinalize` / `shadowTurns` / `shadowToolCalls` / `shadowTokens`（只存标签与计数，不含用户原文） |
+| 单测 | `orchestratorClassify.test.ts`（信号与负信号封顶）、`orchestratorReview.test.ts`（升级冷却/上限/收尾/收敛）、`orchestratorShadow.test.ts`（trace 与空结果判定） |
+| 已知限制 | ① P1 只做「整次运行一次汇总复核」，逐轮复核与 `noNewInfo` 累计留在 P2；② `webAllowed` 暂由现有档位采样（P2 改工具开关）；③ 上下文裁剪信号（`trim.dropped`）尚未从 runner 回传 |
+

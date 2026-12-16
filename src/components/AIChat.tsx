@@ -165,6 +165,12 @@ import {
   type BrowseArtifactInput,
 } from "../lib/artifacts";
 import { runAgentTurn } from "../lib/agent/piRunner";
+import {
+  completeShadow,
+  looksEmptyResult,
+  planShadow,
+  toContextTrace,
+} from "../lib/agent/orchestrator";
 import { toolUi } from "../lib/agent/piTools";
 import { getToolSupport, markToolSupport } from "../lib/agent/capability";
 import { createTagGate } from "../lib/agent/tagBridge";
@@ -3561,6 +3567,20 @@ export function AIChat({
     } else {
       notionIntent = isNotionQuery(t);
     }
+    // P1 Shadow（docs/agent-modes-redesign.md §3）：只做深度判定 + 记录，
+    // 不改变预算 / 工具集 / 收尾 / 用户提示；旧 fast/auto/deep 行为保持原样。
+    const shadowPlan = planShadow({
+      text: t,
+      infoQuery: isInfoQuery,
+      hasUrl: !!urlMatch,
+      siteDoc: !!siteDoc,
+      kbSave: !!kbSaveIntent,
+      attachments: kbAttachments.length,
+      notion: isNotionQuery(t) || isPersonalKnowledgeQuery(t),
+      fusion: knowledgeFusion,
+      followUp: /继续|接着|还有吗|再查|再搜/.test(t),
+      webAllowed: searchMode !== "fast",
+    });
     // 原生工具调用通道（pi-agent-core）：默认开启，模型不支持 tools 时自动回退旧 [TAG:] 通道
     const msgIdx = opts?.retry ? history.length : messages.length + 1;
     const nativeEnabled =
@@ -3573,6 +3593,9 @@ export function AIChat({
     let failed = false;
     /** 本轮实际执行过的工具名（双通道去重依据） */
     const ranTools = new Set<string>();
+    /** P1 Shadow 运行观测：只累加信号，不参与任何判定 */
+    const shadowObs = { toolErrors: 0, emptyResults: 0 };
+    const shadowStats = { turns: 0, toolCalls: 0, tokens: 0 };
     try {
       beginStreaming();
       if (nativeEnabled) {
@@ -3702,6 +3725,10 @@ export function AIChat({
             if (l2dEnabled) applyL2dEmotion("thinking");
           },
           onToolEnd: (info) => {
+            // P1 Shadow：只采集「连续失败 / 空结果」信号，不影响工具处理
+            if (info.isError) shadowObs.toolErrors += 1;
+            else shadowObs.toolErrors = 0;
+            if (looksEmptyResult(info.result)) shadowObs.emptyResults += 1;
             // checkpoint 只记录工具名与成败，不落参数，避免敏感内容持久化
             recordCheckpointStep(activeId, {
               toolName: info.toolName,
@@ -3754,6 +3781,10 @@ export function AIChat({
           },
         });
         agentRunId = checkpoint.runId;
+        // P1 Shadow：汇总本轮真实消耗（仅记录，不参与判定）
+        shadowStats.turns = res.turns;
+        shadowStats.toolCalls = res.toolCalls;
+        shadowStats.tokens = res.usage.totalTokens;
         // 记录运行结果；模型不支持 tools 时本轮回退旧通道，交由后续逻辑收尾
         if (!res.toolsUnsupported) {
           finishCheckpoint(
@@ -3871,6 +3902,16 @@ export function AIChat({
             },
           ];
     });
+    // P1 Shadow：汇总本次运行的判定建议（只落 trace 与 DEV 日志，不改变行为）
+    const shadowTrace = completeShadow(shadowPlan, {
+      turns: shadowStats.turns,
+      toolCalls: shadowStats.toolCalls,
+      tokens: shadowStats.tokens,
+      toolErrors: shadowObs.toolErrors,
+      emptyResults: shadowObs.emptyResults,
+      answerText: reply,
+    });
+    if (import.meta.env.DEV) console.debug("[shadow]", shadowTrace);
     // 轮次收尾：把助手消息、Agent runId 与上下文 trace 落盘，供刷新/重试后追溯
     completeTurn(turn, {
       assistantMessageId,
@@ -3878,6 +3919,7 @@ export function AIChat({
       failed,
       contextTrace: {
         ...recentContext.trace,
+        ...toContextTrace(shadowTrace),
         selectedOptionId: selectedChoice?.id ?? null,
         pendingChoice: applicableChoice?.sourceMessageId ?? null,
       },
