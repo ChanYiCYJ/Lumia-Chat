@@ -52,7 +52,15 @@ export interface Live2dCoreState {
   degraded?: boolean;
 }
 
-const RUNTIME_SCRIPTS = ["/lib/live2dcubismcore.min.js", "/lib/live2d.min.js"];
+/**
+ * 运行时脚本按模型路径懒加载（P1-2）：
+ *  - Cubism2 模型（bestdori 全部为 .moc）只需 live2d.min.js；
+ *  - live2dcubismcore.min.js 仅 Cubism3/4（.model3.json）需要，等到真的加载这类模型时再拉。
+ * 之前把 cubismcore 前置注入：首次开启多 1 个 RTT、多 ~61 kB gzip，对 Cubism2 模型完全无用。
+ */
+const CUBISM2_RUNTIME_SCRIPT = "/lib/live2d.min.js";
+const CUBISM4_CORE_SCRIPT = "/lib/live2dcubismcore.min.js";
+const RUNTIME_SCRIPTS = [CUBISM2_RUNTIME_SCRIPT];
 const RUNTIME_LOAD_TIMEOUT_MS = 20_000;
 const MODEL_LOAD_TIMEOUT_MS = 30_000;
 /** 上下文丢失后的恢复预算：超时未恢复则重建渲染器（≤1.5s 是产品验收指标，重建本身约 0.2s） */
@@ -212,6 +220,19 @@ async function ensureRuntime(): Promise<void> {
   }
 }
 
+/** Cubism3/4 才需要的 core（懒加载：Cubism2 模型全程不下载） */
+let cubism4CorePromise: Promise<void> | null = null;
+async function ensureCubism4Core(): Promise<void> {
+  if ((window as any).Live2DCubismCore) return;
+  if (!cubism4CorePromise) {
+    cubism4CorePromise = loadScript(CUBISM4_CORE_SCRIPT).catch((e) => {
+      cubism4CorePromise = null;
+      throw e;
+    });
+  }
+  await cubism4CorePromise;
+}
+
 async function ensureEngine(): Promise<{ PIXI: any; Live2DModel: any }> {
   if (engineCache) return engineCache;
   await ensureRuntime();
@@ -280,11 +301,11 @@ function refreshVram(): void {
     const PIXI = engineCache?.PIXI;
     const tex = estimateTextureBytes(PIXI);
     const r = app?.renderer;
-    // 渲染缓冲：逻辑尺寸 × resolution² × 4 字节（MSAA 由 antialias 额外放大，按 1 倍保守计）
-    const w = (r?.width || 0) as number;
-    const h = (r?.height || 0) as number;
-    const res = (r?.resolution || 1) as number;
-    const framebufferBytes = Math.round(w * h * res * res * 4);
+    // 渲染缓冲按真实 backing store（canvas.width×height）计：它已经含 resolution，
+    // 再乘 resolution² 会把显存算大（P0 口径 bug，P1-4 按真实 framebuffer 校准）。
+    const w = (canvas?.width || r?.width || 0) as number;
+    const h = (canvas?.height || r?.height || 0) as number;
+    const framebufferBytes = Math.round(w * h * 4);
     metrics.setVram({
       textureBytes: tex.bytes,
       textureCount: tex.count,
@@ -305,6 +326,7 @@ function bindFrameMetrics(application: any): void {
     application.ticker.add(() => {
       const dt = (application.ticker?.deltaMS || 0) as number;
       metrics.recordFrame(dt);
+      metrics.recordSceneFrame(sceneMode);
       if (firstFramePending) {
         firstFramePending = false;
         metrics.measure("first-frame", performance.now() - loadStartedAt);
@@ -324,6 +346,15 @@ function ensureMetricsHook(): void {
     loadModel,
     dispose,
     refreshVram,
+    // 本地复测用：确认挂载点/可见性/ticker 档位（仅埋点开启时存在）
+    debug: {
+      attachedId: () => attachedEl?.id || "",
+      elementVisible: () => elementVisible,
+      documentVisible: () => documentVisible,
+      tickerRunning: () => tickerRunning,
+      sceneMode: () => sceneMode,
+      hasObserver: () => !!io,
+    },
   }));
 }
 
@@ -478,15 +509,86 @@ async function rebuildRenderer(reason: string): Promise<void> {
   }
 }
 
-// ---- 尺寸适配（rAF 防抖 + 尺寸钳制，避免拖动面板时渲染异常）----
+// ---- 尺寸适配（去抖 + 像素预算，避免拖动面板时连续 resize/渲染开销）----
+/** resize 去抖窗口：连续拖动/旋转窗口只做最后一次适配（15 次 → 1 次） */
+const FIT_DEBOUNCE_MS = 150;
+/** framebuffer 像素预算（P1-4）：逻辑像素 × resolution² × 4B ≤ 6.4 MB */
+const FRAMEBUFFER_BUDGET_BYTES = 6.4 * 1024 * 1024;
 let fitPending = false;
-function scheduleFit(): void {
-  if (fitPending) return;
-  fitPending = true;
-  requestAnimationFrame(() => {
+let fitTimer: number | null = null;
+
+/**
+ * 按像素预算钳制渲染分辨率：大窗口（桌面全屏）自动降 DPR，小面板（手机 dock）保留高清。
+ * 保证 framebuffer ≤ FRAMEBUFFER_BUDGET_BYTES，避免 Retina 大窗口下显存爆掉。
+ */
+function clampResolution(desired: number, w: number, h: number): number {
+  const area = Math.max(1, w * h);
+  const maxRes = Math.sqrt(FRAMEBUFFER_BUDGET_BYTES / 4 / area);
+  const capped = Math.min(desired, maxRes);
+  // 下限 0.5（超大窗口宁可略糊也不超预算），保留 2 位小数减少无谓抖动
+  return Math.max(0.5, Math.floor(capped * 100) / 100);
+}
+
+/** 期望分辨率（设备 DPR，低端设备固定 1x，沉浸全屏钳制 ≤1.5） */
+function desiredResolution(): number {
+  if (lowPerf) return 1;
+  return Math.min(Math.max(1, window.devicePixelRatio || 1), centerVertically ? 1.5 : 2);
+}
+
+/**
+ * 按预算设置渲染尺寸，并用真实 backing store（canvas.width×height×4）二次校验：
+ * 浮点缩放/取整可能让实际 framebuffer 略超预算，超出则继续降一档。
+ */
+function applyRenderSize(w: number, h: number): void {
+  if (!app) return;
+  const r = app.renderer;
+  let res = clampResolution(desiredResolution(), w, h);
+  try {
+    if (Math.abs(res - (r.resolution || 1)) > 0.01) r.resolution = res;
+    metrics.recordResize();
+    r.resize(w, h);
+    for (
+      let i = 0;
+      i < 3 &&
+      canvas &&
+      canvas.width * canvas.height * 4 > FRAMEBUFFER_BUDGET_BYTES &&
+      res > 0.51;
+      i++
+    ) {
+      const scale = Math.sqrt(
+        FRAMEBUFFER_BUDGET_BYTES / (canvas.width * canvas.height * 4),
+      );
+      res = Math.max(0.5, Math.floor(res * scale * 100) / 100);
+      r.resolution = res;
+      metrics.recordResize();
+      r.resize(w, h);
+    }
+  } catch {}
+}
+
+/**
+ * 请求一次尺寸适配。
+ * @param immediate 立即执行（模型就绪/上下文恢复时必须，避免首帧停在旧尺寸）；
+ *                  默认走 150ms 去抖（ResizeObserver 连续回调只触发最后一次）
+ */
+function scheduleFit(immediate = false): void {
+  if (immediate) {
+    if (fitTimer) {
+      window.clearTimeout(fitTimer);
+      fitTimer = null;
+    }
     fitPending = false;
     fitModel();
-  });
+    return;
+  }
+  if (fitPending) return;
+  fitPending = true;
+  if (fitTimer) window.clearTimeout(fitTimer);
+  fitTimer = window.setTimeout(() => {
+    fitTimer = null;
+    fitPending = false;
+    fitModel();
+  }, FIT_DEBOUNCE_MS);
 }
 
 function fitModel(): void {
@@ -495,13 +597,12 @@ function fitModel(): void {
   const h = attachedEl.clientHeight;
   // 拖动/收起瞬间容器可能为 0 或极小，跳过以免画布/模型异常
   if (!w || !h || w < 24 || h < 24) return;
-  // 尺寸未变则跳过（拖拽中避免每帧无谓 resize/闪烁）
+  // 尺寸未变则跳过（避免重复 resize/闪烁）
   if (w === lastFitW && h === lastFitH) return;
   lastFitW = w;
   lastFitH = h;
-  try {
-    app.renderer.resize(w, h);
-  } catch {}
+  // 像素预算：分辨率随容器尺寸重算（大窗口降 DPR，framebuffer ≤6.4 MB）
+  applyRenderSize(w, h);
   if (canvas) {
     canvas.style.width = w + "px";
     canvas.style.height = h + "px";
@@ -592,6 +693,8 @@ function playEmotionMotion(emotion: Emotion): boolean {
   try {
     // FORCE：情绪动作永不被 ambient（NORMAL）打断
     model.motion(a, 0, MOTION_PRIORITY_FORCE).catch(() => {});
+    // 动效窗口：动作播放期间保持 60fps（动作本身 1s 左右，结束后自动回落 idle）
+    markActive(1200);
     if (b) {
       if (sequenceTimer) clearTimeout(sequenceTimer);
       const target = b;
@@ -599,6 +702,7 @@ function playEmotionMotion(emotion: Emotion): boolean {
         sequenceTimer = null;
         try {
           model?.motion(target, 0, MOTION_PRIORITY_FORCE).catch(() => {});
+          markActive(1200);
         } catch {}
       }, 500);
     }
@@ -628,6 +732,8 @@ export function setEmotion(emotion: Emotion): void {
   }
   const core = getCoreModel();
   playEmotionMotion(emotion);
+  // 按需预取：只预热当前情绪的动作候选（P1-3）
+  prefetchEmotionMotions(emotion);
   // 自动复位（thinking 持续到回复结束；wink/neutral 不复位）
   if (resetTimer) {
     clearTimeout(resetTimer);
@@ -684,6 +790,8 @@ export function setEmotion(emotion: Emotion): void {
     }
   };
   animationId = requestAnimationFrame(step);
+  // 表情参数补间期间也需要 60fps（30fps 下过渡能看出阶梯）
+  markActive(duration + 120);
 }
 
 export function randomEmotion(): Emotion {
@@ -744,6 +852,11 @@ async function startLoad(clean: string): Promise<void> {
       : buildLive2dSettings(clean, await fetchBuildData(clean));
     if (loadId !== modelLoadId) return;
     metrics.measure("settings-ready", performance.now() - startedAt);
+    // Cubism3/4（.model3.json）才需要 cubismcore：按实际模型路径懒加载，Cubism2 不下载
+    if (/\.model3\.json$/i.test(clean)) {
+      await ensureCubism4Core();
+      if (loadId !== modelLoadId) return;
+    }
     // 静态立绘兜底：贴图 URL 此时已知（浏览器 HTTP 缓存已命中），失败/上下文丢失时可直接出图
     const posterUrl = (settings.textures || [])[0];
     if (posterUrl) setState({ poster: posterUrl });
@@ -782,20 +895,24 @@ async function startLoad(clean: string): Promise<void> {
         sharedTicker: true,
         width: cw,
         height: ch,
-        resolution: lowPerf
-          ? 1
-          : Math.min(
-              Math.max(1, window.devicePixelRatio || 1),
-              // 沉浸全屏（centerVertically）钳制 ≤1.5 减 GPU 负载；其余 ≤2x（Retina 足够）
-              centerVertically ? 1.5 : 2,
-            ),
+        resolution: clampResolution(
+          lowPerf
+            ? 1
+            : Math.min(
+                Math.max(1, window.devicePixelRatio || 1),
+                // 沉浸全屏（centerVertically）钳制 ≤1.5 减 GPU 负载；其余 ≤2x（Retina 足够）
+                centerVertically ? 1.5 : 2,
+              ),
+          cw,
+          ch,
+        ),
         autoDensity: true,
       });
       app.stage.sortableChildren = true;
-      // 低性能设备限制渲染帧率（30fps 对角色展示足够，减半 GPU 负载）
-      if (lowPerf && app.ticker && typeof app.ticker.maxFPS === "number") {
-        app.ticker.maxFPS = 30;
-      }
+      // 像素预算二次校验（P1-4）：真实 backing store 必须 ≤6.4 MB
+      applyRenderSize(cw, ch);
+      // 场景化帧率（P1-1）：idle 30fps / 动效 60fps（低端设备恒定 30fps）
+      applySceneMode();
       if (attachedEl) attachedEl.appendChild(canvas);
       // WebGL 上下文丢失恢复（P0-4）与帧率/首帧埋点（P0-1）
       bindContextEvents(canvas);
@@ -1153,42 +1270,99 @@ function playAmbientMotion(): void {
   try {
     // NORMAL：ambient 小动作让位给情绪（FORCE）与 AI 指令（FORCE）
     model.motion(name, 0, MOTION_PRIORITY_NORMAL).catch(() => {});
+    markActive(900);
   } catch {}
 }
 
 /**
- * 预取常用动作文件（后台预热浏览器缓存，降低首次播放动作的网络延迟）。
- * 只预取「情绪/环境会用到的」动作；低性能设备跳过（省流量与带宽）。
+ * 动作预取分层（P1-3）：
+ *  - 首屏层：只预取 neutral（idle）动作，最多 3 个文件——模型刚出现时可能立刻要播；
+ *  - 按需层：切换情绪时只预取「该情绪」的动作候选，其它情绪/环境动作一律等真正播放时再拉。
+ * 之前一次把全部情绪 + 环境动作（486 KB）在加载完成瞬间全部预热，首屏白付 300+ KB 流量，
+ * 且大量动作整个会话都不会用到。
+ */
+/** 当前模型的 motions 表（按需预取用；换模型时更新） */
+let modelMotions: Record<string, { file: string }[]> | null = null;
+/** 已预热过的 URL（同一 URL 不重复请求） */
+const warmedUrls = new Set<string>();
+/** 预热并发上限（避免和模型/贴图抢带宽） */
+const PREFETCH_CONCURRENCY = 2;
+/** 首屏层最多预取的动作文件数 */
+const FIRST_SCREEN_MOTION_MAX = 3;
+
+/** 预热单个 URL 并记录实际字节（同源代理可读响应体；失败静默） */
+function warmUrl(u: string, tier: string): Promise<void> {
+  if (!u || warmedUrls.has(u)) return Promise.resolve();
+  warmedUrls.add(u);
+  try {
+    return fetch(u)
+      .then(async (res) => {
+        if (!res.ok) return;
+        const buf = await res.arrayBuffer();
+        metrics.recordPrefetch(buf.byteLength, tier);
+      })
+      .catch(() => {});
+  } catch {
+    return Promise.resolve();
+  }
+}
+
+/** 并发受限的批量预热 */
+function warmBatch(urls: string[], tier: string): void {
+  const list = urls.filter(Boolean);
+  let i = 0;
+  const next = () => {
+    if (i >= list.length) return;
+    const u = list[i++];
+    warmUrl(u, tier).finally(next);
+  };
+  for (let k = 0; k < PREFETCH_CONCURRENCY && k < list.length; k++) next();
+}
+
+/** 首屏层：neutral（idle）动作文件（最多 FIRST_SCREEN_MOTION_MAX 个） */
+function firstScreenMotionUrls(
+  motions: Record<string, { file: string }[]> | null,
+  names: Set<string> | null,
+): string[] {
+  if (!motions) return [];
+  const urls: string[] = [];
+  for (const n of EMOTION_MOTIONS.neutral) {
+    if (names && !names.has(n)) continue;
+    const f = motions[n]?.[0]?.file;
+    if (f && !urls.includes(f)) urls.push(f);
+    if (urls.length >= FIRST_SCREEN_MOTION_MAX) break;
+  }
+  return urls;
+}
+
+/**
+ * 首屏动作预取：只拉 neutral 候选（其余按需）。
+ * 低端设备同样保留这一层（≤3 个小文件），但不再预取其它情绪。
  */
 function prefetchMotions(settings: any, names: Set<string> | null): void {
   try {
-    if (!settings?.motions || lowPerf) return;
-    const want = new Set<string>();
-    for (const arr of Object.values(EMOTION_MOTIONS)) {
-      for (const n of arr) want.add(n);
-    }
-    for (const n of AMBIENT_MOTIONS) want.add(n);
+    modelMotions = settings?.motions || null;
+    warmedUrls.clear();
+    if (!modelMotions) return;
+    warmBatch(firstScreenMotionUrls(modelMotions, names), "first-screen");
+  } catch {
+    /* 预取失败不影响模型 */
+  }
+}
+
+/** 按需预取：切换情绪时只预热该情绪的动作候选（最多 2 个，低端设备跳过） */
+function prefetchEmotionMotions(emotion: Emotion): void {
+  try {
+    if (!modelMotions || lowPerf) return;
+    const names = motionNames;
     const urls: string[] = [];
-    for (const n of want) {
-      if (!names || names.has(n)) {
-        const f = settings.motions[n]?.[0]?.file;
-        if (f && /^https?:\/\//i.test(f)) urls.push(f);
-      }
+    for (const n of EMOTION_MOTIONS[emotion] || []) {
+      if (names && !names.has(n)) continue;
+      const f = modelMotions[n]?.[0]?.file;
+      if (f && !urls.includes(f)) urls.push(f);
+      if (urls.length >= 2) break;
     }
-    // 并发 2 条，逐条 fetch 预热 HTTP 缓存（no-cors 只入缓存不影响功能；失败静默）
-    let i = 0;
-    const next = () => {
-      if (i >= urls.length) return;
-      const u = urls[i++];
-      try {
-        fetch(u, { mode: "no-cors" })
-          .catch(() => {})
-          .finally(next);
-      } catch {
-        next();
-      }
-    };
-    for (let k = 0; k < 2 && k < urls.length; k++) next();
+    if (urls.length) warmBatch(urls, "emotion");
   } catch {
     /* 预取失败不影响模型 */
   }
@@ -1196,24 +1370,14 @@ function prefetchMotions(settings: any, names: Set<string> | null): void {
 
 /**
  * 预取表情文件（后台预热浏览器缓存，降低首次切换表情的网络延迟）。
+ * 表情 .exp.json 很小（<2 KB），保留整表预热。
  */
 function prefetchExpressions(settings: any): void {
   try {
-    const exps: { name: string; file: string }[] = settings?.expressions || [];
-    if (!exps.length || lowPerf) return;
-    let i = 0;
-    const next = () => {
-      if (i >= exps.length) return;
-      const url = exps[i++].file;
-      try {
-        fetch(url, { mode: "no-cors" })
-          .catch(() => {})
-          .finally(next);
-      } catch {
-        next();
-      }
-    };
-    for (let k = 0; k < 2 && k < exps.length; k++) next();
+    const urls = ((settings?.expressions || []) as { file: string }[]).map(
+      (e) => e.file,
+    );
+    warmBatch(urls, "expressions");
   } catch {
     /* 预取失败不影响模型 */
   }
@@ -1240,6 +1404,7 @@ function fadeOutOldModel(): void {
   currentTextureUrls = [];
   const start = performance.now();
   const DURATION = 240;
+  markActive(DURATION + 120);
   const step = (now: number) => {
     const t = Math.min(1, (now - start) / DURATION);
     try {
@@ -1264,6 +1429,7 @@ function fadeModelIn(m: any): void {
   if (fadeId) cancelAnimationFrame(fadeId);
   const start = performance.now();
   const DURATION = 340;
+  markActive(DURATION + 120);
   const step = (now: number) => {
     const t = Math.min(1, (now - start) / DURATION);
     const k = 1 - Math.pow(1 - t, 3); // easeOutCubic
@@ -1276,18 +1442,99 @@ function fadeModelIn(m: any): void {
   fadeId = requestAnimationFrame(step);
 }
 
-// ---- 渲染循环集中控制：页面不可见 / 无容器 / 主线程忙时停 ticker（性能优化）----
-// 原先 PIXI ticker 常驻全帧率渲染（切后台/收起面板仍在跑），这里统一收敛：
-// ticker 仅在「有 attach 容器 + 页面可见 + 未 busy」时运行。
+// ---- 场景化帧率（P1-1）：idle 30fps / 动效 60fps / 后台与遮挡暂停 ----
+// 之前 PIXI ticker 常驻 60fps：待机时角色只有呼吸与偶发眨眼，60fps 完全是白耗 GPU/电。
+// 现在按「是否有动效」切档：动作/表情/淡入/拖拽/朗读期间 60fps，其余 30fps；
+// 页面隐藏或容器滚出视口时直接停 ticker。
+const FPS_IDLE = 30;
+const FPS_ACTIVE = 60;
+/** 动效窗口截止时间（performance.now() 口径） */
+let activeUntil = 0;
+let sceneMode: "idle" | "active" = "idle";
+let sceneIdleTimer: number | null = null;
+
+/** 当前档位对应的帧率上限（低端设备恒定 idle 档） */
+function desiredFps(): number {
+  if (lowPerf) return FPS_IDLE;
+  return sceneMode === "active" ? FPS_ACTIVE : FPS_IDLE;
+}
+
+/** 应用当前档位到 ticker（app 未就绪时仅记录，创建后立刻生效） */
+function applySceneMode(): void {
+  const fps = desiredFps();
+  if (app?.ticker) {
+    try {
+      if (app.ticker.maxFPS !== fps) app.ticker.maxFPS = fps;
+    } catch {}
+  }
+  metrics.setScene(sceneMode, fps);
+}
+
+/**
+ * 标记一段「有动效」窗口：期间升到 60fps，窗口结束后自动回落 idle 30fps。
+ * 多个动效重叠时取最晚截止时间，避免前一个动作把后一个的窗口提前关掉。
+ */
+function markActive(durationMs = 900): void {
+  const until = performance.now() + durationMs;
+  if (until > activeUntil) activeUntil = until;
+  if (sceneMode !== "active") {
+    sceneMode = "active";
+    applySceneMode();
+  }
+  scheduleSceneIdle();
+}
+
+function scheduleSceneIdle(): void {
+  if (sceneIdleTimer) window.clearTimeout(sceneIdleTimer);
+  const delay = Math.max(0, activeUntil - performance.now()) + 40;
+  sceneIdleTimer = window.setTimeout(() => {
+    sceneIdleTimer = null;
+    // 朗读口型同步期间保持 60fps（口型抖动在 30fps 下肉眼可见）
+    if (lipSyncActive) {
+      markActive(600);
+      return;
+    }
+    if (performance.now() < activeUntil) {
+      scheduleSceneIdle();
+      return;
+    }
+    if (sceneMode !== "idle") {
+      sceneMode = "idle";
+      applySceneMode();
+    }
+  }, delay);
+}
+
+// ---- 渲染循环集中控制：页面不可见 / 容器不可见 / 主线程忙时停 ticker ----
+// ticker 仅在「有 attach 容器 + 页面可见 + 容器在视口内 + 未 busy」时运行。
 let documentVisible = true;
 let visibilityBound = false;
+/** 容器是否在视口内（IntersectionObserver；窗口被其它窗口遮挡、元素滚出视口都会判 false） */
+let elementVisible = true;
+let io: IntersectionObserver | null = null;
+/** 本轮暂停起始时间（用于埋点统计暂停时长） */
+let pausedAt = 0;
+/** ticker 上一轮是否在跑（用于「运行→暂停」跳变计时，避免初始未挂载被计入暂停） */
+let tickerRunning = false;
 
 function syncTicker(): void {
   if (!app?.ticker) return;
-  const run = !!attachedEl && documentVisible && !busy;
+  const run = !!attachedEl && documentVisible && elementVisible && !busy;
   try {
-    if (run) app.ticker.start();
-    else app.ticker.stop();
+    if (run) {
+      app.ticker.start();
+      applySceneMode();
+      if (pausedAt) {
+        metrics.recordPause(performance.now() - pausedAt);
+        pausedAt = 0;
+      }
+    } else {
+      if (tickerRunning) {
+        app.ticker.stop();
+        pausedAt = performance.now();
+      }
+    }
+    tickerRunning = run;
   } catch {}
 }
 
@@ -1353,6 +1600,7 @@ function onPointerMove(e: PointerEvent): void {
   try {
     model.rotation = userRot;
   } catch {}
+  markActive(250); // 拖拽跟随需要 60fps
 }
 
 function onPointerUp(e: PointerEvent): void {
@@ -1398,6 +1646,7 @@ function easeRotBack(): void {
   if (userRotAnimId) cancelAnimationFrame(userRotAnimId);
   const from = userRot;
   if (Math.abs(from) < 0.001) return;
+  markActive(450); // 回正缓动期间保持 60fps
   const start = performance.now();
   const DURATION = 500;
   const step = (now: number) => {
@@ -1457,6 +1706,32 @@ export function attach(container: HTMLElement): void {
       ro.observe(container);
     } catch {}
   }
+  // 遮挡/滚出视口即停渲染（P1-1）：IntersectionObserver 只观察当前挂载点
+  if (!io && typeof IntersectionObserver !== "undefined") {
+    io = new IntersectionObserver(
+      (entries) => {
+        const e = entries[entries.length - 1];
+        elementVisible = e ? e.isIntersecting : true;
+        if (elementVisible) {
+          if (attachedEl) {
+            startAmbient();
+            startGaze();
+          }
+        } else {
+          stopAmbient();
+          stopGaze();
+        }
+        syncTicker();
+      },
+      { threshold: 0 },
+    );
+  }
+  if (io) {
+    try {
+      io.disconnect();
+      io.observe(container);
+    } catch {}
+  }
   bindVisibility();
   setupInteraction();
   startAmbient();
@@ -1479,6 +1754,11 @@ function pauseForElement(el: HTMLElement): void {
 
 export function detach(container: HTMLElement): void {
   if (attachedEl === container) attachedEl = null;
+  if (io) {
+    try {
+      io.unobserve(container);
+    } catch {}
+  }
   if (canvas && canvas.parentElement === container) {
     try {
       container.removeChild(canvas);
@@ -1514,6 +1794,23 @@ export function dispose(): void {
     } catch {}
     ro = null;
   }
+  if (io) {
+    try {
+      io.disconnect();
+    } catch {}
+    io = null;
+  }
+  if (sceneIdleTimer) {
+    window.clearTimeout(sceneIdleTimer);
+    sceneIdleTimer = null;
+  }
+  if (fitTimer) {
+    window.clearTimeout(fitTimer);
+    fitTimer = null;
+  }
+  elementVisible = true;
+  tickerRunning = false;
+  pausedAt = 0;
   stopAmbient();
   if (animationId) cancelAnimationFrame(animationId);
   if (fadeId) cancelAnimationFrame(fadeId);
@@ -1734,6 +2031,7 @@ function applyLook(dir: LookDirection): void {
     if (lookAnimId !== 0) lookAnimId = requestAnimationFrame(step);
   };
   lookAnimId = requestAnimationFrame(step);
+  markActive(500); // 视线转动的缓动需要 60fps
 }
 
 // ---- 口型同步（真实音频波形驱动 ParamMouthOpenY）----
@@ -1798,6 +2096,8 @@ export function stopSpeaking(): void {
   startAmbient();
   lipSyncActive = false;
   lastLipSyncEnd = performance.now();
+  // 嘴部回落的淡出动画再给一小段 60fps，避免收尾阶梯感
+  markActive(400);
 }
 
 /**
@@ -1810,6 +2110,8 @@ export function stopSpeaking(): void {
  */
 export function prepareSpeaking(): void {
   lipSyncActive = true;
+  // 朗读期间维持 60fps（口型随波形变化，30fps 下开合会跳帧）
+  markActive(1000);
   const core = getCoreModel();
   const mouthParams = core ? getMouthParams(core) : [];
   if (!mouthParams.length) return;

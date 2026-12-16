@@ -18,7 +18,12 @@
 // 部署：    npm run deploy:cf   （或 npx wrangler deploy）
 
 // 代理目标/响应类型守卫（src/lib/proxyGuard.ts，带单测）
-import { isProxyableUrl, proxyHeaders } from "./src/lib/proxyGuard.ts";
+import {
+  IMMUTABLE_CACHE,
+  LIVE2D_META_CACHE,
+  isProxyableUrl,
+  proxyHeaders,
+} from "./src/lib/proxyGuard.ts";
 
 const UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
@@ -62,7 +67,7 @@ function corsPreflight(allowedHeaders) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const pathname = url.pathname;
     const backend = (env.API_BACKEND || "").trim().replace(/\/+$/, "");
@@ -440,6 +445,9 @@ export default {
 
     // ── 2.7) Live2D 资源反代：/api/live2d/asset/* → bestdori.com/assets/* 、/api/live2d/api/* → bestdori.com/api/* ──
     // bestdori 不返回 CORS 头，浏览器无法跨域直连加载 Live2D 模型，必须经此同源代理。
+    // 边缘缓存（P1-5）：asset 下的贴图/moc/动作/物理在 bestdori 上内容不变 → `immutable` 长缓存，
+    // 用 Cache API 在边缘留存，命中时 0 次回源（省一次跨洋 RTT，bestdori 抖动时也能出图）；
+    // api 下的 buildData/model.json 可能随版本变化 → 1 小时缓存。
     if (
       pathname.startsWith("/api/live2d/asset/") ||
       pathname.startsWith("/api/live2d/api/")
@@ -453,6 +461,20 @@ export default {
         ? "https://bestdori.com/api"
         : "https://bestdori.com/assets";
       const target = base + "/" + rest + url.search;
+      const cacheControl = isApi ? LIVE2D_META_CACHE : IMMUTABLE_CACHE;
+      const cache =
+        request.method === "GET" && typeof caches !== "undefined"
+          ? caches.default
+          : null;
+      const cacheKey = cache ? new Request(url.toString(), { method: "GET" }) : null;
+      if (cache && cacheKey) {
+        try {
+          const hit = await cache.match(cacheKey);
+          if (hit) return hit;
+        } catch {
+          /* 边缘缓存不可用时直接回源 */
+        }
+      }
       try {
         const res = await fetch(target, {
           headers: {
@@ -468,15 +490,29 @@ export default {
         const headers = proxyHeaders(
           res.headers.get("content-type"),
           "application/octet-stream",
+          cacheControl,
         );
         if (!headers)
           return new Response("Unsupported content type", { status: 415 });
-        return new Response(res.body, { headers });
+        const out = new Response(res.body, {
+          headers: { ...headers, "X-L2D-Cache": "miss" },
+        });
+        if (cache && cacheKey) {
+          try {
+            // 写边缘缓存不阻塞响应（cache.put 需要独立 Response 副本）
+            const put = cache.put(cacheKey, out.clone());
+            if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(put);
+            else await put;
+          } catch {
+            /* 写缓存失败不影响响应 */
+          }
+        }
+        return out;
       } catch (e) {
         return new Response(JSON.stringify({ error: e.message }), {
           status: 502,
           headers: {
-            "Content-Type": "application/json",
+            "Content-Type": "application/json; charset=utf-8",
             "Access-Control-Allow-Origin": "*",
           },
         });

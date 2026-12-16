@@ -48,6 +48,29 @@ export interface Live2dLoadEvent {
   at: number;
 }
 
+/** 场景化帧率（P1-1）：idle / active 两档的帧数与暂停时长 */
+export interface Live2dSceneStats {
+  /** 当前档位 */
+  mode: string;
+  /** 当前帧率上限（0 = 未设置） */
+  fpsCap: number;
+  /** 各档位累计帧数（用于「idle 帧量」前后对比） */
+  idleFrames: number;
+  activeFrames: number;
+  /** 后台/遮挡累计暂停时长（ms） */
+  pausedMs: number;
+  /** 实际执行的 renderer.resize 次数（P1-4 去抖口径） */
+  resizes: number;
+}
+
+/** 动作预取分层（P1-3）：只统计预热/按需预取读到的响应体字节 */
+export interface Live2dPrefetchStats {
+  bytes: number;
+  requests: number;
+  /** 分层标记 → 字节数（first-screen / emotion / expressions / ambient） */
+  tiers: Record<string, number>;
+}
+
 export interface Live2dMetricsSnapshot {
   enabled: boolean;
   /** 阶段耗时（ms）：runtime / engine / settings / model / first-frame */
@@ -57,6 +80,10 @@ export interface Live2dMetricsSnapshot {
   errors: Record<string, number>;
   recoveries: Live2dRecoveryEvent[];
   loads: Live2dLoadEvent[];
+  /** P1-1 场景化帧率 */
+  scene: Live2dSceneStats;
+  /** P1-3 动作预取分层 */
+  prefetch: Live2dPrefetchStats;
 }
 
 /** 帧 delta 环形缓冲容量（240 帧 ≈ 4s@60fps） */
@@ -78,6 +105,15 @@ let vram: Live2dVramStats = {
   framebufferBytes: 0,
   totalBytes: 0,
 };
+let scene: Live2dSceneStats = {
+  mode: "idle",
+  fpsCap: 0,
+  idleFrames: 0,
+  activeFrames: 0,
+  pausedMs: 0,
+  resizes: 0,
+};
+let prefetch: Live2dPrefetchStats = { bytes: 0, requests: 0, tiers: {} };
 
 let enabledCache: boolean | null = null;
 let hookInstalled = false;
@@ -154,6 +190,41 @@ export function setVram(next: Partial<Live2dVramStats>): void {
   vram.totalBytes = vram.textureBytes + vram.framebufferBytes;
 }
 
+/** 记录当前渲染档位与帧率上限（场景化帧率切换时调用） */
+export function setScene(mode: string, fpsCap: number): void {
+  if (!metricsEnabled()) return;
+  scene.mode = mode;
+  scene.fpsCap = fpsCap;
+}
+
+/** 记录一帧所属档位（仅在埋点开启时由 ticker 调用） */
+export function recordSceneFrame(mode: string): void {
+  if (!metricsEnabled()) return;
+  if (mode === "active") scene.activeFrames += 1;
+  else scene.idleFrames += 1;
+}
+
+/** 记录一次因后台/遮挡导致的渲染暂停时长 */
+export function recordPause(ms: number): void {
+  if (!metricsEnabled() || ms <= 0) return;
+  scene.pausedMs += Math.round(ms);
+}
+
+/** 记录一次实际执行的 renderer.resize（去抖效果口径） */
+export function recordResize(): void {
+  if (!metricsEnabled()) return;
+  scene.resizes += 1;
+}
+
+/** 记录预取读到的字节（分层：first-screen / emotion / expressions / ambient） */
+export function recordPrefetch(bytes: number, tier: string): void {
+  if (!metricsEnabled()) return;
+  if (!Number.isFinite(bytes) || bytes <= 0) return;
+  prefetch.bytes += bytes;
+  prefetch.requests += 1;
+  prefetch.tiers[tier] = (prefetch.tiers[tier] || 0) + bytes;
+}
+
 function percentile(sorted: number[], p: number): number {
   if (!sorted.length) return 0;
   const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1));
@@ -197,6 +268,8 @@ export function snapshot(): Live2dMetricsSnapshot {
     errors: { ...errors },
     recoveries: recoveries.slice(),
     loads: loads.slice(),
+    scene: { ...scene, pausedMs: Math.round(scene.pausedMs) },
+    prefetch: { ...prefetch, tiers: { ...prefetch.tiers } },
   };
 }
 
@@ -229,6 +302,15 @@ export function _resetMetrics(): void {
   recoveries.length = 0;
   loads.length = 0;
   vram = { textureBytes: 0, textureCount: 0, framebufferBytes: 0, totalBytes: 0 };
+  scene = {
+    mode: "idle",
+    fpsCap: 0,
+    idleFrames: 0,
+    activeFrames: 0,
+    pausedMs: 0,
+    resizes: 0,
+  };
+  prefetch = { bytes: 0, requests: 0, tiers: {} };
   enabledCache = null;
   hookInstalled = false;
 }

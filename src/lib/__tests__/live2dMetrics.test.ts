@@ -7,7 +7,12 @@ import {
   recordError,
   recordFrame,
   recordLoad,
+  recordPause,
+  recordPrefetch,
   recordRecovery,
+  recordResize,
+  recordSceneFrame,
+  setScene,
   setVram,
   snapshot,
   measure,
@@ -75,5 +80,47 @@ describe("live2dMetrics", () => {
     const s = snapshot();
     expect(s.frames.samples).toBe(0);
     expect(s.errors).toEqual({});
+  });
+
+  it("场景化帧率：各档位帧数、暂停时长与 resize 次数可采集", () => {
+    setScene("idle", 30);
+    for (let i = 0; i < 30; i++) recordSceneFrame("idle");
+    setScene("active", 60);
+    for (let i = 0; i < 60; i++) recordSceneFrame("active");
+    recordPause(1200.4);
+    recordResize();
+    recordResize();
+    const s = snapshot();
+    expect(s.scene).toMatchObject({
+      mode: "active",
+      fpsCap: 60,
+      idleFrames: 30,
+      activeFrames: 60,
+      pausedMs: 1200,
+      resizes: 2,
+    });
+    _resetMetrics();
+    expect(snapshot().scene).toMatchObject({
+      mode: "idle",
+      idleFrames: 0,
+      activeFrames: 0,
+      pausedMs: 0,
+      resizes: 0,
+    });
+  });
+
+  it("预取分层：按层累计字节与请求数", () => {
+    recordPrefetch(20480, "first-screen");
+    recordPrefetch(10240, "emotion");
+    recordPrefetch(0, "emotion"); // 非法字节忽略
+    const s = snapshot();
+    expect(s.prefetch.bytes).toBe(30720);
+    expect(s.prefetch.requests).toBe(2);
+    expect(s.prefetch.tiers).toMatchObject({
+      "first-screen": 20480,
+      emotion: 10240,
+    });
+    _resetMetrics();
+    expect(snapshot().prefetch).toEqual({ bytes: 0, requests: 0, tiers: {} });
   });
 });
