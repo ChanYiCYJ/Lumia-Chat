@@ -33,8 +33,19 @@ import {
 import { isLowPerfDevice } from "./perf";
 // 埋点（默认关闭，dev / ?l2d_metrics=1 / localStorage 开启时才采集）
 import * as metrics from "./live2dMetrics";
-// 贴图显存回收（切角色/丢弃模型时精确回收 TextureCache）
-import { estimateTextureBytes, releaseTextures, textureUrlOf } from "./live2dVram";
+// 贴图显存回收 + Cache Storage 预缓存（切角色/丢弃模型时精确回收 TextureCache；冷启动读本地缓存）
+import {
+  estimateTextureBytes,
+  isLive2dCacheableUrl,
+  openLive2dCache,
+  readLive2dCache,
+  releaseTextures,
+  textureUrlOf,
+  trimLive2dCache,
+  writeLive2dCache,
+  type Live2dCacheLike,
+  type Live2dCacheStorageLike,
+} from "./live2dVram";
 
 export type Live2dStatus = "idle" | "loading" | "ready" | "error";
 
@@ -509,6 +520,88 @@ async function rebuildRenderer(reason: string): Promise<void> {
   }
 }
 
+// ---- 渲染档位（P2-1）：低端 / 移动 / 桌面三档，DPR 上限、抗锯齿、帧率档统一出口 ----
+export type Live2dRenderTier = "low" | "mobile" | "desktop";
+
+export interface Live2dRenderProfile {
+  tier: Live2dRenderTier;
+  /** 设备像素比上限（低端 1x / 移动 1.75x / 桌面 2x；沉浸全屏再降到 1.5x） */
+  dprCap: number;
+  /** 是否开启 MSAA（DPR≥1.5 时收益极低、显存/带宽翻倍 → 关闭） */
+  antialias: boolean;
+  /** 待机帧率上限 */
+  fpsIdle: number;
+  /** 动效窗口帧率上限 */
+  fpsActive: number;
+}
+
+export interface Live2dRenderProfileInput {
+  lowPerf: boolean;
+  mobile: boolean;
+  immersive: boolean;
+  dpr: number;
+}
+
+/**
+ * 解析渲染档位（纯函数，便于单测与跨端参数复核）：
+ *  - 低端（≤4 核 / ≤4GB / 移动 WebView 无硬件信息）：1x + 关 MSAA + 恒定 30fps；
+ *  - 移动：DPR 上限 1.75（Android 常见 2.75~3x，全屏 fill rate 是瓶颈）；
+ *  - 桌面：DPR 上限 2x；沉浸全屏 1.5x（audit 跨端表建议）。
+ * 帧率仍走 P1-1 场景化：idle 30 / 动效 60（低端恒定 30）。
+ */
+export function resolveRenderProfile(input: Live2dRenderProfileInput): Live2dRenderProfile {
+  const dpr = Number.isFinite(input.dpr) && input.dpr > 0 ? input.dpr : 1;
+  if (input.lowPerf) {
+    return { tier: "low", dprCap: 1, antialias: false, fpsIdle: 30, fpsActive: 30 };
+  }
+  const dprCap = input.immersive ? 1.5 : input.mobile ? 1.75 : 2;
+  const effectiveDpr = Math.min(dpr, dprCap);
+  return {
+    tier: input.mobile ? "mobile" : "desktop",
+    dprCap,
+    // 1.5x 及以上 MSAA 肉眼几乎不可见，却要多一份颜色/深度缓冲
+    antialias: effectiveDpr < 1.5,
+    fpsIdle: 30,
+    fpsActive: 60,
+  };
+}
+
+/** 移动端判定（触摸为主）：仅用于 DPR 上限，不改变功能开关 */
+let mobileLike: boolean | null = null;
+
+function isMobileLike(): boolean {
+  if (mobileLike != null) return mobileLike;
+  try {
+    const ua = navigator.userAgent || "";
+    const touch = (navigator.maxTouchPoints || 0) > 0;
+    const coarse =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(pointer: coarse)").matches;
+    mobileLike = /Mobi|Android|iPhone|iPad|iPod/i.test(ua) || (touch && coarse);
+  } catch {
+    mobileLike = false;
+  }
+  return mobileLike;
+}
+
+/** 当前生效档位（随沉浸模式/低端判定变化），同时回填埋点 */
+function currentProfile(): Live2dRenderProfile {
+  const profile = resolveRenderProfile({
+    lowPerf,
+    mobile: isMobileLike(),
+    immersive: centerVertically,
+    dpr: window.devicePixelRatio || 1,
+  });
+  metrics.setRenderProfile({
+    tier: profile.tier,
+    dprCap: profile.dprCap,
+    antialias: profile.antialias,
+    fpsIdle: profile.fpsIdle,
+    fpsActive: profile.fpsActive,
+  });
+  return profile;
+}
+
 // ---- 尺寸适配（去抖 + 像素预算，避免拖动面板时连续 resize/渲染开销）----
 /** resize 去抖窗口：连续拖动/旋转窗口只做最后一次适配（15 次 → 1 次） */
 const FIT_DEBOUNCE_MS = 150;
@@ -529,10 +622,10 @@ function clampResolution(desired: number, w: number, h: number): number {
   return Math.max(0.5, Math.floor(capped * 100) / 100);
 }
 
-/** 期望分辨率（设备 DPR，低端设备固定 1x，沉浸全屏钳制 ≤1.5） */
+/** 期望分辨率（设备 DPR，按档位上限钳制；低端固定 1x） */
 function desiredResolution(): number {
-  if (lowPerf) return 1;
-  return Math.min(Math.max(1, window.devicePixelRatio || 1), centerVertically ? 1.5 : 2);
+  const profile = currentProfile();
+  return Math.min(Math.max(1, window.devicePixelRatio || 1), profile.dprCap);
 }
 
 /**

@@ -71,6 +71,31 @@ export interface Live2dPrefetchStats {
   tiers: Record<string, number>;
 }
 
+/** Cache Storage 预缓存（P2-2）：命中率与库容量口径 */
+export interface Live2dCacheStats {
+  hits: number;
+  misses: number;
+  /** 命中率（0~1；无请求时为 0） */
+  hitRatio: number;
+  /** 命中读到的本地字节（这部分不再产生网络请求） */
+  hitBytes: number;
+  /** 当前缓存条目数与入库字节（trim 后回填） */
+  entries: number;
+  storedBytes: number;
+  /** 分层访问次数（model / motion / expression / meta / prefetch） */
+  tiers: Record<string, number>;
+}
+
+/** 渲染档位（P2-1）：移动端/低端降级参数的实际生效值 */
+export interface Live2dRenderProfileStats {
+  tier: string;
+  resolution: number;
+  dprCap: number;
+  antialias: boolean;
+  fpsIdle: number;
+  fpsActive: number;
+}
+
 export interface Live2dMetricsSnapshot {
   enabled: boolean;
   /** 阶段耗时（ms）：runtime / engine / settings / model / first-frame */
@@ -84,6 +109,12 @@ export interface Live2dMetricsSnapshot {
   scene: Live2dSceneStats;
   /** P1-3 动作预取分层 */
   prefetch: Live2dPrefetchStats;
+  /** P2-2 Cache Storage 命中 */
+  cache: Live2dCacheStats;
+  /** P2-1 实际生效的渲染档位 */
+  profile: Live2dRenderProfileStats;
+  /** P2-3 弱覆盖情绪回退次数（sleepy / wink 等无动作模型） */
+  emotionFallbacks: Record<string, number>;
 }
 
 /** 帧 delta 环形缓冲容量（240 帧 ≈ 4s@60fps） */
@@ -114,6 +145,24 @@ let scene: Live2dSceneStats = {
   resizes: 0,
 };
 let prefetch: Live2dPrefetchStats = { bytes: 0, requests: 0, tiers: {} };
+let cache: Live2dCacheStats = {
+  hits: 0,
+  misses: 0,
+  hitRatio: 0,
+  hitBytes: 0,
+  entries: 0,
+  storedBytes: 0,
+  tiers: {},
+};
+let profile: Live2dRenderProfileStats = {
+  tier: "desktop",
+  resolution: 1,
+  dprCap: 2,
+  antialias: true,
+  fpsIdle: 30,
+  fpsActive: 60,
+};
+let emotionFallbacks: Record<string, number> = {};
 
 let enabledCache: boolean | null = null;
 let hookInstalled = false;
@@ -225,6 +274,47 @@ export function recordPrefetch(bytes: number, tier: string): void {
   prefetch.tiers[tier] = (prefetch.tiers[tier] || 0) + bytes;
 }
 
+/** 记录一次 Cache Storage 命中（bytes = 命中的本地响应体字节，未走网络） */
+export function recordCacheHit(tier: string, bytes: number): void {
+  if (!metricsEnabled()) return;
+  cache.hits += 1;
+  cache.tiers[tier] = (cache.tiers[tier] || 0) + 1;
+  if (Number.isFinite(bytes) && bytes > 0) cache.hitBytes += bytes;
+  cache.hitRatio = ratioOf(cache.hits, cache.hits + cache.misses);
+}
+
+/** 记录一次 Cache Storage 未命中（随后回源） */
+export function recordCacheMiss(tier: string): void {
+  if (!metricsEnabled()) return;
+  cache.misses += 1;
+  cache.tiers[tier] = (cache.tiers[tier] || 0) + 1;
+  cache.hitRatio = ratioOf(cache.hits, cache.hits + cache.misses);
+}
+
+/** 回填 Cache Storage 当前容量（trim / 写入后统计） */
+export function setCacheStore(entries: number, storedBytes: number): void {
+  if (!metricsEnabled()) return;
+  if (Number.isFinite(entries) && entries >= 0) cache.entries = Math.round(entries);
+  if (Number.isFinite(storedBytes) && storedBytes >= 0) cache.storedBytes = Math.round(storedBytes);
+}
+
+/** 记录实际生效的渲染档位（P2-1：移动端/低端降级参数复核口径） */
+export function setRenderProfile(next: Partial<Live2dRenderProfileStats>): void {
+  if (!metricsEnabled()) return;
+  profile = { ...profile, ...next };
+}
+
+/** 记录一次弱覆盖情绪回退（模型没有该情绪动作，改用相近动作/参数微动） */
+export function recordEmotionFallback(emotion: string): void {
+  if (!metricsEnabled() || !emotion) return;
+  emotionFallbacks[emotion] = (emotionFallbacks[emotion] || 0) + 1;
+}
+
+function ratioOf(a: number, total: number): number {
+  if (!total) return 0;
+  return Math.round((a / total) * 1000) / 1000;
+}
+
 function percentile(sorted: number[], p: number): number {
   if (!sorted.length) return 0;
   const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1));
@@ -270,6 +360,9 @@ export function snapshot(): Live2dMetricsSnapshot {
     loads: loads.slice(),
     scene: { ...scene, pausedMs: Math.round(scene.pausedMs) },
     prefetch: { ...prefetch, tiers: { ...prefetch.tiers } },
+    cache: { ...cache, tiers: { ...cache.tiers } },
+    profile: { ...profile },
+    emotionFallbacks: { ...emotionFallbacks },
   };
 }
 
@@ -311,6 +404,24 @@ export function _resetMetrics(): void {
     resizes: 0,
   };
   prefetch = { bytes: 0, requests: 0, tiers: {} };
+  cache = {
+    hits: 0,
+    misses: 0,
+    hitRatio: 0,
+    hitBytes: 0,
+    entries: 0,
+    storedBytes: 0,
+    tiers: {},
+  };
+  profile = {
+    tier: "desktop",
+    resolution: 1,
+    dprCap: 2,
+    antialias: true,
+    fpsIdle: 30,
+    fpsActive: 60,
+  };
+  emotionFallbacks = {};
   enabledCache = null;
   hookInstalled = false;
 }
