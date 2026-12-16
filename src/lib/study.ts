@@ -6,6 +6,7 @@
  * components/StudyWorkspace.tsx，AI 工具见 agent/plugins/studyPlugin.ts。
  */
 
+import { markKnowledgeDataChanged } from "./knowledge/invalidate";
 import { notifyStorageError } from "./storageGuard";
 
 export type StudyNodeType = "concept" | "practice" | "lab";
@@ -59,6 +60,7 @@ export function loadSubjects(): StudySubject[] {
 export function saveSubjects(list: StudySubject[]): void {
   try {
     localStorage.setItem(STUDY_KEY, JSON.stringify(list));
+    markKnowledgeDataChanged();
   } catch {
     notifyStorageError(STUDY_KEY);
   }

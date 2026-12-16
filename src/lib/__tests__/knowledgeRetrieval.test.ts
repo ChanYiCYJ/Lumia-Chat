@@ -18,6 +18,11 @@ import {
 } from "../knowledge/store";
 import { resetKnowledgeIndexForTests } from "../knowledge/index";
 import { setKnowledgeContractEnabled } from "../knowledge/flag";
+import { resetKnowledgeDataRevisionForTests } from "../knowledge/invalidate";
+import { saveKbEntry } from "../kb";
+import { createSubject } from "../study";
+import { addCards } from "../srs";
+import { ingestUserMemory } from "../context/memory";
 import type { KnowledgeEntry } from "../knowledge/contract";
 
 function entry(over: Partial<KnowledgeEntry> & { id: string; title: string }): KnowledgeEntry {
@@ -106,6 +111,7 @@ beforeEach(() => {
   localStorage.clear();
   resetKnowledgeStoreForTests();
   resetKnowledgeIndexForTests();
+  resetKnowledgeDataRevisionForTests();
   setKnowledgeContractEnabled(false);
 });
 
@@ -222,6 +228,54 @@ describe("knowledge store", () => {
     off();
     refreshKnowledgeStore();
     expect(calls).toBe(1);
+  });
+});
+
+describe("knowledge store · 生产增量刷新链路", () => {
+  it("KB 写入后无需整页刷新，下一次检索立即命中且只增量重建", () => {
+    seedKnowledge();
+    setKnowledgeContractEnabled(true);
+    refreshKnowledgeStore();
+    const before = retrieveKnowledge({ query: "Zustand", mode: "deep" });
+    expect(before.items).toEqual([]);
+
+    // 生产写入入口：内部会 markKnowledgeDataChanged；这里刻意不调用 refreshKnowledgeStore
+    const created = saveKbEntry("Zustand 状态管理", "Zustand 是轻量 React 状态库");
+
+    const after = retrieveKnowledge({ query: "Zustand", mode: "deep" });
+    expect(after.items.map((hit) => hit.id)).toContain(`kb:${created.id}`);
+    expect(after.indexRev).toBeGreaterThan(before.indexRev);
+    expect(after.stats.index?.added).toBe(1);
+    expect(after.stats.index?.reused).toBe(before.stats.index?.docs ?? 0);
+  });
+
+  it("学习/卡片/记忆写入后同样自动生效", () => {
+    seedKnowledge();
+    setKnowledgeContractEnabled(true);
+    refreshKnowledgeStore();
+
+    createSubject("Rust", "", [{ title: "所有权与借用" }]);
+    addCards("sub1", "n1", [{ front: "Zustand 的 selector 有什么用", back: "减少重渲染" }]);
+    ingestUserMemory(1, "我喜欢 Zustand 状态管理", "msg-z");
+
+    const bundle = retrieveKnowledge({ query: "Zustand", mode: "deep" });
+    const sources = new Set(bundle.items.map((hit) => hit.sourceId));
+    expect(sources.has("srs")).toBe(true);
+    expect(sources.has("memory")).toBe(true);
+    expect(retrieveKnowledge({ query: "所有权", mode: "deep" }).items.length).toBeGreaterThan(0);
+  });
+
+  it("直接写 localStorage 不会被误判为已刷新（仍需显式 refresh）", () => {
+    seedKnowledge();
+    setKnowledgeContractEnabled(true);
+    refreshKnowledgeStore();
+    localStorage.setItem(
+      "kimo_kb_entries",
+      JSON.stringify([{ id: "raw", name: "RawEntry", content: "raw", createdAt: 9 }]),
+    );
+    // 非生产写入入口：不触发变更信号，旧快照保持不变（语义可预期）
+    const stale = retrieveKnowledge({ query: "RawEntry" });
+    expect(stale.items).toEqual([]);
   });
 });
 

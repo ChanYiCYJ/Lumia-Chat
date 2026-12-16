@@ -1,6 +1,6 @@
 # 统一知识架构设计（Knowledge Layer）
 
-- 状态：设计稿，待评审；**本轮不改业务代码、不改生产、不部署**
+- 状态：设计稿 + 已落地部分。K0/K1/K2 的只读适配、内存索引、检索/预算/埋点已实现（`src/lib/knowledge/`，默认关闭）；二期增量索引、派生缓存与生产刷新链路见 §3.8
 - 基线：`docs/kb-refactor-assessment.md`、`docs/kb-refactor-plan-a-design.md`
 - 方案 A 状态：P0 地基已完成并冻结在分支 `feat/kb-p0-foundation`（commit `4c22be6`），**不合并、不继续 P1**；与本文冲突处见 §10
 - 标注：**[事实]** 仓库可定位；**[推断]** 由代码/容量推导；**[建议]** 设计决策；**[待确认]** 需要用户拍板
@@ -12,7 +12,7 @@
 1. 现有知识资产各自为政：知识条目（`kimo_kb_entries`）、学习科目/知识点（`kimo_study_v1`）、SRS 卡片与复习日志（`kimo_study_cards_v1` / `kimo_srs_reviews_v1`）、Anki JSON（复用卡片结构）、Notion 页面（`notionId` + 备份同步）。它们有大量同构字段，却没有统一实体与关系。**[事实]**
 2. 当前 AI 注入是「全量拼接」：把所有条目各截 600 字、总长 6000 字塞进 system prompt，无排序、无查询相关性；条目一多就只覆盖前几条。**[事实]**（`src/lib/kb.ts:364-386`、`src/components/AIChat.tsx:3501-3515`、`src/lib/skills/knowledgeSkill.ts:4-13`）
 3. 建议引入单一 `KnowledgeEntity`（note / concept / card / collection / source）+ `KnowledgeEdge` + `ExternalRef`，把 KB、学习、卡片、Anki、Notion 映射为同一套实体与关系，复习状态作为卡片的字段而不是另一套数据。**[建议]**
-4. 检索走「关键词索引为主、标签/双链扩展为辅、向量可选但默认不启用」：CJK bigram 倒排 + BM25-lite + 字段权重，索引只驻内存、不落盘；向量在 5MB localStorage 约束下只对少量高价值条目启用。**[建议]**
+4. 检索走「关键词索引为主、标签/双链扩展为辅、向量可选但默认不启用」：CJK bigram 倒排 + BM25-lite + 字段权重；索引以内存为准，可选写入独立派生缓存（`kimo_kn_index_v1`，容量/版本校验，可随时删除，不含正文），见 §3.8；向量在 5MB localStorage 约束下只对少量高价值条目启用。**[建议 + 已实现]**
 5. 对 Agent 的暴露分两层：**显式上下文**（置顶/当前页/附件）必注入；**自动检索**按三档模式给不同预算；**工具**只在 deep 或用户明确「查找/整理」时使用，避免多一轮往返。**[建议]**
 6. 学习区、Anki、Notion 从「各自的数据所有者」降级为「视图 + 适配器」，唯一写入口是 knowledge store；FSRS-5 调度器保持纯函数不变。**[建议]**
 7. 迁移采用「只读适配 → 双写 → 读切换 → 停旧写 → 清理」五步，保留旧 key 与回滚导出；任何一步失败都可退回旧实现。**[建议]**
@@ -256,7 +256,8 @@ export interface ExternalRef {
 | `kimo_kn_entities_collection_v1` | collection 数组 | 科目/deck/文件夹 |
 | `kimo_kn_edges_v1` | 显式边（requires/same-as/derived-from） | 派生边不入库 |
 | `kimo_kn_reviews_v1` | 复习日志（环形/按时间裁剪） | 只追加 |
-| `kimo_kn_index_meta_v1` | `{rev, builtAt, entityCount}` | 索引不落盘，只记录版本 |
+| `kimo_kn_index_meta_v1` | `{rev, builtAt, entityCount}` | 索引元数据（设计目标态） |
+| `kimo_kn_index_v1` | `{v, docs:[id,hash,len], tokens}` | **已实现**的派生倒排缓存：不含正文，版本/哈希/容量任一不匹配即失效；≤1000 条且 ≤320k 字符才落盘，删除后自动重建 |
 | 旧 key | `kimo_kb_*`、`kimo_study_*` | 迁移期只读 + 双写，清理前保留 |
 
 **[建议] 容量预算（按 5MB / 约 2.5M 字符配额，UTF-16 计）**：总量 ≤ 2.3M 字符，其中实体 ≤ 1.6M、日志 ≤ 0.33M、边 ≤ 0.12M。推荐上限：约 500 条笔记/概念、1200 张卡、1500 条日志、1000 条显式边（见附录 C）。**[推断，需实测校准]**
@@ -272,7 +273,7 @@ export interface ExternalRef {
 | 层 | 内容 | 持久化 | 构建成本 | 用途 |
 |---|---|---|---|---|
 | L0 元数据 | `byId`、`collection→children`、`tag→ids`、`title→id` | 否 | O(n) | 跳转、过滤、双链解析 |
-| L1 关键词倒排 | CJK bigram + 拉丁词 + 数字；posting 带字段掩码 | 否 | O(总字符) | 主检索 |
+| L1 关键词倒排 | CJK bigram + 拉丁词 + 数字；posting 带字段掩码 | 派生缓存 `kimo_kn_index_v1`（可删；容量/版本校验，见 §3.8） | O(总字符)，增量 O(变化条目) | 主检索 |
 | L2 向量（可选） | 384 维 int8 量化，仅高价值条目 | 是（独立 key） | 模型推理，需 worker | 语义重排 |
 | L3 图扩展 | `wiki/requires/derived-from` 邻接 | 否 | O(边) | 一跳扩召回 |
 
@@ -353,7 +354,7 @@ export interface KnowledgeSearchResult {
 - 注入结构固定：`【知识片段】` + 每条 `- [k:id] 标题：snippet`，末尾 `---`；不重复标题与正文。
 - 去重：与对话附件、上一轮已注入片段做 `contentHash` 去重；同一 `collection` 超过 2 条时只保留最高分。
 - 预算打包：按分数降序装入，装不下即停，标记 `truncated`；不做「平均分配」。
-- 索引常驻内存：首次 `requestIdleCallback` 构建；写入后增量更新（标题/标签/正文分片）；`indexRev` 与 store rev 对齐。
+- 索引常驻内存：首次检索时懒构建（未做 idle 预构建）；写入后由 store 变更信号驱动增量重建（内容哈希未变的条目复用分词结果）；`indexRev` 与 store rev 对齐。
 - 目标（需实测）：1000 实体索引构建 ≤ 120ms；单次查询 ≤ 15ms；每次注入格式化 ≤ 2ms。**[推断目标]**
 - 检索失败降级：索引未就绪 → 仅标题/标签匹配；仍失败 → 不注入并返回 `degraded:"no-index"`，不阻塞对话。
 
@@ -366,6 +367,49 @@ export interface KnowledgeSearchResult {
 | 配额耗尽 | 拒写新实体并给出「导出/清理」入口；保留读与复习（复习写日志失败则只更新内存并提示） |
 | 索引内存超限 | 丢弃 body posting，只索引标题/标签；搜索时对候选集做正文扫描（≤30ms 预算） |
 | 日志超限 | 按时间裁剪最旧 20%，保留每卡最近 20 条 |
+
+### 3.8 已实现契约与刷新链路（二期）
+
+> 本节对齐当前代码，是评审与验收口径；与上文设计目标不一致处以此为准。
+
+**文件与职责**
+
+| 文件 | 职责 |
+|---|---|
+| `src/lib/knowledge/view.ts` | 只读装配四类数据（KB / 学习节点 / 卡片 / 记忆），不写 key |
+| `src/lib/knowledge/store.ts` | 内存快照 + 单调 `rev`；数据变更后自动刷新，`refreshKnowledgeStore()` 强制刷新并通知订阅者 |
+| `src/lib/knowledge/invalidate.ts` | `markKnowledgeDataChanged()` 变更信号，独立模块，避免数据层与 store 循环依赖 |
+| `src/lib/knowledge/index.ts` | 增量索引、派生缓存、BM25-lite 检索与 `stats` |
+| `src/lib/knowledge/retrieval.ts` | 模式预算、显式置顶、裁剪与埋点，默认关闭 |
+
+**索引与缓存**
+
+- 内容哈希：`title + tags + text` 做 FNV-1a；哈希未变的条目直接复用上次 `DocRecord`，只对新增/修改条目分词。
+- 缓存 key `kimo_kn_index_v1`，结构版本 `KNOWLEDGE_INDEX_CACHE_VERSION`（当前 3）；只存 `docs:[id,hash,len]` 与倒排表，不含正文，与用户数据 key 隔离，可随时删除。
+- 失效条件：版本不符、JSON 损坏、条目 id/数量/哈希与当前快照不一致、缓存超限、`localStorage` 不可用；条目 > 1000 或序列化 > 320k 字符时不读不写。
+- 内容未变化且缓存有效时跳过重写；配额写失败降级为纯内存，不影响检索。
+- 关闭开关（`kimo_knowledge_contract_v1`）时不建索引、不读写缓存、不返回内容。
+
+**生产刷新链路（本次补齐）**
+
+1. 生产写入口调用 `markKnowledgeDataChanged()`：`kb.ts#writeKbEntries` / 旧数据迁移、`study.ts#saveSubjects`、`srs.ts#saveCards`、`context/memory.ts#save`、`backupSync.ts` 恢复/合并写回。
+2. 下一次 `getKnowledgeSnapshot()` 发现 revision 变化 → 重新读取数据并递增 `rev`（无需整页刷新，也不改动任何 localStorage 用户数据）。
+3. `getKnowledgeIndex()` 发现 `rev` 变化 → 基于上一版 core 增量重建，只重算变化条目，并按需重写派生缓存。
+4. 设置页「统一知识」面板的「刷新」按钮改走 `refreshKnowledgeStore()`，与索引失效同一路径。
+
+> 边界：直接 `localStorage.setItem` 绕过上述写入口时不会触发自动刷新，需显式调用 `refreshKnowledgeStore()`；这是有意保留的可预期语义（不在存储层做隐式全量比对）。
+
+**检索返回值（已实现）**
+
+- `KnowledgeSearchOptions`：`sourceIds / kinds / tags / collectionId / limit`。
+- `KnowledgeHit`：`id / sourceId / kind / title / snippet / score / cite / updatedAt / why / matchedTokens`。
+- `KnowledgeBundle`：`policyVersion / mode / enabled / reason / items / citations / chars / truncated / indexRev / latencyMs / stats`。
+- `stats`：`queryTokens`、`hitReasons{explicit,title,tag,body}`、`truncation{matched,candidates,returned,droppedByLimit,droppedByBudget,trimmedItems,trimmedChars,budgetChars,usedChars,maxItemChars}`、`searchMs/latencyMs`、`index{rev,docs,tokens,source,reused,added,updated,removed,tokenizeMs,buildMs,cache{read,write,chars}}`。
+
+**验收**
+
+- `npm run lint / build / test` 全绿；`knowledgeRetrieval.test.ts` 覆盖增量复用、删除+新增、缓存命中/失效/容量/降级、显式 id 过滤、预算与埋点。
+- 同会话内 `saveKbEntry / createSubject / addCards / ingestUserMemory` 后直接检索即可命中，`stats.index.added/updated/removed` 反映增量，无需刷新页面。
 
 ---
 
@@ -567,6 +611,8 @@ export function knowledgeToolNames(mode: AgentMode): string[];
 ---
 
 ## 7. 分阶段计划
+
+> 进度：K0/K1/K2 的只读适配、内存索引与检索/埋点已落地（见 §3.8）；K3 起未开始。
 
 | 阶段 | 目标 | 交付物 | 依赖 | 验收 |
 |---|---|---|---|---|

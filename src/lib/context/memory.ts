@@ -8,6 +8,8 @@
  * 旧条目转为 superseded 并从检索中排除，避免新旧事实同时注入。
  */
 
+import { markKnowledgeDataChanged } from "../knowledge/invalidate";
+
 export type MemoryKind = "fact" | "preference" | "goal";
 export type MemoryScope = "user" | "conversation";
 
@@ -53,6 +55,7 @@ function save(items: MemoryItem[]): void {
       .sort((a, b) => b.updatedAt - a.updatedAt)
       .slice(0, MAX_ITEMS);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(trimmed));
+    markKnowledgeDataChanged();
   } catch {}
 }
 
