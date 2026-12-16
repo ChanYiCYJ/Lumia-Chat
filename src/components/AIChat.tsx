@@ -486,18 +486,13 @@ function CollapsibleBody({
         ref={scrollRef}
         className={
           "transition-[max-height] duration-[var(--dur-base)] ease-[cubic-bezier(.22,1,.36,1)] " +
-          (expanded && !clamped
-            ? // 展开后只让正文区域自己滚动；不再依赖整页/消息列表滚动，
-              // 也不会被外层 max-h + overflow-hidden 裁掉后半段。
-              "overflow-y-auto overscroll-contain [touch-action:pan-y] [-webkit-overflow-scrolling:touch]"
-            : "overflow-hidden")
+          (clamped ? "overflow-hidden" : "overflow-visible")
         }
         style={{
-          maxHeight: clamped
-            ? COLLAPSE_MAX_H
-            : expanded
-              ? "min(46dvh, 560px)"
-              : undefined,
+          // 展开后不再让正文自己滚动（否则与外层消息区形成嵌套滚动，
+          // 滚轮落在正文上只会滚内层，外层看似"滚不动/跳动"）；
+          // 统一交给外层消息区滚动，滚动只有一个scroll容器。
+          maxHeight: clamped ? COLLAPSE_MAX_H : undefined,
         }}
       >
         <div ref={innerRef}>{children}</div>
@@ -2944,7 +2939,10 @@ export function AIChat({
   const isNearBottom = () => {
     const el = msgListRef.current;
     if (!el) return true;
-    return el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+    // 沉浸模式消息区只有 ~300px 高，120px 阈值会把一次上滑仍判成"在底部"并强行拉回，
+    // 表现为滚不动/跳动；这里用更小的阈值，保证用户轻微上滑就能脱离自动跟随。
+    const threshold = live2dImmersive ? 16 : 120;
+    return el.scrollHeight - el.scrollTop - el.clientHeight < threshold;
   };
   // stick 的 ref 副本：让 autoScroll 回调保持稳定（不随 stick 重建），避免 focus effect 反复重绑定
   const stickRef = useRef(stick);
@@ -2962,10 +2960,10 @@ export function AIChat({
     // 用户回到底部附近时恢复自动跟随；离开底部则停止跟随。
     const near = isNearBottom();
     setStick((prev) => (prev === near ? prev : near));
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [live2dImmersive]);
   useEffect(() => {
-    // 手机沉浸只展示一条消息且不滚动：不做任何程序化滚动，避免卡片被推离可视区
-    if (live2dImmersive) return;
+    // 手机沉浸同样跟随到底部：最新消息超高时可在卡片区域内滚动，而不是被裁掉
     if (stick) autoScroll();
     // 学习卡片作为消息流的一部分：开始/揭晓/推进时同样跟随到底部，
     // 保证卡片展开后操作区仍在视野内（列表位置保持由 stick 控制）
@@ -2978,6 +2976,19 @@ export function AIChat({
     learning.revealed,
     live2dImmersive,
   ]);
+
+  // 手机沉浸：展开/收起全文、卡内容变化时高度会变，保持底部对齐（用户上滑阅读时不打扰）
+  useEffect(() => {
+    if (!live2dImmersive) return;
+    const el = msgListRef.current;
+    const content = el?.firstElementChild;
+    if (!el || !content || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      if (stickRef.current) autoScroll();
+    });
+    ro.observe(content);
+    return () => ro.disconnect();
+  }, [live2dImmersive, autoScroll]);
 
   // 手机键盘（依赖数组：autoScroll 稳定后只绑定一次，不再每次渲染重新绑定/解绑）
   useEffect(() => {
@@ -5273,21 +5284,24 @@ export function AIChat({
         <div className="pointer-events-none min-h-0 flex-1" aria-hidden />
       )}
 
-      {/* 消息区：只展示最新一条消息，按内容自适应高度且不滚动 */}
+      {/* 消息区：桌面为常规列表；手机沉浸只展示最新一条，但内容超高时可滚动
+          （不再用 overflow-hidden 裁掉正文），滚动只有一个容器，避免嵌套滚动 */}
       <div
+        ref={live2dImmersive ? msgListRef : null}
+        onScroll={live2dImmersive ? onScroll : undefined}
         className={
           "relative z-[var(--z-sticky)] min-h-0 " +
           (live2dImmersive
-            ? "shrink-0 max-h-[64dvh] overflow-hidden landscape:max-h-[60dvh]"
+            ? "no-scrollbar max-h-[64dvh] shrink overflow-y-auto overscroll-contain landscape:max-h-[60dvh]"
             : "flex-1")
         }
       >
         <div
-          ref={msgListRef}
+          ref={live2dImmersive ? null : msgListRef}
           onScroll={live2dImmersive ? undefined : onScroll}
           className={
             live2dImmersive
-              ? "overflow-hidden px-3 pb-2 pt-1"
+              ? "px-3 pb-2 pt-1"
               : "absolute inset-0 z-[var(--z-sticky)] overflow-y-auto"
           }
         >
