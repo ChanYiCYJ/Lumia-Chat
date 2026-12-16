@@ -11,7 +11,8 @@ import {
   type KnowledgeEntryKind,
   type KnowledgeSourceId,
 } from "../lib/knowledge/contract";
-import { btnSoft } from "./ui";
+import { retrieveKnowledge } from "../lib/knowledge/retrieval";
+import { btnSoft, inputCls } from "./ui";
 
 const KIND_LABEL: Record<KnowledgeEntryKind, string> = {
   note: "笔记",
@@ -33,7 +34,17 @@ const MAX_ROWS = 60;
 export function KnowledgeContractPanel() {
   const [view, setView] = useState(() => loadKnowledgeView());
   const [nonce, setNonce] = useState(0);
+  const [query, setQuery] = useState("");
+  const [sourceFilter, setSourceFilter] = useState<"all" | KnowledgeSourceId>("all");
   const warningPreview = useMemo(() => view.warnings.slice(0, 5), [view]);
+  const bundle = useMemo(() => {
+    if (!query.trim()) return null;
+    return retrieveKnowledge({
+      query,
+      sourceIds: sourceFilter === "all" ? undefined : [sourceFilter],
+      limit: 10,
+    });
+  }, [query, sourceFilter, view]);
 
   const refresh = () => {
     setView(loadKnowledgeView());
@@ -78,7 +89,71 @@ export function KnowledgeContractPanel() {
         </div>
       )}
 
-      {view.entries.length === 0 ? (
+      <div className="space-y-1.5">
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="检索统一知识（标题/标签/正文）"
+          aria-label="检索统一知识"
+          className={`${inputCls} min-h-8 text-xs`}
+        />
+        <div className="flex flex-wrap items-center gap-1">
+          {(["all", "kb", "study", "srs", "memory"] as const).map((id) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setSourceFilter(id)}
+              className={`rounded-full px-2 py-0.5 text-[10px] ${
+                sourceFilter === id
+                  ? "bg-accent-soft text-accent"
+                  : "bg-sunken text-fg-muted"
+              }`}
+            >
+              {id === "all" ? "全部来源" : KNOWLEDGE_SOURCES[id].label}
+            </button>
+          ))}
+        </div>
+        {bundle && (
+          <div className="space-y-1">
+            <p className="text-[10px] text-fg-muted">
+              命中 {bundle.items.length} 条 · {bundle.chars} 字符 ·{" "}
+              {bundle.latencyMs}ms
+              {bundle.truncated ? " · 已截断" : ""}
+            </p>
+            {bundle.items.length === 0 ? (
+              <p className="rounded-control bg-sunken p-2 text-[11px] text-fg-muted">
+                没有匹配结果。
+              </p>
+            ) : (
+              <ul className="max-h-48 space-y-1 overflow-y-auto rounded-control border border-line/60 p-1.5">
+                {bundle.items.map((hit) => (
+                  <li key={hit.id} className="rounded-control px-2 py-1 hover:bg-sunken">
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] ${SOURCE_BADGE[hit.sourceId]}`}
+                      >
+                        {KNOWLEDGE_SOURCES[hit.sourceId].label}
+                      </span>
+                      <span className="truncate text-xs font-medium text-fg">
+                        {hit.title}
+                      </span>
+                      <span className="ml-auto shrink-0 text-[10px] text-fg-muted">
+                        {hit.score.toFixed(2)}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 line-clamp-2 text-[11px] leading-relaxed text-fg-muted">
+                      {hit.snippet}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </div>
+
+      {!query.trim() &&
+        (view.entries.length === 0 ? (
         <p className="rounded-control bg-sunken p-3 text-xs text-fg-muted">
           暂无知识数据。先在知识库、学习区或对话中产生内容，再回来查看。
         </p>
@@ -118,9 +193,9 @@ export function KnowledgeContractPanel() {
             </li>
           ))}
         </ul>
-      )}
+      ))}
 
-      {view.entries.length > MAX_ROWS && (
+      {!query.trim() && view.entries.length > MAX_ROWS && (
         <p className="text-[11px] text-fg-muted">
           仅显示前 {MAX_ROWS} 条，共 {view.entries.length} 条。
         </p>
