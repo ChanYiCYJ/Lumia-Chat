@@ -27,6 +27,7 @@ import type { CharacterRecord } from "../lib/character/types";
 import type { Live2dStatus } from "../lib/live2dCore";
 import { switchCharacterForUi } from "../lib/live2dCharacterSwitch";
 import { CharacterProfile } from "./CharacterProfile";
+import { CharacterStudio } from "./CharacterStudio";
 import { chipCls, chipOff, chipOn, inputCls } from "./ui";
 
 export interface CharacterGalleryProps {
@@ -308,6 +309,8 @@ export function CharacterGallery({
   const [pendingDetailModel, setPendingDetailModel] = useState<string | null>(
     null,
   );
+  /** Character Studio 管理面板 */
+  const [studioOpen, setStudioOpen] = useState(false);
 
   // 打开角色页时把官方名册 / 自定义模型补进 CharacterStore；
   // 详情页与 switch_character 事务都只认这里的真实 CharacterRecord。
@@ -498,6 +501,14 @@ export function CharacterGallery({
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setStudioOpen(true)}
+              title="管理角色：创建、编辑、导入导出与版本"
+              className={chipCls + " shrink-0 " + chipOff}
+            >
+              管理
+            </button>
             <button
               type="button"
               onClick={onOpenLore}
@@ -830,6 +841,25 @@ export function CharacterGallery({
             onBack={closeDetail}
             onStartChat={() => {
               void startSelected();
+            }}
+          />
+        </>
+      )}
+
+      {studioOpen && (
+        <>
+          <button
+            type="button"
+            onClick={() => setStudioOpen(false)}
+            aria-label="关闭角色管理"
+            className="absolute inset-0 z-[var(--z-backdrop)] hidden bg-black/20 lg:block"
+          />
+          <CharacterStudio
+            sessionId={sessionId}
+            onClose={() => setStudioOpen(false)}
+            onChanged={() => {
+              const collection = loadCharacterCollection();
+              if (collection) setCharacters([...collection.characters]);
             }}
           />
         </>
