@@ -1,0 +1,28 @@
+[
+  {
+    "at": 1797445223706,
+    "eventType": "USER_MESSAGE",
+    "accepted": true,
+    "ignored": false,
+    "from": "idle",
+    "to": "listening",
+    "reason": "new-turn"
+  },
+  {
+    "at": 1797445223715,
+    "eventType": "THINKING_STARTED",
+    "accepted": true,
+    "ignored": false,
+    "from": "listening",
+    "to": "thinking"
+  },
+  {
+    "at": 1797445223736,
+    "eventType": "TASK_FAILED",
+    "accepted": true,
+    "ignored": false,
+    "from": "thinking",
+    "to": "error",
+    "reason": "failed"
+  }
+]

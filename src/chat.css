@@ -47,6 +47,36 @@ body {
   animation-delay: 0.32s;
 }
 
+/* ===== Live2D 对话页：语音胶囊进出场 =====
+   只做一次性的 180ms 淡入缩放 / 淡出，old message 平滑退场；
+   prefers-reduced-motion 由 index.css 的全局规则统一压缩。 */
+@keyframes kCapsuleIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes kCapsuleOut {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+}
+.k-capsule-in {
+  animation: kCapsuleIn 200ms var(--ease-soft, ease-out) both;
+}
+.k-capsule-out {
+  animation: kCapsuleOut 180ms ease-in both;
+}
+
 /* ===== 产物详情：面板内正文紧凑排版（全局 .markdown-body 为 18px 文章版式） ===== */
 .kimo-artifact .markdown-body {
   font-size: 13px;

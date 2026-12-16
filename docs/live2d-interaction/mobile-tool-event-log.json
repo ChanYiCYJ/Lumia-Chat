@@ -1,0 +1,77 @@
+[
+  {
+    "at": 1797445272652,
+    "eventType": "USER_MESSAGE",
+    "accepted": true,
+    "ignored": false,
+    "from": "idle",
+    "to": "listening",
+    "reason": "new-turn"
+  },
+  {
+    "at": 1797445272661,
+    "eventType": "THINKING_STARTED",
+    "accepted": true,
+    "ignored": false,
+    "from": "listening",
+    "to": "thinking"
+  },
+  {
+    "at": 1797445275182,
+    "eventType": "KNOWLEDGE_SEARCH_STARTED",
+    "accepted": true,
+    "ignored": false,
+    "from": "thinking",
+    "to": "retrieving"
+  },
+  {
+    "at": 1797445275184,
+    "eventType": "KNOWLEDGE_SEARCH_FINISHED",
+    "accepted": true,
+    "ignored": false,
+    "from": "retrieving",
+    "to": "thinking"
+  },
+  {
+    "at": 1797445277190,
+    "eventType": "TOOL_EXECUTION_STARTED",
+    "accepted": true,
+    "ignored": false,
+    "from": "thinking",
+    "to": "tool_executing"
+  },
+  {
+    "at": 1797445277191,
+    "eventType": "TOOL_EXECUTION_FINISHED",
+    "accepted": true,
+    "ignored": false,
+    "from": "tool_executing",
+    "to": "thinking"
+  },
+  {
+    "at": 1797445278857,
+    "eventType": "STREAM_STARTED",
+    "accepted": true,
+    "ignored": false,
+    "from": "thinking",
+    "to": "speaking"
+  },
+  {
+    "at": 1797445279982,
+    "eventType": "TASK_COMPLETED",
+    "accepted": true,
+    "ignored": false,
+    "from": "speaking",
+    "to": "success",
+    "reason": "completed"
+  },
+  {
+    "at": 1797445281658,
+    "eventType": "TASK_COMPLETED",
+    "accepted": true,
+    "ignored": false,
+    "from": "success",
+    "to": "idle",
+    "reason": "success-hold-ended"
+  }
+]

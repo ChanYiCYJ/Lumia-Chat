@@ -1,9 +1,14 @@
 // Live2D 运行时按需入口：真正的 PIXI / Cubism 实现放在 live2dCoreImpl.ts。
 // 空会话不打开 Live2D 舞台时不下载实现；状态订阅在本地镜像，面板打开后无缝接管。
 import type { Emotion } from "./live2d";
-import type { Live2dCoreState } from "./live2dCoreImpl";
+import type {
+  Live2dCoreState,
+  Live2dModelCapabilities,
+  Live2dModelViewport,
+} from "./live2dCoreImpl";
 
 export type { Live2dStatus, Live2dCoreState } from "./live2dCoreImpl";
+export type { Live2dModelCapabilities, Live2dModelViewport } from "./live2dCoreImpl";
 
 type Impl = typeof import("./live2dCoreImpl");
 
@@ -90,6 +95,16 @@ export function loadModel(name: string): Promise<void> {
 /** 是否已有可显示的模型帧（实现未就绪时为 false） */
 export function hasRenderedModel(): boolean {
   return impl?.hasRenderedModel() ?? false;
+}
+
+/** 模型在容器内的可视包围盒（归一化）；实现未就绪 / 型号未渲染时为 null */
+export function getModelViewport(): Live2dModelViewport | null {
+  return impl?.getModelViewport() ?? null;
+}
+
+/** 当前模型真实可用的动作 / 表情 / 情绪；实现未就绪时为 null */
+export function getModelCapabilities(): Live2dModelCapabilities | null {
+  return impl?.getModelCapabilities() ?? null;
 }
 
 export function attach(container: HTMLElement): void {

@@ -102,6 +102,8 @@ let busy = false;
 let availableParams: Set<string> | null = null;
 /** 当前模型自带动作名集合（settings.motions 的 key） */
 let motionNames: Set<string> | null = null;
+/** 当前模型自带表情文件（settings.expressions 的 name）；bestdori Cubism2 常为空 */
+let expressionNames: Set<string> | null = null;
 /** 当前模型基础（未缩放）尺寸：model.width 会随 scale 变化，直接用它算缩放会反馈漂移 */
 let modelBaseW = 1;
 let modelBaseH = 1; /** 模型本地边界顶部偏移（loadModel 时缓存一次——拖拽中模型播动作会改变 getLocalBounds，若每帧重算会让 model.y 跳动导致“一闪一闪”） */
@@ -943,6 +945,67 @@ export function hasRenderedModel(): boolean {
   return !!model;
 }
 
+/**
+ * 模型在容器内的可视包围盒（归一化 0~1，可能超出画布，由调用方钳制）。
+ * 只读、无副作用：思考胶囊按它算头部锚点，不固定屏幕坐标。
+ * 拿不到（模型未就绪/尺寸异常）时返回 null，由调用方走可配置默认锚点。
+ */
+export interface Live2dModelViewport {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly containerWidth: number;
+  readonly containerHeight: number;
+  readonly source: "model";
+}
+
+export function getModelViewport(): Live2dModelViewport | null {
+  if (!model || !attachedEl) return null;
+  const cw = attachedEl.clientWidth;
+  const ch = attachedEl.clientHeight;
+  if (!(cw > 0) || !(ch > 0)) return null;
+  try {
+    const b = model.getBounds ? model.getBounds() : null;
+    if (!b || !(b.width > 8) || !(b.height > 8)) return null;
+    return {
+      x: b.x / cw,
+      y: b.y / ch,
+      width: b.width / cw,
+      height: b.height / ch,
+      containerWidth: cw,
+      containerHeight: ch,
+      source: "model",
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** 当前模型真实可用的动作 / 表情 / 情绪（按模型资源裁剪，缺失的情绪不进入映射） */
+export interface Live2dModelCapabilities {
+  readonly modelName: string;
+  readonly motions: readonly string[];
+  readonly expressions: readonly string[];
+  readonly emotions: readonly Emotion[];
+}
+
+export function getModelCapabilities(): Live2dModelCapabilities | null {
+  if (!model) return null;
+  const motions = motionNames ? [...motionNames] : [];
+  const expressions = expressionNames ? [...expressionNames] : [];
+  const params = availableParams;
+  const emotions = (Object.keys(EMOTION_PRESETS) as Emotion[]).filter((emotion) => {
+    const preset = EMOTION_PRESETS[emotion];
+    const hasParam =
+      !params || Object.keys(preset.params).some((id) => params.has(id));
+    const hasMotion =
+      !!motionNames && (EMOTION_MOTIONS[emotion] || []).some((n) => motionNames!.has(n));
+    return hasParam || hasMotion;
+  });
+  return { modelName: state.modelName, motions, expressions, emotions };
+}
+
 /** 实际加载流程（loadModel 与上下文重建共用，后者需跳过上面的幂等早退） */
 async function startLoad(clean: string): Promise<void> {
   const loadId = ++modelLoadId;
@@ -985,6 +1048,7 @@ async function startLoad(clean: string): Promise<void> {
   }, MODEL_LOAD_TIMEOUT_MS);
   availableParams = null;
   motionNames = null;
+  expressionNames = null;
   stopAmbient();
   if (sequenceTimer) {
     clearTimeout(sequenceTimer);
@@ -1226,6 +1290,9 @@ async function startLoad(clean: string): Promise<void> {
 
     // 记录模型自带动作名（用于情感→动作播放的真实控制）
     motionNames = new Set(Object.keys(settings.motions));
+    expressionNames = new Set(
+      (settings.expressions || []).map((e: { name: string }) => e.name),
+    );
     // 后台预取常用动作文件（降低首次播放动作的网络延迟；低性能设备跳过）
     prefetchMotions(settings, motionNames);
     // 预取表情文件（如有），降低首次切换表情的网络延迟

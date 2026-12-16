@@ -180,8 +180,6 @@ import {
 import { KbPicker } from "./KbPicker";
 import { ChatPreferences } from "./ChatPreferences";
 import {
-  detectEmotion,
-  detectReplyEmotion,
   characterNameOf,
   LIVE2D_CHARACTERS,
   LIVE2D_MODEL_AUTO,
@@ -266,6 +264,14 @@ import type { AgentSettingsProps } from "./SettingsTab";
 import { useToast } from "../lib/toast";
 import { Live2DBackground } from "./Live2DBackground";
 import { ConsentPage } from "./ConsentPage";
+import { useCharacterInteraction } from "./character/useCharacterInteraction";
+import {
+  CharacterSpeechPanel,
+  ThoughtCapsule,
+  type CapsuleMessage,
+} from "./character/CharacterCapsules";
+import { useLive2dHeadAnchor } from "./character/useLive2dHeadAnchor";
+import { toolInteractionEvent } from "../lib/character/interaction";
 import { buildRecentMessages } from "../lib/context/messages";
 import {
   buildChoiceInstruction,
@@ -1040,46 +1046,9 @@ const SearchStatusLine = memo(function SearchStatusLine({
 });
 
 /**
- * 生成中的轻量占位：直接占用「AI 消息接下来要出现的位置」，
- * 与真实消息共用头像 + 内容列结构，首字到达时原地替换，不弹卡片、不遮罩。
+ * 生成中的轻量占位已由 Live2D 头部「思考胶囊」承担（真实状态机），
+ * 桌面端仍沿用 SearchStatusLine / ThinkingBlock，不再需要独立气泡组件。
  */
-const GeneratingBubble = memo(function GeneratingBubble({
-  avatar,
-  botName,
-  label,
-  compact,
-}: {
-  avatar?: string;
-  botName: string;
-  label: string;
-  compact?: boolean;
-}) {
-  return (
-    <div
-      className={`flex gap-3 ${compact ? "py-2" : "py-4 sm:pl-0"}`}
-      aria-live="polite"
-      aria-label={label}
-    >
-      {avatar && (
-        <img
-          src={avatar}
-          alt={botName}
-          className="mt-0.5 h-8 w-8 shrink-0 rounded-full object-cover ring-1 ring-line/60"
-        />
-      )}
-      <div className="flex min-w-0 flex-1 flex-col gap-1 pt-1.5">
-        <span className="flex items-center gap-1.5 text-fg-muted">
-          <span className="typing-dot" />
-          <span className="typing-dot" />
-          <span className="typing-dot" />
-        </span>
-        <span className="text-xs leading-4 text-fg-faint">
-          {label}
-        </span>
-      </div>
-    </div>
-  );
-});
 
 export interface BotItem {
   id: number;
@@ -1877,6 +1846,11 @@ export function AIChat({
   useEffect(() => {
     if (!live2dImmersive) setImmersiveFocus(false);
   }, [live2dImmersive]);
+  /** 沉浸页主视觉容器：思考胶囊按它的实际尺寸 + 模型包围盒算头部锚点 */
+  const characterAreaRef = useRef<HTMLDivElement>(null);
+  /** 交互状态机 + Phase 5 表情引擎（真实 Agent 事件驱动，见 character/interaction） */
+  const interaction = useCharacterInteraction(l2dEnabled);
+  const thoughtAnchor = useLive2dHeadAnchor(characterAreaRef, live2dImmersive);
   // 加载失败/无 WebGL 时，错误态提供“仅文字对话”出口，保证对话主路径不被角色阻断
   useEffect(() => {
     const onTextOnly = () => setLive2dOn(false);
@@ -3056,7 +3030,7 @@ export function AIChat({
         prepareSpeaking();
         applyActionCommands(text);
         const te = parseEmotionTag(text);
-        applyL2dModelEmotion(te || detectReplyEmotion(text));
+        if (te) applyL2dModelEmotion(te);
       }
       const vol = ttsVolumeValue(ttsVolume);
       const thirdPartyUrl = loadTtsAudioUrl();
@@ -3383,6 +3357,8 @@ export function AIChat({
       : undefined;
     const userMessageId = previousUser?.id || newId("msg");
     const turn = createTurn(pageId, { userMessageId });
+    /** 本轮交互状态：用户消息是唯一的新轮起点（事件驱动，不做关键词推断） */
+    if (l2dEnabled) interaction.dispatch({ type: "USER_MESSAGE", turnId: turn.turnId });
     const user: Message = {
       role: "user" as const,
       content: t,
@@ -3483,29 +3459,6 @@ export function AIChat({
     setKbAttachments([]);
     setLoading(true);
     setGeneratingId(activeId);
-    // Live2D 预判：先按用户消息情绪做出反应（听到你开心/难过就相应表情）；中性时按消息类型随机回应
-    if (l2dEnabled) {
-      const reacted = detectEmotion(t);
-      if (reacted === "neutral") {
-        // 按用户消息类型多样化预判：问句→思考/惊讶，感叹→开心/惊讶，短消息→眨眼/害羞，长消息→思考
-        const hasQ =
-          /[?？]/.test(t) || /什么|怎么|如何|为什么|哪|谁|能不能/i.test(t);
-        const hasExcl = /[!！]/.test(t) || /哈哈|哇|天哪|太/i.test(t);
-        const isShort = t.length <= 5;
-        const responses: Emotion[] = hasQ
-          ? ["thinking", "thinking", "surprised", "thinking"]
-          : hasExcl
-            ? ["happy", "surprised", "happy", "wink"]
-            : isShort
-              ? ["wink", "shy", "surprised", "thinking"]
-              : ["thinking", "thinking", "wink", "shy", "surprised", "happy"];
-        applyL2dEmotion(
-          responses[Math.floor(Math.random() * responses.length)],
-        );
-      } else {
-        applyL2dEmotion(reacted);
-      }
-    }
     setStick(true);
     if (!hasCustom) {
       setCooldown(effCfg.cooldown || 60);
@@ -3527,12 +3480,27 @@ export function AIChat({
     const urlMatch = t.match(/https?:\/\/[^\s，,。]+/);
     if (urlMatch) {
       setSearching(true);
+      if (l2dEnabled) {
+        interaction.dispatch({
+          type: "WEB_SEARCH_STARTED",
+          taskId: `${turn.turnId}-url`,
+          detail: urlMatch[0].slice(0, 60),
+          turnId: turn.turnId,
+        });
+      }
       try {
         const pageText = await fetchWebpage(urlMatch[0]);
         if (pageText) web = "网页 " + urlMatch[0] + " 的内容：\n" + pageText;
       } catch {
       } finally {
         setSearching(false);
+        if (l2dEnabled) {
+          interaction.dispatch({
+            type: "WEB_SEARCH_FINISHED",
+            taskId: `${turn.turnId}-url`,
+            turnId: turn.turnId,
+          });
+        }
       }
     }
     // 前端主动分段搜索（fast/auto）：不再依赖 AI 发 [SEARCH:] 标记
@@ -3558,16 +3526,38 @@ export function AIChat({
     // 搜索状态协调：预搜索 / auto 重答可能并行运行，用操作计数统一管理 searching/searchPlan，
     // 解决「预搜索 finally 提前清掉重答中的『正在搜索…』」的状态竞态
     let activeSearchOps = 0;
-    const beginSearchOp = () => {
+    /** 每次真实搜索操作的 id（并发栈）：结束事件按 id 配对，乱序也不会清错状态 */
+    const searchOpIds: string[] = [];
+    let searchOpSeq = 0;
+    const beginSearchOp = (detail?: string) => {
       activeSearchOps++;
       setSearching(true);
       setSearchPlan({ stage: "thinking" });
+      if (l2dEnabled) {
+        searchOpSeq += 1;
+        const taskId = `${turn.turnId}-web-${searchOpSeq}`;
+        searchOpIds.push(taskId);
+        interaction.dispatch({
+          type: "WEB_SEARCH_STARTED",
+          taskId,
+          ...(detail ? { detail } : {}),
+          turnId: turn.turnId,
+        });
+      }
     };
     const endSearchOp = () => {
       activeSearchOps--;
       if (activeSearchOps <= 0) {
         setSearching(false);
         setSearchPlan(null);
+      }
+      const taskId = searchOpIds.pop();
+      if (l2dEnabled && taskId) {
+        interaction.dispatch({
+          type: "WEB_SEARCH_FINISHED",
+          taskId,
+          turnId: turn.turnId,
+        });
       }
     };
     if (!browseAgentOn && !urlMatch && isInfoQuery && legacyDepth === "D2") {
@@ -3602,7 +3592,15 @@ export function AIChat({
     // 流式：始终只保留一条正在增长的 assistant 消息（替换上一条）
     // 性能优化：高频 chunk 经 rAF 节流合并（同一帧多次更新只渲一次；低性能设备刷写间隔更长），
     // 避免每个 chunk 都触发整树重渲染 + Markdown 高亮拖垮主线程
+    let streamStarted = false;
     const upsertAssistant = createStreamThrottle((content: string) => {
+      // 首个正文 token 到达：生成真正开始，思考状态必须退出（真实事件，不靠定时器）
+      if (!streamStarted && content.trim() && !failed) {
+        streamStarted = true;
+        if (l2dEnabled) {
+          interaction.dispatch({ type: "STREAM_STARTED", turnId: turn.turnId });
+        }
+      }
       // 正文已开始：思考状态行让位（耗时仍在轮次结束时记录）
       if (thinkRef.current.visible) {
         thinkRef.current.visible = false;
@@ -3741,6 +3739,12 @@ export function AIChat({
     let runnerApi: typeof import("../lib/agent/piRunner") | undefined;
     try {
       beginStreaming();
+      if (l2dEnabled) {
+        interaction.dispatch({
+          type: "THINKING_STARTED",
+          turnId: turn.turnId,
+        });
+      }
       if (nativeEnabled) {
         // 首次走原生工具通道时才下载 pi-agent-core / 插件 / checkpoint
         const [runner, tools, checkpointApi] = await Promise.all([
@@ -3873,8 +3877,17 @@ export function AIChat({
             // 学习类工具：卡片先以「生成中」出现，结束后原地填充
             const pendingCard = pendingCardForTool(info.toolName, info.args);
             if (pendingCard) pushStudyCard(pendingCard);
-            // 角色反馈：正在调用工具（思考态），回复结束会按最终内容重新表情
-            if (l2dEnabled) applyL2dEmotion("thinking");
+            // 角色反馈：工具生命周期是真实事件，直接驱动交互状态与表情
+            if (l2dEnabled) {
+              interaction.dispatch(
+                toolInteractionEvent("start", {
+                  toolName: info.toolName,
+                  taskId: info.toolCallId,
+                  detail: detail || info.toolName,
+                  turnId: turn.turnId,
+                }),
+              );
+            }
           },
           onToolEnd: (info) => {
             // P1 Shadow：只采集「连续失败 / 空结果」信号，不影响工具处理
@@ -3895,6 +3908,19 @@ export function AIChat({
                   : tc,
               ),
             );
+            if (l2dEnabled) {
+              interaction.dispatch(
+                toolInteractionEvent("finish", {
+                  toolName: info.toolName,
+                  taskId: info.toolCallId,
+                  ok: !info.isError,
+                  ...(info.isError
+                    ? { message: errorFromToolResult(info.result) }
+                    : {}),
+                  turnId: turn.turnId,
+                }),
+              );
+            }
             if (!isStudyCardTool(info.toolName)) return;
             if (info.isError) {
               settleStudyCard(null, errorFromToolResult(info.result));
@@ -4007,7 +4033,7 @@ export function AIChat({
         return;
       }
       // 失败时角色先做一次失落的真实反馈（不打断错误文案展示）
-      if (l2dEnabled) applyL2dEmotion("sad");
+      // 表情由交互状态机的 TASK_FAILED → reply.error 统一驱动，这里不再重复设置
       // 违规/敏感内容被模型或网关拒绝（400/403 内容策略）→ 友好兜底，不显示"错误：…"红字
       if (isContentBlocked(e)) {
         reply =
@@ -4025,6 +4051,27 @@ export function AIChat({
       endStreaming();
       setLoading(false);
       setGeneratingId(null);
+      // 轮次收尾只认真实结果：取消 / 失败 / 完成三选一，确保不会停在思考态
+      if (l2dEnabled) {
+        if (ctrl.signal.aborted) {
+          interaction.dispatch({
+            type: "TASK_CANCELLED",
+            reason: "user-abort",
+            turnId: turn.turnId,
+          });
+        } else if (failed) {
+          interaction.dispatch({
+            type: "TASK_FAILED",
+            message: reply,
+            turnId: turn.turnId,
+          });
+        } else {
+          interaction.dispatch({
+            type: "TASK_COMPLETED",
+            turnId: turn.turnId,
+          });
+        }
+      }
     }
     // Live2D 化身：AI 控制表情（[表情:xxx] 标签优先；无标签则按回复的表演提示推断）
     // 标签一律从显示文本剥离（含方括号/中文括号），Live2D 关闭时也隐藏，避免露出明文
@@ -4033,9 +4080,7 @@ export function AIChat({
     // 让角色实时表演参数级动作（精细控制，超出 9 种情绪标签的表达范围）
     if (l2dEnabled) applyActionCommands(reply);
     const cleanReply = stripEmotionTag(reply);
-    if (l2dEnabled) {
-      applyL2dEmotion(tagEmotion || detectReplyEmotion(cleanReply));
-    }
+    if (l2dEnabled && tagEmotion) applyL2dEmotion(tagEmotion);
     reply = cleanReply;
     // 先让节流器把 latest 固化为最终文本（防止残留帧写入半截内容），
     // 再统一补写失败标记，确保错误状态与最终文本一致。
@@ -4987,18 +5032,37 @@ export function AIChat({
     "grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-control text-fg-muted transition duration-[var(--dur-quick)] ease-out hover:bg-sunken hover:text-fg active:bg-line/60";
 
   const lastMsg = messages[messages.length - 1];
-  /** AI 回复首个字到达前：在消息位置显示轻量生成态，而不是独立 Loading 卡 */
-  const showGenerating =
-    loading &&
-    generatingId === activeId &&
-    !(lastMsg?.role === "assistant" && lastMsg.content.trim());
-  const generatingLabel = (() => {
-    if (searchPlan || searching) return "正在检索资料…";
-    const act = liveActivities[liveActivities.length - 1];
-    if (act?.label)
-      return `${act.label}${act.detail ? ` ${act.detail}` : ""}`;
-    return streaming ? "正在生成…" : "正在思考…";
+
+  /** 沉浸页语音胶囊只承载最新一条消息（真实消息，不做任何伪造） */
+  const latestForCapsule = lastMsg;
+  const capsuleIndex = messages.length - 1;
+  const capsuleMessage: CapsuleMessage | null = (() => {
+    if (!latestForCapsule) return null;
+    if (latestForCapsule.role === "assistant") {
+      if (!latestForCapsule.content.trim() && !latestForCapsule.error) return null;
+      return {
+        id: latestForCapsule.id,
+        role: "assistant",
+        content: latestForCapsule.content,
+        error: latestForCapsule.error,
+        errorKind: latestForCapsule.errorKind,
+      };
+    }
+    return {
+      id: latestForCapsule.id,
+      role: "user",
+      content: latestForCapsule.content,
+    };
   })();
+  const capsuleStreaming =
+    streaming &&
+    generatingId === activeId &&
+    latestForCapsule?.role === "assistant" &&
+    !latestForCapsule.error;
+  const capsuleChoices =
+    pendingChoiceForUi && latestForCapsule?.role === "assistant"
+      ? pendingChoiceForUi.options
+      : undefined;
 
   const chatBody = (
     <div
@@ -5009,8 +5073,21 @@ export function AIChat({
     >
       {/* 手机沉浸：Live2D 铺满整个页面作为背景层，消息与卡片浮在其前方、自然遮挡下半身 */}
       {live2dImmersive && (
-        <div className="absolute inset-0 z-[var(--z-base)] overflow-hidden">
+        <div ref={characterAreaRef} className="absolute inset-0 z-[var(--z-base)] overflow-hidden">
           <Live2DBackground />
+          {/* 思考胶囊：头部锚点来自模型包围盒（随位置/缩放/画布/DPR 重算），不写死屏幕坐标 */}
+          <ThoughtCapsule
+            state={interaction.state}
+            detail={interaction.detail}
+            anchor={thoughtAnchor}
+            errorMessage={
+              lastMsg?.role === "assistant" && lastMsg.error
+                ? null
+                : interaction.snapshot.error
+            }
+            onRetry={() => retryAssistant(messages.length - 1)}
+            hidden={immersiveFocus}
+          />
         </div>
       )}
       {/* 顶栏：菜单 / 品牌 / Agent 入口（无硬边框，随内容自然过渡） */}
@@ -5409,18 +5486,50 @@ export function AIChat({
                       <div className="py-8 text-center text-xs text-fg-muted">
                         正在加载消息…
                       </div>
+                    ) : live2dImmersive ? (
+                      /* 手机沉浸：语音胶囊只承载最新一条；生成中由头部思考胶囊表达 */
+                      learning.status === "idle" && (
+                        <CharacterSpeechPanel
+                          message={capsuleMessage}
+                          streaming={capsuleStreaming}
+                          ttsOn={ttsOn}
+                          speaking={speakingIdx === capsuleIndex}
+                          busy={loading}
+                          choiceOptions={capsuleChoices}
+                          onChooseOption={(optionId) => void send(optionId)}
+                          onSpeak={
+                            capsuleMessage
+                              ? () =>
+                                  playTTS(
+                                    capsuleMessage.content,
+                                    capsuleIndex,
+                                  )
+                              : undefined
+                          }
+                          onRetry={() => retryAssistant(capsuleIndex)}
+                          footer={
+                            latestForCapsule?.role === "assistant" &&
+                            latestForCapsule.studyCards?.length ? (
+                              <div className="mt-2 space-y-2">
+                                {latestForCapsule.studyCards.map((c, ci) => (
+                                  <StudyChatCard
+                                    key={`${c.kind}-${c.subjectId || ""}-${c.nodeId || ""}-${ci}`}
+                                    card={c}
+                                    busy={loading}
+                                    sessionId={activeId}
+                                    onAsk={handleStudyAsk}
+                                    onOpen={handleOpenStudy}
+                                  />
+                                ))}
+                              </div>
+                            ) : undefined
+                          }
+                        />
+                      )
                     ) : (
                       messages.length > 0 &&
-                      !(live2dImmersive && showGenerating) &&
-                      (live2dImmersive
-                        ? learning.status === "idle"
-                          ? messages.slice(-1)
-                          : []
-                        : messages
-                      ).map((m, idx) => {
-                        const i = live2dImmersive
-                          ? messages.length - 1
-                          : idx;
+                      messages.map((m, idx) => {
+                        const i = idx;
                         const isStreamingThis =
                           streaming &&
                           i === messages.length - 1 &&
@@ -5431,7 +5540,7 @@ export function AIChat({
                             : undefined;
                         return (
                           <MessageItem
-                            key={live2dImmersive ? `latest-${i}` : i}
+                            key={i}
                             m={m}
                             index={i}
                             isStreamingMsg={
@@ -5451,8 +5560,8 @@ export function AIChat({
                             busy={loading}
                             onStudyAsk={handleStudyAsk}
                             onOpenStudy={handleOpenStudy}
-                            collapsible={live2dImmersive}
-                            bubble={live2dImmersive}
+                            collapsible={false}
+                            bubble={false}
                             onRetry={retryAssistant}
                             onOpenSettings={openSettingsPage}
                             thinkingMs={cachedThinkMs}
@@ -5474,19 +5583,8 @@ export function AIChat({
                             }
                           />
                         );
-                      }))}
-                    {/* 手机沉浸：只展示最新一条消息；生成态在消息原位显示，首字到达即替换 */}
-
-                    {live2dImmersive &&
-                      showGenerating &&
-                      learning.status === "idle" && (
-                        <GeneratingBubble
-                          avatar={avatar}
-                          botName={config.botName || "AI"}
-                          label={generatingLabel}
-                          compact
-                        />
-                      )}
+                      })
+                    )}
                     {/* 思考先到、正文未到：只给一行「正在思考…」，不展示模型原文 */}
                     {!live2dImmersive &&
                       liveThinking &&
