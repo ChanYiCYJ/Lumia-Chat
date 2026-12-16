@@ -9,7 +9,12 @@ import {
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Artifact, ArtifactKind } from "../lib/artifacts";
-import { artifactKindLabel, artifactUrl } from "../lib/artifacts";
+import {
+  artifactKindLabel,
+  artifactUrl,
+  isHttpUrl,
+  previewEmbedUrl,
+} from "../lib/artifacts";
 
 /** 产物类型图标（列表/详情共用，尺寸由 className 控制） */
 export function ArtifactKindIcon({
@@ -211,6 +216,10 @@ export const ArtifactDetail = memo(function ArtifactDetail({
   const hasText = !!artifact.content.trim();
   /** 网页产物可打开的地址（原网页 / 阅读模式切换） */
   const pageUrl = artifactUrl(artifact);
+  /** 可外链打开的地址：只认绝对 http(s)，挡掉 javascript: / data: 等协议 */
+  const openUrl = isHttpUrl(pageUrl) ? pageUrl : "";
+  /** 可在 iframe 内嵌预览的地址：必须是跨源公网地址，否则回退「打开原网页」 */
+  const embedUrl = previewEmbedUrl(artifact);
   /** 网页产物视图：read=抓取正文，web=嵌入原网页 */
   const [view, setView] = useState<"read" | "web">("read");
   const [copied, setCopied] = useState(false);
@@ -288,11 +297,11 @@ export const ArtifactDetail = memo(function ArtifactDetail({
       disabled: busy,
     });
   }
-  if (pageUrl) {
+  if (openUrl) {
     menuItems.push({
       label: "打开原网页",
       onSelect: () =>
-        window.open(pageUrl, "_blank", "noopener,noreferrer"),
+        window.open(openUrl, "_blank", "noopener,noreferrer"),
     });
   }
   if (onDelete) {
@@ -392,7 +401,7 @@ export const ArtifactDetail = memo(function ArtifactDetail({
 
       <div
         className={
-          view === "web" && artifact.kind === "web" && pageUrl
+          view === "web" && artifact.kind === "web" && embedUrl
             ? "flex-1 px-3 pb-5 pt-4"
             : "kimo-artifact mx-auto w-full max-w-[70ch] flex-1 px-4 pb-10 pt-5 sm:px-6"
         }
@@ -404,29 +413,30 @@ export const ArtifactDetail = memo(function ArtifactDetail({
           </h1>
           <p className="mt-1.5 text-[10.5px] text-fg-muted">{meta}</p>
 
-          {/* 网页产物：阅读 / 原网页（纯文字切换，不再套卡片） */}
-          {artifact.kind === "web" && pageUrl && (
+          {/* 网页产物：阅读 / 原网页（仅有可沙箱内嵌的地址时才提供预览） */}
+          {artifact.kind === "web" && (embedUrl || openUrl) && (
             <div className="mt-3 flex items-center gap-3 text-[11.5px]">
-              {(
-                [
-                  ["read", "阅读"],
-                  ["web", "原网页"],
-                ] as const
-              ).map(([k, label]) => (
-                <button
-                  key={k}
-                  type="button"
-                  onClick={() => setView(k)}
-                  className={
-                    "cursor-pointer pb-0.5 transition " +
-                    (view === k
-                      ? "border-b border-fg font-medium text-fg"
-                      : "text-fg-muted hover:text-fg")
-                  }
-                >
-                  {label}
-                </button>
-              ))}
+              {embedUrl &&
+                (
+                  [
+                    ["read", "阅读"],
+                    ["web", "原网页"],
+                  ] as const
+                ).map(([k, label]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setView(k)}
+                    className={
+                      "cursor-pointer pb-0.5 transition " +
+                      (view === k
+                        ? "border-b border-fg font-medium text-fg"
+                        : "text-fg-muted hover:text-fg")
+                    }
+                  >
+                    {label}
+                  </button>
+                ))}
               <span className="min-w-0 flex-1 truncate text-right text-[10px] text-fg-muted">
                 {hostOf(pageUrl)}
               </span>
@@ -434,18 +444,29 @@ export const ArtifactDetail = memo(function ArtifactDetail({
           )}
         </header>
 
-        {view === "web" && artifact.kind === "web" && pageUrl ? (
+        {view === "web" && artifact.kind === "web" && embedUrl ? (
           <div className="flex flex-col gap-1.5">
+            {/*
+              安全约束（改动前请先读）：
+              1. sandbox 绝不授予 allow-same-origin —— 与 allow-scripts 同时开启时，
+                 同源内容可摘掉自身 sandbox 并直读父页 localStorage（模型 Key / Notion Token）。
+                 去掉后跨源页面是不透明来源：拿不到 Cookie / localStorage / parent.document。
+              2. 不授予 allow-popups / allow-top-navigation，避免预览页劫持宿主窗口。
+              3. allow 显式关掉强能力（摄像头 / 麦克风 / 定位 / 支付 / USB 等）。
+              4. src 由 previewEmbedUrl 兜底：只放行跨源公网 http(s)，同源与内网一律不内嵌。
+            */}
             <iframe
-              src={pageUrl}
+              src={embedUrl}
               title={artifact.title || "网页预览"}
-              sandbox="allow-scripts allow-same-origin allow-popups allow-forms"
+              sandbox="allow-scripts allow-forms"
+              allow="camera 'none'; microphone 'none'; geolocation 'none'; payment 'none'; usb 'none'; display-capture 'none'; serial 'none'; midi 'none'; hid 'none'; bluetooth 'none'"
               referrerPolicy="no-referrer"
+              loading="lazy"
               className="h-[62vh] min-h-[360px] w-full rounded-control border border-line bg-white"
             />
             <p className="px-0.5 text-[10px] leading-relaxed text-fg-muted">
-              若预览区空白或提示拒绝连接，说明该站点禁止被嵌入，请从右上角
-              ⋯ 菜单打开原网页。
+              预览在独立沙箱中运行：不共享本站登录态与存储，站点若禁止被嵌入会显示空白。
+              需要完整功能请从右上角 ⋯ 菜单打开原网页。
             </p>
           </div>
         ) : artifact.kind === "image" && images.length > 0 ? (

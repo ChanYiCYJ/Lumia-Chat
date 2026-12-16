@@ -14,6 +14,7 @@
  * 本模块提供 `migrateArtifactsFromSearchCache` 幂等回填历史 View 文章。
  */
 
+import { isProxyableUrl } from "./proxyGuard";
 import { notifyStorageError } from "./storageGuard";
 
 export type ArtifactKind =
@@ -188,6 +189,49 @@ export function artifactSummary(artifact: Artifact, max = 96): string {
 export function artifactUrl(artifact: Artifact): string {
   if (artifact.url) return artifact.url;
   return artifact.sources?.find((s) => !!s.url)?.url || "";
+}
+
+/** 是否为绝对 http(s) 地址（挡住 javascript: / data: / 相对路径等外链） */
+export function isHttpUrl(raw: string): boolean {
+  try {
+    const u = new URL(raw);
+    return u.protocol === "http:" || u.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 网页产物「内嵌预览」可用的地址；不满足条件返回空串，由调用方回退到「打开原网页」。
+ * ------------------------------------------------------------------
+ * 内嵌 iframe 的安全前提：它必须永远是跨源的不透明来源。
+ * 一旦 src 与主站同源（产物 url 由 Agent / 搜索结果给出，可被提示词注入影响），
+ * sandbox 内的脚本就与宿主同源，能读 localStorage 里的模型 Key / Notion Token、
+ * 能拿 parent.document，也能把自身 sandbox 属性摘掉 —— 等于把宿主页面交给第三方 HTML。
+ * 因此这里只放行：绝对 http(s)、非主站同源、非本机/内网（防借预览探测内网服务）。
+ */
+export function previewEmbedUrl(
+  artifact: Artifact,
+  appOrigin?: string,
+): string {
+  const raw = artifactUrl(artifact);
+  if (!raw || !isProxyableUrl(raw)) return "";
+  const origin =
+    appOrigin ?? (typeof window !== "undefined" ? window.location.origin : "");
+  try {
+    const u = new URL(raw);
+    // 主站来源可解析时做同源判定；壳里 file:// 等来源是 "null"，无法比较，
+    // 但此时 http(s) 目标本来就不是同源，直接放行（不影响打包后的预览）。
+    let sameOrigin = false;
+    try {
+      sameOrigin = !!origin && u.origin === new URL(origin).origin;
+    } catch {
+      sameOrigin = false;
+    }
+    return sameOrigin ? "" : u.toString();
+  } catch {
+    return "";
+  }
 }
 
 function uid(): string {
