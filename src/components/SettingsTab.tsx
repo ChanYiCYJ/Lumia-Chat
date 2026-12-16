@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 import type { ChangeEvent, ReactNode } from "react";
 import {
   loadTtsAudioUrl,
@@ -14,8 +14,18 @@ import { LocalApiForm } from "./LocalApiForm";
 import { NotionForm } from "./NotionForm";
 import { McpSettings } from "./McpSettings";
 import { PluginsPanel } from "./PluginsPage";
+import {
+  isKnowledgeContractEnabled,
+  setKnowledgeContractEnabled,
+} from "../lib/knowledge/flag";
 import { NotionIcon, SegmentedControl, btnSoft, inputCls } from "./ui";
 import type { KnowledgeStoreMode } from "../lib/kbStore";
+
+/** 实验视图按需加载：默认关闭时不进入设置页 chunk */
+const KnowledgeContractPanel = lazy(async () => {
+  const mod = await import("./KnowledgeContractPanel");
+  return { default: mod.KnowledgeContractPanel };
+});
 
 /** 设置页是否展示「MCP 服务」与「插件与集成」卡片：当前按需求隐藏，实现保留 */
 const SHOW_INTEGRATIONS = false;
@@ -304,6 +314,10 @@ export function SettingsTab({
   const [ttsAudioUrl, setTtsAudioUrl] = useState(() => loadTtsAudioUrl());
   /** 搜索专用 Key（与模型 Key 分离；留空复用模型 Key） */
   const [searchApiKey, setSearchApiKey] = useState(() => loadSearchApiKey());
+  // 统一知识视图（实验，默认关闭）：只读聚合，开关状态独立存储
+  const [knowledgeContractOn, setKnowledgeContractOn] = useState(() =>
+    isKnowledgeContractEnabled(),
+  );
   // Notion 接入卡：单输入，无折叠
   /** 搜索模式说明文案 */
   const searchModeDesc =
@@ -349,6 +363,29 @@ export function SettingsTab({
               粘贴到上方即可。数据自动同步，密钥只保存在本机。
             </span>
           </p>
+        </Section>
+
+        {/* 统一知识视图：只读聚合知识库/学习/复习卡/长期记忆；默认关闭 */}
+        <Section title="统一知识视图（实验）" icon="source">
+          <Toggle
+            on={knowledgeContractOn}
+            onClick={() => {
+              const next = !knowledgeContractOn;
+              setKnowledgeContractOn(next);
+              setKnowledgeContractEnabled(next);
+            }}
+            label="启用统一知识视图"
+            sub="只读聚合知识库、学习节点、复习卡与长期记忆；不改现有存储，关闭后完全回退"
+          />
+          {knowledgeContractOn && (
+            <Suspense
+              fallback={
+                <p className="text-[11px] text-fg-muted">正在加载统一知识视图…</p>
+              }
+            >
+              <KnowledgeContractPanel />
+            </Suspense>
+          )}
         </Section>
 
         {/* 头像：默认不展示；可上传图片或粘贴图片地址，仅保存在本机 */}
