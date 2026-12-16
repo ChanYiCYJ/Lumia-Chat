@@ -167,6 +167,8 @@ import {
 import { runAgentTurn } from "../lib/agent/piRunner";
 import {
   completeShadow,
+  decideTurnPolicy,
+  isOrchestratorV2Enabled,
   looksEmptyResult,
   planShadow,
   toContextTrace,
@@ -3581,6 +3583,15 @@ export function AIChat({
       followUp: /继续|接着|还有吗|再查|再搜/.test(t),
       webAllowed: searchMode !== "fast",
     });
+    // P2：执行策略接管预算与工具下发（kimo_orchestrator_v2="0" 时回滚到旧路径）
+    const executionPolicy = isOrchestratorV2Enabled()
+      ? decideTurnPolicy({
+          mode: searchMode,
+          webEnabled: searchMode !== "fast",
+          text: t,
+          depth: shadowPlan.depth,
+        })
+      : undefined;
     // 原生工具调用通道（pi-agent-core）：默认开启，模型不支持 tools 时自动回退旧 [TAG:] 通道
     const msgIdx = opts?.retry ? history.length : messages.length + 1;
     const nativeEnabled =
@@ -3651,12 +3662,14 @@ export function AIChat({
           history: historyMsgs,
           userText,
           signal: ctrl.signal,
+          policy: executionPolicy,
           onUsage: setAgentUsage,
           toolContext: {
             pageId,
             sessionId: activeId,
             mode: searchMode,
             webEnabled: searchMode !== "fast",
+            policy: executionPolicy?.tools,
             notionToken: hasNotionCfg() ? loadNotionCfg().token : undefined,
             notionDbId: loadNotionDbId() || undefined,
             openPanel: (tab, artifactId, force) => {

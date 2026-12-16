@@ -18,6 +18,7 @@ import {
 } from "./piLlm";
 import { createAgentTools, guardTool } from "./piTools";
 import type { ToolContext } from "./piTools";
+import type { ExecutionPolicy } from "./orchestrator/policy";
 import { fitMessages } from "../contextMode";
 
 /**
@@ -30,6 +31,39 @@ const BUDGET = {
   auto: { turns: 10, calls: 20 },
   deep: { turns: 16, calls: 36 },
 } as const;
+
+/** 解析后的运行上限（policy 存在时优先，缺省走旧 BUDGET，保证等价与回滚） */
+export interface RunLimits {
+  turnLimit: number;
+  callLimit: number;
+  /** 单轮工具上限；0 = 不限（P2 默认，保持与旧行为一致） */
+  callsPerTurn: number;
+  maxRequestChars: number;
+  finalizeTurnsBefore: number;
+  finalizeCallsBefore: number;
+}
+
+/** 纯函数：便于单测验证「policy 与旧三档完全等价」与回滚路径 */
+export function resolveRunLimits(input: {
+  mode: "fast" | "auto" | "deep";
+  policy?: ExecutionPolicy;
+  maxTurns?: number;
+  maxToolCalls?: number;
+  contextMaxChars?: number;
+}): RunLimits {
+  const legacy = BUDGET[input.mode] || BUDGET.auto;
+  return {
+    turnLimit: input.maxTurns ?? input.policy?.budget.turns ?? legacy.turns,
+    callLimit: input.maxToolCalls ?? input.policy?.budget.toolCalls ?? legacy.calls,
+    callsPerTurn: input.policy?.budget.callsPerTurn ?? 0,
+    maxRequestChars:
+      input.contextMaxChars ??
+      input.policy?.context.maxRequestChars ??
+      60_000,
+    finalizeTurnsBefore: input.policy?.finalize.turnsBefore ?? 2,
+    finalizeCallsBefore: input.policy?.finalize.callsBefore ?? 4,
+  };
+}
 
 /** 累计 token 用量（含服务端 prompt cache 命中量） */
 export interface TokenUsage {
@@ -70,7 +104,9 @@ export interface RunAgentOptions {
   maxTurns?: number;
   /** 工具调用上限（默认按模式：fast 8 / auto 20 / deep 36） */
   maxToolCalls?: number;
-  /** context-mode 字符预算（默认 60k ≈ 30k tokens） */
+  /** 执行策略（P2）：存在时接管预算 / 上下文 / 收尾阈值；缺省走旧 BUDGET */
+  policy?: ExecutionPolicy;
+  /** context-mode 字符预算（默认 60k ≈ 30k tokens；policy 存在时读 policy） */
   contextMaxChars?: number;
   /** 流式正文（每轮 assistant 消息的当前完整文本） */
   onToken?: (text: string) => void;
@@ -142,7 +178,8 @@ export async function runAgentTurn(
     signal,
     maxTurns,
     maxToolCalls,
-    contextMaxChars = 60_000,
+    policy,
+    contextMaxChars,
     onToken,
     onToolStart,
     onToolEnd,
@@ -150,9 +187,14 @@ export async function runAgentTurn(
     onUsage,
   } = opts;
 
-  const budget = BUDGET[toolContext.mode] || BUDGET.auto;
-  const turnLimit = maxTurns ?? budget.turns;
-  const callLimit = maxToolCalls ?? budget.calls;
+  const limits = resolveRunLimits({
+    mode: toolContext.mode,
+    policy,
+    maxTurns,
+    maxToolCalls,
+    contextMaxChars,
+  });
+  const { turnLimit, callLimit, callsPerTurn } = limits;
   /** 已触发「收尾」：下一轮不再提供工具，强制模型用文字总结 */
   let finalizing = false;
   const usage: TokenUsage = {
@@ -181,6 +223,8 @@ export async function runAgentTurn(
 
   let turnCount = 0;
   let toolCallCount = 0;
+  /** 本轮（turn）内的工具调用数：仅在 policy.callsPerTurn > 0 时生效 */
+  let turnCallCount = 0;
   let content = "";
   let errorMessage: string | undefined;
 
@@ -197,15 +241,17 @@ export async function runAgentTurn(
     identity: { attribution: null },
     /** context-mode：每次请求前按字符预算裁剪 transcript（保留 tool 结果与最近消息） */
     transformContext: async (messages) =>
-      fitMessages(messages, contextMaxChars),
+      fitMessages(messages, limits.maxRequestChars),
     /**
      * 预算将尽时强制收尾：注入一条 system 提醒，并在下一轮取消工具。
      * 这是「查一半就停」的关键修复——之前是达到上限后直接中止，模型没机会总结。
      */
     prepareNextTurn: () => {
       if (finalizing) return undefined;
-      const nearTurns = turnCount >= Math.max(2, turnLimit - 2);
-      const nearCalls = toolCallCount >= Math.max(4, callLimit - 4);
+      const nearTurns =
+        turnCount >= Math.max(2, turnLimit - limits.finalizeTurnsBefore);
+      const nearCalls =
+        toolCallCount >= Math.max(4, callLimit - limits.finalizeCallsBefore);
       if (!nearTurns && !nearCalls) return undefined;
       finalizing = true;
       return {
@@ -239,6 +285,14 @@ export async function runAgentTurn(
     },
     beforeToolCall: async ({ toolCall }) => {
       toolCallCount += 1;
+      turnCallCount += 1;
+      if (callsPerTurn > 0 && turnCallCount > callsPerTurn) {
+        // P2 默认不启用（policy 里为 0）；P3 起按档位限制单轮爆发
+        return {
+          block: true,
+          reason: `本轮工具调用已达上限（${callsPerTurn} 次），请先基于已有信息回答，下一轮再继续。`,
+        };
+      }
       if (toolCallCount > callLimit) {
         // 不 terminate：让本轮回传错误给模型，下一轮由 prepareNextTurn 强制收尾
         return {
@@ -260,6 +314,7 @@ export async function runAgentTurn(
     },
     finishTurn: () => {
       turnCount += 1;
+      turnCallCount = 0;
       if (turnCount >= turnLimit) return { action: "end" };
       return undefined;
     },

@@ -22,6 +22,20 @@ export {
   planShadow,
   toContextTrace,
 } from "./shadow";
+export {
+  DEPTH_BUDGET,
+  LEGACY_BUDGET,
+  LEGACY_REQUEST_CHARS,
+  decideTurnPolicy,
+  withDepth,
+  type DecidePolicyInput,
+  type ExecutionPolicy,
+  type ModeCompat,
+  type ToolPolicyView,
+  type WebDepth,
+  type WebReason,
+} from "./policy";
+export { ORCHESTRATOR_V2_KEY, isOrchestratorV2Enabled } from "./flags";
 export type {
   ClassifyResult,
   Depth,

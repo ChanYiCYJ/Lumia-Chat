@@ -13,6 +13,7 @@
  */
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { SkillContext, SkillSection } from "../../skills/util";
+import { webAllowed } from "./shared";
 import type { AgentPlugin, ToolContext, ToolUi } from "./types";
 
 /** 自动发现：plugins 目录下所有 *Plugin.ts（eager 是为了同步拿到 tool 声明） */
@@ -122,7 +123,7 @@ function ensureToolIndex(): Map<string, AgentPlugin> {
  *  guardTool 仍在执行期兜底（测试/直接调用 execute 的场景）。 */
 export function createAgentTools(ctx: ToolContext): AgentTool[] {
   ensureToolIndex(); // 顺便做一次重名校验（插件作者的常见错误，尽早报错）
-  const webOff = !ctx.webEnabled || ctx.mode === "fast";
+  const webOff = !webAllowed(ctx);
   return listPlugins().flatMap((plugin) =>
     plugin.web && webOff ? [] : plugin.tools(ctx),
   );
@@ -143,7 +144,11 @@ export function guardTool(name: string, ctx: ToolContext): string | undefined {
   if (plugin.web) {
     if (!ctx.webEnabled)
       return "联网工具已关闭，请直接回答或改为不联网的说明。";
-    if (ctx.mode === "fast") return "Fast 模式不允许联网，请直接回答。";
+    if (!webAllowed(ctx)) {
+      return ctx.mode === "fast"
+        ? "Fast 模式不允许联网，请直接回答。"
+        : "联网工具当前不可用，请直接回答。";
+    }
   }
   return plugin.guard?.(ctx, name);
 }

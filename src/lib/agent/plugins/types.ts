@@ -12,6 +12,7 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { Artifact } from "../../artifacts";
 import type { SkillContext, SkillSection } from "../../skills/util";
+import type { ToolPolicyView } from "../orchestrator/policy";
 
 /** Agent 面板可切换的页签 */
 export type ToolTab = "artifacts" | "kb" | "edit" | "live2d" | "settings";
@@ -23,6 +24,11 @@ export interface ToolContext {
   /** 搜索模式：fast 不允许联网工具，auto/deep 允许 */
   mode: "fast" | "auto" | "deep";
   webEnabled: boolean;
+  /**
+   * 执行策略（P2）：存在时插件应优先读这里，而不是 `mode`。
+   * 缺省时插件回退到旧的 `mode` / `webEnabled` 分支（回滚路径）。
+   */
+  policy?: ToolPolicyView;
   /** 权限预设：read=只读（禁写操作）/ write=标准 / auto=自动 */
   permission?: "read" | "write" | "auto";
   notionToken?: string;
