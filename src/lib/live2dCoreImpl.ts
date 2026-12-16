@@ -29,6 +29,12 @@ import {
   type LookDirection,
   type SpeechBreak,
 } from "./live2d";
+import {
+  DEFAULT_CHARACTER_HEAD_ANCHOR_RATIOS,
+  fallbackCharacterHeadAnchor,
+  type CharacterHeadAnchor,
+  type CharacterHeadAnchorRatios,
+} from "./live2dAnchor";
 // 低性能设备检测：用于降分辨率/限帧率/流式期间暂停渲染等降级策略
 import { isLowPerfDevice } from "./perf";
 // 埋点（默认关闭，dev / ?l2d_metrics=1 / localStorage 开启时才采集）
@@ -941,6 +947,188 @@ export async function loadModel(name: string): Promise<void> {
 /** 当前是否有可显示的模型帧（用于区分「首次加载」与「切换角色」，避免加载态盖住已有画面） */
 export function hasRenderedModel(): boolean {
   return !!model;
+}
+
+/**
+ * 头部命中区域（Cubism2 hitAreas.Head）的可见包围盒，换算到挂载容器 CSS 像素。
+ * 模型包围盒含大量透明留白，直接用 boundsTop 会把胶囊压到脸上；命中区域是真实头部。
+ */
+function headBoundsInContainer(): {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+} | null {
+  try {
+    const im: any = (model as any)?.internalModel;
+    const world: any = (model as any)?.transform?.worldTransform;
+    if (!im || !world || !im.hitAreas || !im.localTransform) return null;
+    if (typeof im.getDrawableBounds !== "function") return null;
+    const key = Object.keys(im.hitAreas as Record<string, unknown>).find((k) =>
+      /head|頭|头/i.test(k),
+    );
+    if (!key) return null;
+    const index = (im.hitAreas as Record<string, { index?: number }>)[key]?.index;
+    if (typeof index !== "number") return null;
+    const b = im.getDrawableBounds(index) as {
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+    };
+    if (!b || !(b.width > 4) || !(b.height > 4)) return null;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    const corners = [
+      [b.x, b.y],
+      [b.x + b.width, b.y],
+      [b.x, b.y + b.height],
+      [b.x + b.width, b.y + b.height],
+    ];
+    for (const [x, y] of corners) {
+      // 模型画布 → 模型本地 → 舞台（容器 CSS 像素）
+      const local = im.localTransform.apply({ x, y });
+      const screen = world.apply(local);
+      minX = Math.min(minX, screen.x);
+      minY = Math.min(minY, screen.y);
+      maxX = Math.max(maxX, screen.x);
+      maxY = Math.max(maxY, screen.y);
+    }
+    const width = maxX - minX;
+    const height = maxY - minY;
+    if (!(width > 4) || !(height > 4)) return null;
+    return { x: minX, y: minY, width, height };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 可见几何包围盒（不含模型画布的透明留白），换算到挂载容器 CSS 像素。
+ * bestdori 的 buildData 没有 hitAreas，只能遍历 drawable 顶点取并集；
+ * 动画/表情会让顶点变化，调用方只在窗口/缩放/状态变化时取，不做逐帧跟随。
+ */
+function visibleBoundsInContainer(): {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+} | null {
+  try {
+    const im: any = (model as any)?.internalModel;
+    const world: any = (model as any)?.transform?.worldTransform;
+    if (!im || !world || !im.localTransform) return null;
+    let count = 0;
+    try {
+      const ids = im.getDrawableIDs?.();
+      if (Array.isArray(ids)) count = ids.length;
+    } catch {
+      /* 继续用 drawDataCount */
+    }
+    if (!count && typeof im.drawDataCount === "number") count = im.drawDataCount;
+    if (!count || typeof im.getDrawableBounds !== "function") return null;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (let i = 0; i < count; i++) {
+      const b = im.getDrawableBounds(i) as {
+        x: number;
+        y: number;
+        width: number;
+        height: number;
+      } | null;
+      if (!b || !(b.width > 0) || !(b.height > 0)) continue;
+      for (const [x, y] of [
+        [b.x, b.y],
+        [b.x + b.width, b.y],
+        [b.x, b.y + b.height],
+        [b.x + b.width, b.y + b.height],
+      ]) {
+        const local = im.localTransform.apply({ x, y });
+        const screen = world.apply(local);
+        minX = Math.min(minX, screen.x);
+        minY = Math.min(minY, screen.y);
+        maxX = Math.max(maxX, screen.x);
+        maxY = Math.max(maxY, screen.y);
+      }
+    }
+    const width = maxX - minX;
+    const height = maxY - minY;
+    if (!Number.isFinite(minX) || !(width > 4) || !(height > 4)) return null;
+    return { x: minX, y: minY, width, height };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 角色头部锚点：优先读模型 Head 命中区域；bestdori 模型没有 hitAreas 时，
+ * 用可见几何包围盒估算头部（顶部 = 发型上沿，高度按胸像比例收敛），
+ * 全部换算成容器 CSS 像素，随缩放、DPR、窗口与安全区变化。
+ * 模型未就绪时用可配置比例兜底（默认值见 DEFAULT_CHARACTER_HEAD_ANCHOR_RATIOS）。
+ */
+export function getCharacterHeadAnchor(
+  ratios: CharacterHeadAnchorRatios = DEFAULT_CHARACTER_HEAD_ANCHOR_RATIOS,
+): CharacterHeadAnchor {
+  const rect = attachedEl?.getBoundingClientRect();
+  const cw = Math.max(1, rect?.width || 0);
+  const ch = Math.max(1, rect?.height || 0);
+  const fallback = fallbackCharacterHeadAnchor(cw, ch, ratios);
+  if (!attachedEl || !model || state.status !== "ready") return fallback;
+
+  const hitAreaHead = headBoundsInContainer();
+  const head = hitAreaHead ?? visibleBoundsInContainer();
+  if (head) {
+    // 命中区域直接是头部；可见包围盒是全身，按「头宽 × 1.45」估算下巴，
+    // 宁可把说话胶囊放到胸口，也不压住眼睛/嘴。
+    const isFullBody = !hitAreaHead;
+    const headWidth = isFullBody
+      ? Math.min(Math.max(head.width * 0.55, 96), cw)
+      : Math.min(head.width, cw);
+    const headHeight = isFullBody
+      ? Math.min(Math.max(headWidth * 1.45, 120), ch * 0.45)
+      : Math.min(head.height, ch);
+    const centerX = head.x + head.width / 2;
+    const x = Math.min(Math.max(centerX, headWidth / 2), cw - headWidth / 2);
+    const y = Math.min(Math.max(head.y, 0), ch - headHeight);
+    return {
+      x,
+      y,
+      width: headWidth,
+      height: headHeight,
+      containerWidth: cw,
+      containerHeight: ch,
+      source: "model",
+      basis: hitAreaHead ? "hit" : "visible",
+    };
+  }
+
+  const s = model.scale?.x ?? 1;
+  const displayW = modelBaseW * s;
+  const displayH = modelBaseH * s;
+  if (!(displayW > 10) || !(displayH > 10)) return fallback;
+
+  // 模型包围盒顶部：fit() 写入 model.y = topMargin + displayH/2 - baseTopOffset*s，
+  // 反推得到可见顶部；不使用实时 bounds，避免动作/拖拽让锚点抖动。
+  const boundsTop = model.y - displayH / 2 + baseTopOffset * s;
+  // 胸像模型头部约占显示高度 1/3；宽度按模型宽度收敛，避免宽幅模型把锚点拉出画面。
+  const headHeight = Math.min(Math.max(displayH * 0.32, 72), ch * 0.45);
+  const headWidth = Math.min(Math.max(displayW * 0.55, 72), cw);
+  const x = Math.min(Math.max(model.x, headWidth / 2), cw - headWidth / 2);
+  const y = Math.min(Math.max(boundsTop + displayH * 0.01, 0), ch - headHeight);
+  return {
+    x,
+    y,
+    width: headWidth,
+    height: headHeight,
+    containerWidth: cw,
+    containerHeight: ch,
+    source: "model",
+    basis: "bounds",
+  };
 }
 
 /** 实际加载流程（loadModel 与上下文重建共用，后者需跳过上面的幂等早退） */
