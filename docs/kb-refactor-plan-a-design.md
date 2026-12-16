@@ -607,12 +607,16 @@ export interface MergeInput {
   local?: KbEntryRecord;
   remote?: { id: string; title: string; lastEdited: number; content: string; parentId?: string };
   base?: { content: string; syncedAt?: number; hash?: string };
+  /** 本地删除墓碑（T3.5）：有值时只做删除对账，不参与内容合并 */
+  localTombstone?: { deletedAt: number };
 }
 export type MergeDecision =
   | { type: "fast-forward-local" }        // 仅远端变
   | { type: "push-local" }                // 仅本地变
   | { type: "create-remote" }             // 本地新增
   | { type: "import-remote" }             // 远端新增
+  | { type: "delete-local" }              // 远端已删且本地未改
+  | { type: "delete-remote" }             // 本地墓碑且远端未改
   | { type: "in-sync" }
   | { type: "conflict"; kinds: KbConflict["kind"][] };
 

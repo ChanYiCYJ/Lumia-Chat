@@ -1,10 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import {
   parseKbTool,
-  findKbNoteByTitle,
-  loadEditorDrafts,
-  addEditorDraft,
-  removeEditorDraft,
   saveKbEntry,
   loadKbEntries,
   detectKbSaveIntent,
@@ -16,7 +12,6 @@ import {
   buildKbTreeRows,
   formatKbEntriesForContext,
   type KbEntryRecord,
-  type KbNote,
 } from "../kb";
 
 beforeEach(() => {
@@ -71,20 +66,6 @@ describe("kb · parseKbTool（AI 创建/编辑/删除知识库指令）", () => 
     expect(r?.mode).toBe("save");
     expect(r?.title).toBe("标题");
     expect(r?.content).toBe("内容没闭合");
-  });
-});
-
-describe("kb · findKbNoteByTitle", () => {
-  const notes: KbNote[] = [
-    { id: "1", title: "React 要点", content: "a", createdAt: 1 },
-    { id: "2", title: " 部署说明 ", content: "b", createdAt: 2 },
-  ];
-  it("忽略大小写与首尾空格匹配", () => {
-    expect(findKbNoteByTitle(notes, "react 要点")?.id).toBe("1");
-    expect(findKbNoteByTitle(notes, "部署说明")?.id).toBe("2");
-  });
-  it("未命中返回 undefined", () => {
-    expect(findKbNoteByTitle(notes, "不存在")).toBeUndefined();
   });
 });
 
@@ -150,27 +131,6 @@ describe("kb · deriveEntryTitle（无独立标题框：H1 优先 / 首行 30 �
     expect(deriveEntryTitle("   ")).toBe("我的笔记");
     expect(deriveEntryTitle("   ", "默认标题")).toBe("默认标题");
     expect(deriveEntryTitle("#  \n正文", "备选")).toBe("备选");
-  });
-});
-
-describe("kb · 编辑器临时草稿", () => {
-  it("默认无草稿", () => {
-    expect(loadEditorDrafts()).toEqual([]);
-  });
-  it("保存后可读取（自动命名）", () => {
-    addEditorDraft("第一条内容");
-    addEditorDraft("第二条内容", "自定义名");
-    const drafts = loadEditorDrafts();
-    expect(drafts).toHaveLength(2);
-    expect(drafts[0].content).toBe("第二条内容");
-    expect(drafts[0].name).toBe("自定义名");
-    expect(drafts[1].name).toContain("草稿");
-  });
-  it("删除草稿", () => {
-    addEditorDraft("x");
-    const id = loadEditorDrafts()[0].id;
-    removeEditorDraft(id);
-    expect(loadEditorDrafts()).toEqual([]);
   });
 });
 

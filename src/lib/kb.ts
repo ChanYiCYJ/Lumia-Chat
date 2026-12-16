@@ -1,32 +1,15 @@
 /**
  * 知识库（KB）——单一数据源 = 本机知识条目（localStorage `kimo_kb_entries`）。
  * 条目可双向同步到 Notion（见 kbStore）；页面树的父子/排序纯函数也在本文件。
+ *
+ * P0 起：存储读写迁到 ./kb/entriesStore，类型迁到 ./kb/types；
+ * 本文件继续 re-export，外部 import 保持不变。
  */
+import { loadKbEntries, writeKbEntries, uid } from "./kb/entriesStore";
+import type { KbEntryRecord } from "./kb/types";
 
-import { notifyStorageError } from "./storageGuard";
-
-export interface KbNote {
-  id: string;
-  title: string;
-  content: string;
-  createdAt: number;
-}
-
-const NOTES_KEY = "kimo_kb_notes";
-
-export function uid(): string {
-  return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-}
-
-/** 旧版「自定义笔记」存储（仅一次性迁移用；新版知识库不再读写它） */
-function readLegacyNotes(): KbNote[] {
-  try {
-    const r = JSON.parse(localStorage.getItem(NOTES_KEY) || "[]");
-    return Array.isArray(r) ? r : [];
-  } catch {
-    return [];
-  }
-}
+export { loadKbEntries, writeKbEntries, uid };
+export type { KbEntryRecord } from "./kb/types";
 
 // ---- 导出知识库为 Markdown ----
 export function downloadText(filename: string, text: string): void {
@@ -121,15 +104,6 @@ export function parseKbTool(reply: string): KbToolCmd | null {
   return null;
 }
 
-/** 按标题（忽略大小写/首尾空格）在笔记列表中找到条目 */
-export function findKbNoteByTitle(
-  notes: KbNote[],
-  title: string,
-): KbNote | undefined {
-  const t = title.trim().toLowerCase();
-  return notes.find((n) => n.title.trim().toLowerCase() === t);
-}
-
 /**
  * 知识库保存意图检测：用户消息含明确「帮我记/保存到知识库/收藏」等表达时，提取要保存的内容。
  * 用于 AI 漏发 [KB-SAVE:] 时的前端兜底，保证知识库操作可靠。只用明确意图词，降低误触发。
@@ -181,108 +155,7 @@ export function detectKbSaveIntent(
   return null;
 }
 
-// ---- 知识条目存储（与 AgentPanel 同构：kimo_kb_entries 为准 + 同步 kimo_kb_notes）----
-export interface KbEntryRecord {
-  id: string;
-  name: string;
-  content: string;
-  createdAt: number;
-  /** 已同步到的 Notion 页面 id（双写/删除时使用）；未同步时缺省 */
-  notionId?: string;
-  /** 最近一次成功同步到 Notion 的时间戳（拉取时判断是否被 Notion 侧更新覆盖） */
-  notionSyncedAt?: number;
-  /** Content access 根页面 id（该条目所属根；1 根=整个知识库，≥2 根=按根分类） */
-  notionRootId?: string;
-  /** Content access 根页面标题（分类组名） */
-  notionRootName?: string;
-  /** 父页面 id（子页面有值；用于知识库内子页面树嵌套） */
-  notionParentId?: string;
-  /** 父页面标题 */
-  notionParentName?: string;
-  /** 本地父条目 id（未同步页面的父子关系；已同步页面用 notionParentId 关联 Notion 父页） */
-  parentId?: string;
-  /** 本地排序序号（同父兄弟重排用；Notion API 无法设置子页面顺序，仅本地持久化） */
-  order?: number;
-  /** 手动重命名后锁定标题（正文 H1/首行变化不再覆盖 name；可在 UI「恢复自动标题」解锁） */
-  titleLocked?: boolean;
-}
-
-const ENTRIES_KEY = "kimo_kb_entries";
-const LEGACY_PROMPTS_KEY = "kimo_agent_prompts";
-
-/** 读取知识条目（本机唯一数据源）。仅当存储键「从未存在」时，才把旧数据（角色提示词/自定义笔记）迁移过来 */
-export function loadKbEntries(): KbEntryRecord[] {
-  let raw: string | null = null;
-  try {
-    raw = localStorage.getItem(ENTRIES_KEY);
-    if (raw !== null) {
-      const r = JSON.parse(raw || "[]");
-      return Array.isArray(r) ? r : [];
-    }
-  } catch {
-    /* 落到迁移分支 */
-  }
-  return migrateLegacyEntries();
-}
-
-/** 一次性迁移：kimo_agent_prompts + kimo_kb_notes → kimo_kb_entries（之后不再读写旧 key） */
-function migrateLegacyEntries(): KbEntryRecord[] {
-  const out: KbEntryRecord[] = [];
-  try {
-    const prompts = JSON.parse(
-      localStorage.getItem(LEGACY_PROMPTS_KEY) || "[]",
-    );
-    if (Array.isArray(prompts)) {
-      for (const p of prompts as Record<string, unknown>[]) {
-        const createdAt = Number(p.createdAt) || Date.now();
-        out.push({
-          id: "p_" + createdAt,
-          name: String(p.name || ""),
-          content: String(p.content || ""),
-          createdAt,
-        });
-      }
-    }
-  } catch {
-    /* 忽略 */
-  }
-  for (const n of readLegacyNotes()) {
-    out.push({
-      id: n.id || uid(),
-      name: n.title || "",
-      content: n.content || "",
-      createdAt: n.createdAt || Date.now(),
-    });
-  }
-  if (!out.length) return [];
-  try {
-    localStorage.setItem(ENTRIES_KEY, JSON.stringify(out));
-    localStorage.removeItem(LEGACY_PROMPTS_KEY);
-    // 迁移完成即清掉旧笔记 key，避免以后清空知识库时又被迁移回来
-    localStorage.removeItem(NOTES_KEY);
-  } catch {
-    /* 忽略 */
-  }
-  return out;
-}
-
-/** 知识条目唯一写入入口（调用方负责自身 state 更新；Notion 同步见 kbStore） */
-export function writeKbEntries(entries: KbEntryRecord[]): void {
-  try {
-    localStorage.setItem(ENTRIES_KEY, JSON.stringify(entries));
-  } catch {
-    notifyStorageError(ENTRIES_KEY);
-  }
-  // 延后通知其他实例（桌面/移动两个 AgentPanel 同时挂载时保持列表一致）。
-  // 用 setTimeout 而非同步派发：调用点可能在 setState updater 中，同步派发会触发跨组件渲染期更新。
-  try {
-    setTimeout(() => {
-      window.dispatchEvent(new CustomEvent("kimo:kb:entries-changed"));
-    }, 0);
-  } catch {
-    /* 非浏览器环境忽略 */
-  }
-}
+// ---- 知识条目模型与存储：定义见 ./kb/types，读写见 ./kb/entriesStore（P0 拆分）----
 
 /** 标题推导的最大字符数（无独立标题框，取首行/H1 文本前 30 字） */
 const KB_TITLE_MAX = 30;
@@ -535,56 +408,3 @@ export function saveKbEntry(title: string, content: string): KbEntryRecord {
   return entry;
 }
 
-// ================= 编辑器临时草稿（本机存储，非知识条目） =================
-export interface KbDraft {
-  id: string;
-  name: string;
-  content: string;
-  createdAt: number;
-}
-
-const DRAFTS_KEY = "kimo_editor_drafts";
-
-export function loadEditorDrafts(): KbDraft[] {
-  try {
-    const r = JSON.parse(localStorage.getItem(DRAFTS_KEY) || "[]");
-    return Array.isArray(r) ? r : [];
-  } catch {
-    return [];
-  }
-}
-
-/** 保存一份临时草稿（同一名字会覆盖），返回最新列表 */
-export function addEditorDraft(content: string, name?: string): KbDraft[] {
-  const draft: KbDraft = {
-    id: uid(),
-    name:
-      (name && name.trim()) ||
-      "草稿 " +
-        new Date().toLocaleString("zh-CN", {
-          month: "2-digit",
-          day: "2-digit",
-          hour: "2-digit",
-          minute: "2-digit",
-        }),
-    content,
-    createdAt: Date.now(),
-  };
-  const next = [draft, ...loadEditorDrafts()].slice(0, 20);
-  try {
-    localStorage.setItem(DRAFTS_KEY, JSON.stringify(next));
-  } catch {
-    /* 忽略 */
-  }
-  return next;
-}
-
-export function removeEditorDraft(id: string): KbDraft[] {
-  const next = loadEditorDrafts().filter((d) => d.id !== id);
-  try {
-    localStorage.setItem(DRAFTS_KEY, JSON.stringify(next));
-  } catch {
-    /* 忽略 */
-  }
-  return next;
-}

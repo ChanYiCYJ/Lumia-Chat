@@ -10,16 +10,11 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { NotionIcon } from "./ui";
-import { loadKbEntries, buildKbTreeRows } from "../lib/kb";
-
-export interface KbNote {
-  id: string;
-  title: string;
-  content: string;
-  createdAt: number;
-  /** 已同步 Notion 页面 id（有则显示 Notion 图标） */
-  notionId?: string;
-}
+import {
+  loadKbEntries,
+  buildKbTreeRows,
+  type KbEntryRecord,
+} from "../lib/kb";
 
 /** 条目较多时先渲染前 50 条，避免长列表一次性挂载造成卡顿 */
 const MAX_VISIBLE = 50;
@@ -45,9 +40,9 @@ const KbRow = memo(function KbRow({
   onPick,
   depth = 0,
 }: {
-  note: KbNote;
+  note: KbEntryRecord;
   checked: boolean;
-  onPick: (note: KbNote) => void;
+  onPick: (note: KbEntryRecord) => void;
   depth?: number;
 }) {
   return (
@@ -91,9 +86,9 @@ const KbRow = memo(function KbRow({
           "min-w-0 flex-1 truncate text-[13.5px] md:text-[13px] " +
           (checked ? "font-medium text-fg" : "text-fg-muted")
         }
-        title={note.title}
+        title={note.name}
       >
-        {note.title}
+        {note.name}
       </span>
     </button>
   );
@@ -112,23 +107,13 @@ export function KbPicker({
 }: {
   selected: string[];
   /** 点击条目时回传完整条目，由 AIChat 同步维护选中态与待发送附件 */
-  onToggle: (note: KbNote) => void;
+  onToggle: (note: KbEntryRecord) => void;
   anchorRef?: React.RefObject<HTMLButtonElement | null>;
   onClose: () => void;
 }) {
   const isMobile = useMobileSheet();
   const entries = useMemo(() => loadKbEntries(), []);
-  const notes = useMemo<KbNote[]>(
-    () =>
-      entries.map((entry) => ({
-        id: entry.id,
-        title: entry.name,
-        content: entry.content,
-        createdAt: entry.createdAt,
-        notionId: entry.notionId,
-      })),
-    [entries],
-  );
+  const notes = entries;
   const [query, setQuery] = useState("");
   const [showAll, setShowAll] = useState(false);
   const [closing, setClosing] = useState(false);
@@ -152,7 +137,7 @@ export function KbPicker({
     if (!keyword) return notes;
     return notes.filter(
       (note) =>
-        note.title.toLowerCase().includes(keyword) ||
+        note.name.toLowerCase().includes(keyword) ||
         note.content.toLowerCase().includes(keyword),
     );
   }, [notes, query]);
@@ -164,7 +149,7 @@ export function KbPicker({
       return note ? [{ note, depth: row.depth }] : [];
     });
   }, [entries, notes]);
-  const displayRows: { note: KbNote; depth: number }[] = query.trim()
+  const displayRows: { note: KbEntryRecord; depth: number }[] = query.trim()
     ? filteredNotes.map((note) => ({ note, depth: 0 }))
     : hierarchyRows;
 

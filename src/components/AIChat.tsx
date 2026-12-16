@@ -1763,13 +1763,13 @@ export function AIChat({
     [kbAttachments],
   );
   const onKbPickerToggle = useCallback(
-    (note: { id: string; title: string; content: string }) => {
+    (note: { id: string; name: string; content: string }) => {
       setKbAttachments((prev) =>
         prev.some((attachment) => attachment.id === note.id)
           ? prev.filter((attachment) => attachment.id !== note.id)
           : [
               ...prev,
-              { id: note.id, title: note.title, content: note.content },
+              { id: note.id, title: note.name, content: note.content },
             ],
       );
     },

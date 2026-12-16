@@ -96,7 +96,7 @@ describe("KbPicker 响应式面板", () => {
     expect(onToggle).toHaveBeenCalledWith(
       expect.objectContaining({
         id: "b",
-        title: "英语单词",
+        name: "英语单词",
         content: " vocabulary ",
       }),
     );
