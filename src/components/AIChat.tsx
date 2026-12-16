@@ -208,6 +208,7 @@ import {
   stopSpeaking,
   subscribe,
 } from "../lib/live2dCore";
+import { applyCharacterRuntime } from "../lib/character/runtime";
 import { subscribeAvatarEvents } from "../lib/avatarEvents";
 /** 浏览器内置语音兼底：后端 TTS 不可用（如 502 / 网络被拦）时仍能出声。 */
 function stopBrowserSpeak() {
@@ -3888,6 +3889,18 @@ export function AIChat({
               durationMs: info.durationMs,
               summary: info.isError ? "执行失败" : "执行完成",
             });
+            // AI 在对话里真实切换角色成功后，同步全局选择与 Live2D Runtime；
+            // 失败不做任何改动（保留原角色），也不在这里伪造文案。
+            if (info.toolName === "switch_character" && !info.isError) {
+              const details = (
+                info.result as { details?: { activeCharacterId?: unknown } } | undefined
+              )?.details;
+              const characterId =
+                typeof details?.activeCharacterId === "string" ? details.activeCharacterId : "";
+              if (characterId) {
+                void applyCharacterRuntime(characterId, { loadModel: l2dEnabled });
+              }
+            }
             setToolCalls((prev) =>
               prev.map((tc) =>
                 tc.toolCallId === info.toolCallId
@@ -6360,6 +6373,7 @@ export function AIChat({
                 onDeleteArtifact={deleteArtifact}
                 onBrowseArtifact={onBrowseArtifact}
                 onAsk={askAgent}
+                sessionId={activeId}
               />
             </div>
           )}
@@ -6390,6 +6404,7 @@ export function AIChat({
               onDeleteArtifact={deleteArtifact}
               onBrowseArtifact={onBrowseArtifact}
               onAsk={askAgent}
+              sessionId={activeId}
             />
           </div>
         </div>
@@ -6482,6 +6497,7 @@ export function AIChat({
                     onDeleteArtifact={deleteArtifact}
                     onBrowseArtifact={onBrowseArtifact}
                     onAsk={askAgent}
+                    sessionId={activeId}
                   />
                   </Suspense>
                 </div>

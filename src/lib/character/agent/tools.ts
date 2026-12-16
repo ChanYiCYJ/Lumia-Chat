@@ -200,6 +200,47 @@ function formatSearch(data: ReturnType<typeof service.searchCharacters>): string
   return rows.join("\n");
 }
 
+export interface CharacterToolInvocationResult {
+  readonly ok: boolean;
+  readonly text: string;
+  readonly details: Record<string, unknown>;
+  readonly isError: boolean;
+}
+
+/**
+ * 宿主 UI 调用真实角色工具的唯一入口（不复制 service 逻辑）。
+ *
+ * Gallery 的「开始交流」必须走这里 → `switch_character` 的真实 execute：
+ * - 成功才更新 UI 的当前角色；
+ * - 失败（NOT_FOUND/AMBIGUOUS/存储不可用）原角色不变，并把工具文本原样展示；
+ * - 与聊天内工具调用共享同一套日志与 details。
+ */
+export async function invokeCharacterTool(
+  toolName: string,
+  args: Record<string, unknown>,
+  ctx: ToolContext,
+): Promise<CharacterToolInvocationResult> {
+  const tool = createCharacterTools(ctx).find((item) => item.name === toolName);
+  if (!tool) {
+    return {
+      ok: false,
+      text: `未知角色工具：${toolName}`,
+      details: {},
+      isError: true,
+    };
+  }
+  const raw = (await tool.execute(`ui-${Date.now()}`, args)) as unknown;
+  const result = isRecord(raw) ? raw : {};
+  const content = Array.isArray(result["content"]) ? result["content"] : [];
+  const text = content
+    .map((item) => (isRecord(item) && typeof item["text"] === "string" ? item["text"] : ""))
+    .filter(Boolean)
+    .join("\n");
+  const details = isRecord(result["details"]) ? result["details"] : {};
+  const isError = result["isError"] === true;
+  return { ok: !isError, text, details, isError };
+}
+
 export function createCharacterTools(ctx: ToolContext): AgentTool[] {
   return [
     {

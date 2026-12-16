@@ -130,6 +130,7 @@ function saveAgentTab(pageId: number, tab: AgentTab): void {
 }
 
 export function AgentPanel({
+  onClose,
   initUrl,
   initTab,
   initEditContent,
@@ -150,6 +151,7 @@ export function AgentPanel({
   onBrowseArtifact,
   onAsk,
   fullscreen,
+  sessionId,
 }: {
   onClose: () => void;
   initUrl?: string;
@@ -184,6 +186,8 @@ export function AgentPanel({
   onAsk?: (text: string) => void;
   /** 全屏：占满主区域（知识库/设置作为独立页面时），隐藏页签栏与外边距 */
   fullscreen?: boolean;
+  /** 当前会话 id：Live2D 角色切换写入会话级 Character Session State */
+  sessionId?: string;
 }) {
   // tab 记忆：优先 AI 工具调用指定的 tab；否则恢复上次所在 tab（刷新不丢，如停留 Live2D）；否则默认知识库
   const [tab, setTab] = useState<AgentTab>(
@@ -1573,7 +1577,14 @@ export function AgentPanel({
         )}
 
         {/* TAB: Live2D（AI 化身；未开启时显示空态提示） */}
-        {tab === "live2d" && <Live2DStage enabled={live2dOn} />}
+        {tab === "live2d" && (
+          <Live2DStage
+            enabled={live2dOn}
+            sessionId={sessionId || ""}
+            pageId={pageId}
+            onStartChat={onClose}
+          />
+        )}
 
         {/* TAB 4: Settings（用户设置迁入 Agent 面板） */}
         {tab === "settings" &&

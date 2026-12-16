@@ -18,3 +18,5 @@ export * from "./persona";
 export * from "./knowledge";
 export * from "./session";
 export * from "./memory";
+export * from "./gallery";
+export * from "./runtime";

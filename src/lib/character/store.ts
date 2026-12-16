@@ -213,6 +213,30 @@ export function saveCharacterState(state: CharacterStateRecord): boolean {
   return safeSet(CHARACTER_STATE_KEY, JSON.stringify(state));
 }
 
+/**
+ * 宿主侧在「工具切换成功 + 模型准备」后同步全局选择。
+ *
+ * 只更新 activeCharacterId / activeModelId / mode，保留 personaMode 与 loreToKb；
+ * 会话级状态仍由 `switch_character` 工具写入 `CharacterSessionState`。
+ */
+export function saveGlobalCharacterSelection(input: {
+  readonly characterId: string;
+  readonly modelId: string;
+  readonly now?: number;
+}): boolean {
+  const current = loadCharacterState();
+  const state: CharacterStateRecord = {
+    schemaVersion: CHARACTER_SCHEMA_VERSION,
+    activeCharacterId: input.characterId.trim(),
+    activeModelId: input.modelId.trim(),
+    mode: "manual",
+    personaMode: current?.personaMode ?? "role",
+    loreToKb: current?.loreToKb ?? false,
+    updatedAt: new Date(input.now ?? Date.now()).toISOString(),
+  };
+  return saveCharacterState(state);
+}
+
 /** 读取迁移记录；没有或损坏返回 null。 */
 export function loadMigrationRecord(): CharacterMigrationRecord | null {
   const raw = parseJson(safeGet(CHARACTER_MIGRATION_KEY));
