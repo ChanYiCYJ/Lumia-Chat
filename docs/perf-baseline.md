@@ -149,6 +149,40 @@ Viewport  1440×900 @1x
 
 结论很明确：**GPU 进程被 SwiftShader 软件光栅化打满（约 113% 单核），主线程也接近满载；应用自身脚本只占 78 ms，不是 JS 计算瓶颈。** 22 fps 是当前无 GPU 沙箱的上限，不能代表 Windows 独显/核显 WebView2 的表现；但“GPU 进程饱和、主线程被渲染循环占用”这一归因可用于后续降级策略验证。
 
+## P0 代码分割结果（2026-12-16 追加）
+
+按目标把 Agent、Markdown、Live2D 运行时与 react-router 从首屏拆出，空会话只请求 `index`、`rolldown-runtime`、`react` 三个 JS 文件。
+
+| 指标 | 拆分前 | 拆分后 | 变化 |
+| --- | ---: | ---: | ---: |
+| 首屏 JS gzip | 284.1 KB | **192.9 KB** | -32.1% |
+| 首屏 JS+CSS gzip | 303.5 KB | **212.2 KB** | -30.1% |
+| 主 chunk raw / gzip | 862.7 / 279.8 KB | 569.9 / 189.7 KB | -34.0% / -32.2% |
+| 启动到可交互 | 121.8 ms | 98.4 ms | -19.2% |
+| 首屏网络传输 | 393.4 KB | 301.9 KB | -23.3% |
+| 流式首字 normal | 268.9 ms | 267.5 ms | -0.5% |
+| 首字客户端渲染 | 3.2 ms | 4.0 ms | +0.8 ms（噪声级） |
+| 1000 条消息可交互 | 1027.9 ms | 981.5 ms | -4.5% |
+| 1000 条消息滚动帧率 | 58.7 fps | 58.7 fps | 持平 |
+| Live2D 帧率 | 22.0 fps | 21.5 fps | -2.3% |
+
+新增按需 chunk（raw / gzip）：
+
+| chunk | raw | gzip | 触发时机 |
+| --- | ---: | ---: | --- |
+| `piRunner` | 87.7 KB | 26.2 KB | 首次启用原生工具通道发送 |
+| `native`（插件/工具） | 429.1 KB | 82.2 KB | 同上 |
+| `FusionMarkdown` + `lib`（Markdown 依赖） | 2.3 + 150.2 KB | 1.2 + 45.8 KB | 存在助手消息或开始流式 |
+| `live2dCoreImpl` + `cubism2.es` | 22.8 + 39.7 KB | 8.4 + 12.0 KB | 打开 Live2D 舞台（`pixi` 仍为既有懒加载） |
+| `capability` / `checkpoint` / `tagBridge` | 0.6 / 2.1 / 0.5 KB | 0.3 / 1.2 / 0.3 KB | 首次发送 |
+
+`react-router`（首屏约 85 KB rendered）改为 `src/lib/nav.tsx` 的原生 `pushState` + `useSyncExternalStore`，不再进入构建依赖图。实现上：
+
+- Agent：`AIChat` 首次发送时才 `import()` `piRunner` / `piTools` / `checkpoint` / `capability` / `tagBridge`。
+- Markdown：`FusionMarkdownLazy` 按需加载；有历史助手消息时在 bootstrap 阶段先拉取再首渲染，避免纯文本二次布局；空会话不请求。
+- Live2D：`live2dCore.ts` 变为轻量门面，真实实现移到 `live2dCoreImpl.ts`，只有 `attach` / `loadModel` / TTS 开启时才加载。
+- 长列表 1000 条消息仍是全量挂载；`Markdown 就绪` 新口径为 1238.6 ms，长任务 900 ms，与拆分前 930 ms 基本持平。虚拟列表留待下一步。
+
 ## 瓶颈定位
 
 1. **长列表首次挂载是当前最明确的用户可感知瓶颈。** 1000 条消息产生 23,149 个 DOM 节点、930 ms 长任务、最长单任务 567 ms；`AIChat.tsx` 在一次渲染中 `messages.map` 全量挂载，每条助手消息都会走 `ReactMarkdown` + 语法高亮。滚动阶段反而稳定，说明应优先做挂载侧优化，而不是滚动侧。
@@ -190,18 +224,19 @@ Viewport  1440×900 @1x
 
 预算定义在 [`perf/lib/budgets.mjs`](../perf/lib/budgets.mjs)，是当前 Linux headless 口径的护栏，超过只在输出中标记 FAIL；加 `--fail-on-budget` 才以非零码退出，CI workflow 使用 `continue-on-error`，不会阻塞现有 `lint/build/test`。
 
-| 预算项 | 阈值 | 本次 |
+| 预算项 | 阈值 | 拆分后 |
 | --- | ---: | ---: |
-| 首屏 JS gzip | ≤ 330 KB | 284.1 KB |
-| 首屏 JS+CSS gzip | ≤ 380 KB | 303.5 KB |
-| 启动到可交互 | ≤ 800 ms | 121.8 ms |
+| 首屏 JS gzip | ≤ 220 KB | 192.9 KB |
+| 首屏 JS+CSS gzip | ≤ 240 KB | 212.2 KB |
+| 启动到可交互 | ≤ 800 ms | 98.4 ms |
 | 启动 TBT | ≤ 200 ms | 0 ms |
-| 流式首字（含 250ms 模拟网络） | ≤ 400 ms | 268.9 ms |
-| 首字客户端渲染 | ≤ 50 ms | 3.2 ms |
-| 高频流首字客户端渲染 | ≤ 50 ms | 2.9 ms |
-| 1000 条消息可交互 | ≤ 2500 ms | 1027.9 ms |
+| 流式首字（含 250ms 模拟网络） | ≤ 400 ms | 267.5 ms |
+| 首字客户端渲染 | ≤ 50 ms | 4.0 ms |
+| 高频流首字客户端渲染 | ≤ 50 ms | 3.1 ms |
+| 1000 条消息可交互 | ≤ 2500 ms | 981.5 ms |
+| 1000 条消息 Markdown 就绪 | ≤ 2500 ms | 1238.6 ms |
 | 1000 条消息滚动帧率 | ≥ 50 fps | 58.7 fps |
-| Live2D 帧率（SwiftShader 下限） | ≥ 15 fps | 22.0 fps |
+| Live2D 帧率（SwiftShader 下限） | ≥ 15 fps | 21.5 fps |
 
 ## 可复现性说明
 
