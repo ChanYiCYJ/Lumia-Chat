@@ -28,6 +28,8 @@ export interface CharacterGalleryEntry {
   /** 作品 / 乐队分组；自定义模型无分组时为「自定义」。 */
   readonly band: string;
   readonly source: "official" | "custom";
+  /** Character Engine 中的角色 id；用于详情与 switch_character 事务。 */
+  readonly characterId?: string;
   /** 真实头像资源；来自 Character Engine 的 profile.avatarUrl，没有则留空。 */
   readonly avatarUrl?: string;
 }
@@ -80,11 +82,16 @@ export function buildCharacterGallery(
     seen.add(model);
     const record = byModel.get(model);
     const avatarUrl = record?.profile.avatarUrl?.trim();
+    const digits = /^(\d{3})_/.exec(model)?.[1];
+    const characterId =
+      record?.identity.characterId ||
+      (digits ? `official-${digits}` : undefined);
     entries.push({
       model,
       name: record?.identity.name?.trim() || item.name,
       band: item.band?.trim() || record?.profile.series?.trim() || "其他",
       source: "official",
+      ...(characterId ? { characterId } : {}),
       ...(avatarUrl ? { avatarUrl } : {}),
     });
   }
@@ -95,11 +102,13 @@ export function buildCharacterGallery(
     seen.add(model);
     const record = byModel.get(model);
     const avatarUrl = record?.profile.avatarUrl?.trim();
+    const characterId = record?.identity.characterId;
     entries.push({
       model,
       name: record?.identity.name?.trim() || item.name?.trim() || model,
       band: record?.profile.series?.trim() || "自定义",
       source: "custom",
+      ...(characterId ? { characterId } : {}),
       ...(avatarUrl ? { avatarUrl } : {}),
     });
   }

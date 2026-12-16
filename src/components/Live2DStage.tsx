@@ -132,7 +132,17 @@ function LoreDetail() {
   );
 }
 
-export function Live2DStage({ enabled = true }: { enabled?: boolean }) {
+export function Live2DStage({
+  enabled = true,
+  sessionId = "",
+  onStartChat,
+}: {
+  enabled?: boolean;
+  /** 当前聊天会话 id；Character Profile 的 switch_character 事务需要。 */
+  sessionId?: string;
+  /** 事务成功后关闭角色面板、回到聊天。 */
+  onStartChat?: () => void;
+}) {
   const { settings } = useSite();
   const containerRef = useRef<HTMLDivElement>(null);
   const [core, setCore] = useState<Live2dCoreState>(() => getState());
@@ -142,8 +152,6 @@ export function Live2DStage({ enabled = true }: { enabled?: boolean }) {
   const [panelOpen, setPanelOpen] = useState(false);
   /** 面板内容：gallery=角色探索页 / lore=角色资料 */
   const [panelView, setPanelView] = useState<"gallery" | "lore">("gallery");
-  /** 本次切换的目标模型（用于卡片上的真实切换态） */
-  const [pendingModel, setPendingModel] = useState<string | null>(null);
   /** 自定义导入模型（localStorage 持久化） */
   const [customs, setCustoms] = useState(() => loadCustomModels());
   /** auto 模式：每次加载/切换都随机一个角色 */
@@ -161,18 +169,6 @@ export function Live2DStage({ enabled = true }: { enabled?: boolean }) {
   useEffect(() => {
     if (core.status === "ready") setHasFrame(true);
   }, [core.status]);
-
-  // 切换完成/失败后清除卡片切换态；只认目标模型，避免旧模型 ready 时误清。
-  useEffect(() => {
-    if (!pendingModel) return;
-    if (core.status === "error") {
-      setPendingModel(null);
-      return;
-    }
-    if (core.status === "ready" && core.modelName === pendingModel) {
-      setPendingModel(null);
-    }
-  }, [core.status, core.modelName, pendingModel]);
 
   // 挂载 canvas + 首次加载模型；卸载 detach（单例 app 保留避免重载）
   // 依赖含 enabled：关闭再打开（enabled 切换）时重新 attach，否则 canvas 不会挂回容器导致空白
@@ -201,22 +197,11 @@ export function Live2DStage({ enabled = true }: { enabled?: boolean }) {
     loadModel(resolveLive2dModel(settings.live2d_model)).catch(() => {});
   };
 
-  const pickChar = (model: string): Promise<boolean> => {
-    if (model === LIVE2D_MODEL_AUTO) {
-      saveLive2dModel(LIVE2D_MODEL_AUTO);
-      setIsAuto(true);
-      setPendingModel(null);
-      loadModel(randomLive2dModel()).catch(() => {}); // 先随机兜底，随后 AIChat 让 AI 按记忆/知识库重新选角
-      requestAutoPick();
-      return Promise.resolve(true);
-    }
-    saveLive2dModel(model);
-    setIsAuto(false);
-    setPendingModel(model);
-    return loadModel(model).then(
-      () => true,
-      () => false,
-    );
+  const pickAuto = () => {
+    saveLive2dModel(LIVE2D_MODEL_AUTO);
+    setIsAuto(true);
+    loadModel(randomLive2dModel()).catch(() => {}); // 先随机兜底，随后 AIChat 让 AI 按记忆/知识库重新选角
+    requestAutoPick();
   };
 
   const importCustom = async (value: string): Promise<string | null> => {
@@ -231,8 +216,7 @@ export function Live2DStage({ enabled = true }: { enabled?: boolean }) {
       ? addCustomModel(m, (m.split("/").pop() || m).slice(0, 24))
       : addCustomModel(m);
     setCustoms(list);
-    const ok = await pickChar(m);
-    return ok ? null : "加载失败：网址无效或不是 Cubism2 model.json";
+    return null;
   };
 
   const removeCustom = (model: string) => {
@@ -368,22 +352,21 @@ export function Live2DStage({ enabled = true }: { enabled?: boolean }) {
                   }
                   isAuto={isAuto}
                   loading={core.status === "loading"}
-                  switchingModel={
-                    core.status === "loading" ? pendingModel : null
-                  }
                   error={core.status === "error" ? core.error : undefined}
+                  live2dStatus={core.status}
+                  sessionId={sessionId}
                   customs={customs}
-                  onSelect={(model) => {
-                    void pickChar(model);
-                  }}
-                  onAuto={() => {
-                    void pickChar(LIVE2D_MODEL_AUTO);
-                  }}
+                  onAuto={pickAuto}
                   onClose={() => {
                     setPanelOpen(false);
                     setPanelView("gallery");
                   }}
                   onOpenLore={() => setPanelView("lore")}
+                  onStartChat={() => {
+                    setIsAuto(false);
+                    if (onStartChat) onStartChat();
+                    else setPanelOpen(false);
+                  }}
                   onImport={importCustom}
                   onRemoveCustom={removeCustom}
                 />

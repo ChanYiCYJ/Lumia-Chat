@@ -18,7 +18,15 @@ import {
   type CharacterGalleryEntry,
   type RecentCharacterEntry,
 } from "../lib/character/gallery";
-import { loadCharacterCollection } from "../lib/character/store";
+import { characterModelName } from "../lib/character/modelRef";
+import {
+  ensureCharacterGalleryStore,
+  loadCharacterCollection,
+} from "../lib/character/store";
+import type { CharacterRecord } from "../lib/character/types";
+import type { Live2dStatus } from "../lib/live2dCore";
+import { switchCharacterForUi } from "../lib/live2dCharacterSwitch";
+import { CharacterProfile } from "./CharacterProfile";
 import { chipCls, chipOff, chipOn, inputCls } from "./ui";
 
 export interface CharacterGalleryProps {
@@ -28,16 +36,18 @@ export interface CharacterGalleryProps {
   isAuto: boolean;
   /** live2dCore 是否处于真实加载中。 */
   loading: boolean;
-  /** 本次切换的目标模型；仅当它等于卡片模型时显示该卡片的切换态。 */
-  switchingModel: string | null;
   /** 真实加载错误（来自 live2dCore）。 */
   error?: string;
+  live2dStatus: Live2dStatus;
+  /** 当前会话 id：switch_character 事务的必需参数。 */
+  sessionId: string;
   /** 自定义模型（由 Live2DStage 持久化并传入）。 */
   customs: readonly CustomLive2dModel[];
-  onSelect: (model: string) => void;
   onAuto: () => void;
   onClose: () => void;
   onOpenLore: () => void;
+  /** 事务成功后关闭角色页、回到聊天。 */
+  onStartChat: () => void;
   /** 返回错误文案，null 表示成功。 */
   onImport: (value: string) => Promise<string | null>;
   onRemoveCustom: (model: string) => void;
@@ -106,13 +116,13 @@ function CharacterStrip({
   entries,
   activeModel,
   emptyHint,
-  onSelect,
+  onOpen,
 }: {
   title: string;
   entries: readonly CharacterGalleryEntry[];
   activeModel: string;
   emptyHint: string;
-  onSelect: (model: string) => void;
+  onOpen: (entry: CharacterGalleryEntry) => void;
 }) {
   return (
     <section aria-label={title}>
@@ -132,9 +142,8 @@ function CharacterStrip({
               <button
                 key={entry.model}
                 type="button"
-                onClick={() => onSelect(entry.model)}
-                title={`选择 ${entry.name}`}
-                aria-pressed={active}
+                onClick={() => onOpen(entry)}
+                title={`查看 ${entry.name}`}
                 className="group w-[72px] shrink-0 text-center"
               >
                 <span
@@ -162,17 +171,15 @@ function CharacterStrip({
 function CharacterCard({
   entry,
   active,
-  switching,
   favorite,
-  onSelect,
+  onOpen,
   onToggleFavorite,
   onRemoveCustom,
 }: {
   entry: CharacterGalleryEntry;
   active: boolean;
-  switching: boolean;
   favorite: boolean;
-  onSelect: () => void;
+  onOpen: () => void;
   onToggleFavorite: () => void;
   onRemoveCustom?: () => void;
 }) {
@@ -187,22 +194,14 @@ function CharacterCard({
     >
       <button
         type="button"
-        onClick={onSelect}
-        aria-pressed={active}
-        title={`选择 ${entry.name}`}
+        onClick={onOpen}
+        aria-label={`查看 ${entry.name} 详情`}
+        title={`查看 ${entry.name}`}
         className="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30"
       >
         <div className="relative aspect-square w-full overflow-hidden bg-sunken">
           <CharacterAvatar entry={entry} />
-          {switching && (
-            <div className="absolute inset-0 flex items-center justify-center bg-surface/85">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 text-meta text-fg-muted shadow-soft">
-                <span className="h-3 w-3 animate-spin rounded-full border-2 border-line-strong border-t-accent" />
-                切换中
-              </span>
-            </div>
-          )}
-          {active && !switching && (
+          {active && (
             <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2 py-0.5 text-meta font-medium text-accent shadow-soft">
               <span className="h-1.5 w-1.5 rounded-full bg-accent" />
               使用中
@@ -277,18 +276,19 @@ export function CharacterGallery({
   activeModel,
   isAuto,
   loading,
-  switchingModel,
   error,
+  live2dStatus,
+  sessionId,
   customs,
-  onSelect,
   onAuto,
   onClose,
   onOpenLore,
+  onStartChat,
   onImport,
   onRemoveCustom,
 }: CharacterGalleryProps) {
-  const [characters] = useState(
-    () => loadCharacterCollection()?.characters ?? [],
+  const [characters, setCharacters] = useState<CharacterRecord[]>(
+    () => [...(loadCharacterCollection()?.characters ?? [])],
   );
   const [query, setQuery] = useState("");
   const [band, setBand] = useState("all");
@@ -302,6 +302,19 @@ export function CharacterGallery({
   const [importVal, setImportVal] = useState("");
   const [importErr, setImportErr] = useState("");
   const [importing, setImporting] = useState(false);
+  const [detail, setDetail] = useState<CharacterGalleryEntry | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [startError, setStartError] = useState("");
+  const [pendingDetailModel, setPendingDetailModel] = useState<string | null>(
+    null,
+  );
+
+  // 打开角色页时把官方名册 / 自定义模型补进 CharacterStore；
+  // 详情页与 switch_character 事务都只认这里的真实 CharacterRecord。
+  useEffect(() => {
+    const collection = ensureCharacterGalleryStore();
+    if (collection) setCharacters([...collection.characters]);
+  }, [customs]);
 
   const entries = useMemo(
     () =>
@@ -351,6 +364,83 @@ export function CharacterGallery({
   const activeName = activeEntry?.name || activeModel;
   const quickVisible = query.trim() === "" && band === "all";
 
+  const findCharacterForEntry = (
+    entry: CharacterGalleryEntry | null,
+  ): CharacterRecord | null => {
+    if (!entry) return null;
+    if (entry.characterId) {
+      const byId = characters.find(
+        (item) => item.identity.characterId === entry.characterId,
+      );
+      if (byId) return byId;
+    }
+    return (
+      characters.find((item) =>
+        item.appearance.models.some(
+          (model) => characterModelName(model) === entry.model,
+        ),
+      ) ?? null
+    );
+  };
+  const detailCharacter = findCharacterForEntry(detail);
+
+  // 导入成功后，等真实自定义条目进入 entries，再打开详情（不直接切换模型）。
+  useEffect(() => {
+    if (!pendingDetailModel) return;
+    const entry = entries.find((item) => item.model === pendingDetailModel);
+    if (!entry) return;
+    setPendingDetailModel(null);
+    setStartError("");
+    setStarting(false);
+    setDetail(entry);
+  }, [pendingDetailModel, entries]);
+
+  const openDetail = (entry: CharacterGalleryEntry) => {
+    setStartError("");
+    setStarting(false);
+    setDetail(entry);
+  };
+
+  const closeDetail = () => {
+    setStartError("");
+    setStarting(false);
+    setDetail(null);
+  };
+
+  const startSelected = async () => {
+    if (!detail || !detailCharacter || !sessionId.trim() || starting) return;
+    setStarting(true);
+    setStartError("");
+    try {
+      const result = await switchCharacterForUi({
+        sessionId,
+        characterId: detailCharacter.identity.characterId,
+        modelId: detail.model,
+      });
+      if (result.ok) {
+        recordRecentCharacter(detail.model);
+        setStarting(false);
+        onStartChat();
+        return;
+      }
+      const rollbackNote =
+        result.rollback.modelRolledBack === false
+          ? " Live2D 回滚未完成，请重试。"
+          : "";
+      setStartError(
+        (result.message || "角色切换失败，请稍后重试。") + rollbackNote,
+      );
+      setStarting(false);
+    } catch (cause) {
+      setStartError(
+        cause instanceof Error && cause.message
+          ? cause.message
+          : "角色切换失败，请稍后重试。",
+      );
+      setStarting(false);
+    }
+  };
+
   // 记录真实使用：当前模型变化时写入最近使用（自动选角的实际结果同样算一次使用）。
   useEffect(() => {
     if (!activeModel) return;
@@ -372,6 +462,8 @@ export function CharacterGallery({
       } else {
         setImportVal("");
         setImportOpen(false);
+        // 等父级 customs 与 CharacterStore 同步后自动打开新角色详情。
+        setPendingDetailModel(value.trim());
       }
     } catch {
       setImportErr("导入失败，请稍后重试");
@@ -391,7 +483,7 @@ export function CharacterGallery({
       : "选择一个角色";
 
   return (
-    <div className="flex h-full min-h-0 w-full flex-col bg-surface">
+    <div className="relative flex h-full min-h-0 w-full flex-col bg-surface">
       <header className="flex shrink-0 items-start gap-2 border-b border-line/70 px-4 pb-3 pt-[max(0.75rem,calc(env(safe-area-inset-top)+0.5rem))] sm:px-6">
         <div className="mx-auto flex w-full max-w-[1080px] items-start gap-2">
           <div className="min-w-0 flex-1">
@@ -533,14 +625,14 @@ export function CharacterGallery({
                 entries={recentEntries}
                 activeModel={activeModel}
                 emptyHint="切换过的角色会出现在这里"
-                onSelect={onSelect}
+                onOpen={openDetail}
               />
               <CharacterStrip
                 title="收藏"
                 entries={favoriteEntries}
                 activeModel={activeModel}
                 emptyHint="点击卡片右上角的星标即可收藏"
-                onSelect={onSelect}
+                onOpen={openDetail}
               />
             </div>
           )}
@@ -604,9 +696,8 @@ export function CharacterGallery({
                       key={entry.model}
                       entry={entry}
                       active={active}
-                      switching={switchingModel === entry.model}
                       favorite={favorites.includes(entry.model)}
-                      onSelect={() => onSelect(entry.model)}
+                      onOpen={() => openDetail(entry)}
                       onToggleFavorite={() => toggleFavorite(entry.model)}
                       onRemoveCustom={
                         entry.source === "custom"
@@ -717,6 +808,32 @@ export function CharacterGallery({
           </section>
         </div>
       </div>
+
+      {detail && (
+        <>
+          <button
+            type="button"
+            onClick={closeDetail}
+            aria-label="返回角色列表"
+            className="absolute inset-0 z-[var(--z-backdrop)] hidden bg-black/20 lg:block"
+          />
+          <CharacterProfile
+            entry={detail}
+            character={detailCharacter}
+            characters={characters}
+            sessionId={sessionId}
+            activeModel={activeModel}
+            live2dStatus={live2dStatus}
+            live2dError={error}
+            starting={starting}
+            startError={startError}
+            onBack={closeDetail}
+            onStartChat={() => {
+              void startSelected();
+            }}
+          />
+        </>
+      )}
     </div>
   );
 }

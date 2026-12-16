@@ -86,12 +86,14 @@ describe("buildCharacterGallery", () => {
       name: "户山 香澄",
       band: "Poppin'Party",
       source: "official",
+      characterId: "official-001",
       avatarUrl: "/assets/kasumi.png",
     });
     expect(entries[1]).toMatchObject({
       name: "凑 友希那",
       band: "Roselia",
       source: "official",
+      characterId: "official-021",
     });
     expect(entries[1].avatarUrl).toBeUndefined();
     expect(entries[2]).toMatchObject({

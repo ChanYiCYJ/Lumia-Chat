@@ -6347,6 +6347,7 @@ export function AIChat({
                 initEditContent={agentEditContent}
                 lastAssistantContent={settledAssistant}
                 pageId={pageId}
+                sessionId={activeId}
                 onKbChanged={refreshKb}
                 settings={settingsData}
                 kbOpen={agentKbOpen}
@@ -6377,6 +6378,7 @@ export function AIChat({
               initEditContent={agentEditContent}
               lastAssistantContent={settledAssistant}
               pageId={pageId}
+              sessionId={activeId}
               onKbChanged={refreshKb}
               settings={settingsData}
               kbOpen={agentKbOpen}
@@ -6469,6 +6471,7 @@ export function AIChat({
                     initEditContent={agentEditContent}
                     lastAssistantContent={settledAssistant}
                     pageId={pageId}
+                    sessionId={activeId}
                     onKbChanged={refreshKb}
                     settings={settingsData}
                     kbOpen={agentKbOpen}
