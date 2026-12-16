@@ -43,18 +43,18 @@ export function ReviewSession({
   }, [cards.length]);
 
   if (!cards.length) {
-    return <p className="text-[11px] text-fg-muted">还没有复习卡。</p>;
+    return <p className="text-xs text-fg-muted">还没有复习卡。</p>;
   }
   if (!card) {
     return (
       <div className="flex items-center justify-between gap-2">
-        <p className="text-[11px] leading-relaxed text-fg-muted">
+        <p className="text-xs leading-relaxed text-fg-muted">
           本轮完成 {cards.length} 张，已按评分排进复习队列。
         </p>
         {onExit && (
           <button
             onClick={onExit}
-            className="shrink-0 cursor-pointer text-[10px] text-fg-muted underline underline-offset-2 transition hover:text-fg"
+            className="shrink-0 cursor-pointer text-xs text-fg-muted underline underline-offset-2 transition hover:text-fg"
           >
             返回
           </button>
@@ -91,7 +91,7 @@ export function ReviewSession({
 
   return (
     <div>
-      <div className="flex items-center justify-between text-[10px] tabular-nums text-fg-muted">
+      <div className="flex items-center justify-between text-xs tabular-nums text-fg-muted">
         <span>
           {done + 1} / {cards.length}
         </span>
@@ -110,17 +110,17 @@ export function ReviewSession({
         </span>
       </div>
       <div className="mt-1.5 rounded-control border border-line bg-surface px-3 py-2.5">
-        <p className="text-[13px] font-medium leading-relaxed whitespace-pre-wrap text-fg">
+        <p className="text-sub font-medium leading-relaxed whitespace-pre-wrap text-fg">
           {card.front}
         </p>
         {revealed ? (
-          <p className="mt-2 border-t border-line/60 pt-2 text-[12.5px] leading-relaxed whitespace-pre-wrap text-fg-muted">
+          <p className="mt-2 border-t border-line/60 pt-2 text-meta leading-relaxed whitespace-pre-wrap text-fg-muted">
             {card.back}
           </p>
         ) : (
           <button
             onClick={() => setRevealed(true)}
-            className="mt-2 cursor-pointer text-[10px] text-fg-muted underline-offset-2 transition hover:text-fg hover:underline"
+            className="mt-2 cursor-pointer text-xs text-fg-muted underline-offset-2 transition hover:text-fg hover:underline"
           >
             显示答案
           </button>
@@ -137,8 +137,8 @@ export function ReviewSession({
                 g.cls
               }
             >
-              <span className="block text-[11px] font-medium">{g.label}</span>
-              <span className="block text-[9px] tabular-nums opacity-70">
+              <span className="block text-xs font-medium">{g.label}</span>
+              <span className="block text-xs tabular-nums opacity-70">
                 {intervalLabel(card, g.grade)}
               </span>
             </button>
@@ -146,7 +146,7 @@ export function ReviewSession({
         </div>
       )}
       {error && (
-        <p className="mt-1 text-[10px] text-danger" role="alert">
+        <p className="mt-1 text-xs text-danger" role="alert">
           {error}
         </p>
       )}

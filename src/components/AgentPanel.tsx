@@ -1018,7 +1018,7 @@ export function AgentPanel({
       }
     >
       {dragOver && (
-        <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/25 backdrop-blur-[1px] pointer-events-none">
+        <div className="absolute inset-0 z-[var(--z-modal)] flex items-center justify-center bg-black/25 backdrop-blur-[1px] pointer-events-none">
           <div className="rounded-card border border-line bg-surface p-6 text-center shadow-float">
             <p className="text-sm font-medium text-fg">
               释放文件到编辑器
@@ -1041,7 +1041,7 @@ export function AgentPanel({
             onClick={() => setTab("artifacts")}
             title="产物（文章 / 搜索 / 网页 / 文档 / 知识条 / 图片 / 笔记）"
             className={
-              "flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[9px] px-1.5 py-1.5 text-xs font-medium transition duration-200 sm:px-2 " +
+              "flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[9px] px-1.5 py-1.5 text-xs font-medium transition duration-[var(--dur-quick)] sm:px-2 " +
               (tab === "artifacts"
                 ? "bg-surface text-fg shadow-soft animate-[kpop_0.18s_var(--ease-soft)]"
                 : "text-fg-muted hover:text-fg")
@@ -1067,7 +1067,7 @@ export function AgentPanel({
             onClick={() => setTab("live2d")}
             title="Live2D"
             className={
-              "flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[9px] px-1.5 py-1.5 text-xs font-medium transition duration-200 sm:px-2 " +
+              "flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[9px] px-1.5 py-1.5 text-xs font-medium transition duration-[var(--dur-quick)] sm:px-2 " +
               (tab === "live2d"
                 ? "bg-surface text-fg shadow-soft animate-[kpop_0.18s_var(--ease-soft)]"
                 : "text-fg-muted hover:text-fg")
@@ -1170,7 +1170,7 @@ export function AgentPanel({
             {/* 头部：单行工具条（搜索 / Notion 状态 / ⋯ 操作），不再常驻大字提示 */}
             <div className="flex flex-none items-center gap-1.5 px-2.5 pt-2.5">
               {searchOpen ? (
-                <div className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-control border border-line bg-surface px-2">
+                <div className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-control border border-border-control bg-surface px-2">
                   <svg
                     className="h-3.5 w-3.5 shrink-0 text-fg-muted"
                     viewBox="0 0 24 24"
@@ -1186,7 +1186,7 @@ export function AgentPanel({
                     value={entrySearch}
                     onChange={(e) => setEntrySearch(e.target.value)}
                     placeholder="搜索页面…"
-                    className="min-w-0 flex-1 bg-transparent text-[13px] text-fg outline-none placeholder:text-fg-muted"
+                    className="min-w-0 flex-1 bg-transparent text-sub text-fg outline-none placeholder:text-fg-muted"
                   />
                   <button
                     onClick={() => {
@@ -1212,7 +1212,7 @@ export function AgentPanel({
                 <>
                   {hasNotionCfg() && (
                     <span
-                      className="flex min-w-0 items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 text-[11px] text-fg-muted"
+                      className="flex min-w-0 items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 text-xs text-fg-muted"
                       title={
                         syncStatus.error ||
                         (localUnsyncedCount > 0
@@ -1268,7 +1268,7 @@ export function AgentPanel({
                   </svg>
                 </button>
                 {kbMenuOpen && (
-                  <div className="absolute right-0 top-full z-30 mt-1 w-44 overflow-hidden rounded-card border border-line bg-surface py-1">
+                  <div className="absolute right-0 top-full z-[var(--z-dropdown)] mt-1 w-44 overflow-hidden rounded-card border border-line bg-surface py-1">
                     {hasNotionCfg() && localUnsyncedCount > 0 && (
                       <button
                         onClick={() => {
@@ -1364,7 +1364,7 @@ export function AgentPanel({
                   />
                 </div>
                 {/* 底部：新建页面（单击直达编辑器；搜索/导入导出已上移到头部） */}
-                <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center">
+                <div className="pointer-events-none absolute inset-x-0 bottom-4 z-[var(--z-content)] flex justify-center">
                   <button
                     onClick={startNewPage}
                     title="新建页面"
@@ -1430,7 +1430,7 @@ export function AgentPanel({
                   {activeEntry ? activeEntry.name : "新建条目"}
                 </span>
                 {!activeEntry && mdContent.trim() && (
-                  <span className="ml-auto shrink-0 rounded-full bg-gray-100 px-2 py-0.5 text-[10px] text-gray-400 dark:bg-gray-800 dark:text-gray-500">
+                  <span className="ml-auto shrink-0 rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-400 dark:bg-gray-800 dark:text-gray-500">
                     自动保存
                   </span>
                 )}
@@ -1438,13 +1438,13 @@ export function AgentPanel({
               {/* 新建条目：可选父页面（子页面；仅已同步 Notion 的页面可作为父） */}
               {!activeEntry && (
                 <div className="flex flex-none items-center gap-1.5 border-b border-gray-50 px-2 py-1 dark:border-gray-800">
-                  <span className="shrink-0 text-[10px] text-gray-400">
+                  <span className="shrink-0 text-xs text-gray-400">
                     子页
                   </span>
                   <select
                     value={draftParentId}
                     onChange={(e) => setDraftParentId(e.target.value)}
-                    className="min-w-0 flex-1 rounded-md border border-gray-200 bg-white px-1.5 py-1 text-[11px] text-gray-600 outline-none dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"
+                    className="min-w-0 flex-1 rounded-md border border-gray-200 bg-white px-1.5 py-1 text-xs text-gray-600 outline-none dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"
                   >
                     <option value="">无（顶层页面）</option>
                     {entries.map((p) => (
@@ -1461,7 +1461,7 @@ export function AgentPanel({
               >
                 <Suspense
                   fallback={
-                    <div className="grid flex-1 place-items-center text-[11px] text-gray-400">
+                    <div className="grid flex-1 place-items-center text-xs text-gray-400">
                       编辑器加载中…
                     </div>
                   }
@@ -1485,7 +1485,7 @@ export function AgentPanel({
               </KbEditorBoundary>
               <div className="flex flex-none items-center justify-between gap-2 border-t border-gray-100 px-3 py-1.5 dark:border-gray-800">
                 <span className="min-w-0 truncate">
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-gray-200/80 bg-white px-2.5 py-1 text-[11px] text-gray-500 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-400">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-gray-200/80 bg-white px-2.5 py-1 text-xs text-gray-500 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-400">
                     {mdContent ? `${draftWordCount} 字` : "Markdown"}
                     {draftSaved ? (
                       <span className="flex items-center gap-0.5 font-medium text-green-600 dark:text-green-400">

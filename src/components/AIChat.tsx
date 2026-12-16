@@ -298,6 +298,8 @@ interface Message {
   studyCards?: StudyChatCardRef[];
   /** 生成失败：在原消息位置展示错误与重试入口（不参与 AI 上下文） */
   error?: boolean;
+  /** 失败归类：鉴权失败时错误块直接给「打开设置」 */
+  errorKind?: ChatErrorKind;
 }
 
 /**
@@ -305,6 +307,9 @@ interface Message {
  * 它们由 toolCalls 小卡片承载展示，避免在消息里露出原始标记。
  */
 import { stripToolCmds } from "../lib/toolCmds";
+import { describeChatError, type ChatErrorKind } from "../lib/chatError";
+import { ThinkingBlock } from "./ThinkingBlock";
+import { loadThinking, saveThinking } from "./thinkingCache";
 // 性能优化：低性能设备检测 + 流式更新节流（同一帧/短窗口内合并多次 chunk 更新）
 import {
   createStreamThrottle,
@@ -384,7 +389,7 @@ const LoreLoadingCard = memo(function LoreLoadingCard({
         <p className="text-sm font-medium text-gray-700 dark:text-gray-200">
           正在为「{modelName}」深度整理角色设定…
         </p>
-        <p className="mt-0.5 text-[11px] leading-relaxed text-gray-400">
+        <p className="mt-0.5 text-xs leading-relaxed text-fg-faint">
           将结合网络搜索资料与深度思考，生成完整的人物世界观·人格档案（世界观 /
           性格 / 人物资料 / 朋友关系），期间暂不能发送消息
         </p>
@@ -481,7 +486,7 @@ function CollapsibleBody({
       <div
         ref={scrollRef}
         className={
-          "transition-[max-height] duration-300 ease-[cubic-bezier(.22,1,.36,1)] " +
+          "transition-[max-height] duration-[var(--dur-base)] ease-[cubic-bezier(.22,1,.36,1)] " +
           (expanded && !clamped
             ? // 展开后只让正文区域自己滚动；不再依赖整页/消息列表滚动，
               // 也不会被外层 max-h + overflow-hidden 裁掉后半段。
@@ -501,13 +506,13 @@ function CollapsibleBody({
       {overflowing && !streaming && (
         <button
           onClick={() => setExpanded((v) => !v)}
-          className="mt-1.5 inline-flex cursor-pointer items-center gap-1 text-[11.5px] font-medium text-fg-muted transition-colors duration-150 hover:text-fg"
+          className="mt-1.5 inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-fg-muted transition-colors duration-[var(--dur-quick)] hover:text-fg"
           aria-expanded={expanded}
         >
           {expanded ? "收起" : "展开全文"}
           <svg
             className={
-              "h-3 w-3 transition-transform duration-300 " +
+              "h-3 w-3 transition-transform duration-[var(--dur-base)] " +
               (expanded ? "rotate-180" : "")
             }
             viewBox="0 0 24 24"
@@ -547,6 +552,10 @@ const MessageItem = memo(function MessageItem({
   collapsible,
   bubble,
   onRetry,
+  onOpenSettings,
+  thinkingText,
+  thinkingMs,
+  thinkingStreaming,
   choiceOptions,
   onChooseOption,
 }: {
@@ -577,6 +586,14 @@ const MessageItem = memo(function MessageItem({
   bubble?: boolean;
   /** 失败消息的重试入口 */
   onRetry?: (index: number) => void;
+  /** 失败消息的「打开设置」入口（仅鉴权类失败出现） */
+  onOpenSettings?: () => void;
+  /** 思考过程正文（来自展示缓存，不在消息结构里）；流式中由 liveThink 提供 */
+  thinkingText?: string;
+  /** 思考耗时（毫秒）：用于「已思考 N 秒」摘要 */
+  thinkingMs?: number;
+  /** 该条消息的思考是否仍在流式进行 */
+  thinkingStreaming?: boolean;
   /** 最近一条助手消息给出的结构化选项（点击等同发送选项字母） */
   choiceOptions?: ChoiceOption[];
   onChooseOption?: (id: string) => void;
@@ -613,20 +630,30 @@ const MessageItem = memo(function MessageItem({
               }`
         }`}
       >
+        {m.role === "assistant" && (thinkingText || thinkingStreaming) && (
+          <ThinkingBlock
+            text={thinkingText || ""}
+            streaming={thinkingStreaming}
+            durationMs={thinkingMs}
+            className="mb-1.5"
+          />
+        )}
         {m.role === "assistant" ? (
-          <CollapsibleBody enabled={!!collapsible} streaming={isStreamingMsg}>
-            <div className="chat-md">
-              {isStreamingMsg ? (
-                /* 流式进行中：纯文本渲染（跳过 Markdown 解析/语法高亮），完成后切回 Markdown */
-                <span className="whitespace-pre-wrap">
-                  {stripToolCmds(stripEmotionTag(m.content))}
-                  <span className="stream-caret" aria-hidden="true" />
-                </span>
-              ) : (
-                <MarkdownContent content={m.content} fallback="" />
-              )}
-            </div>
-          </CollapsibleBody>
+          m.error ? null : (
+            <CollapsibleBody enabled={!!collapsible} streaming={isStreamingMsg}>
+              <div className="chat-md">
+                {isStreamingMsg ? (
+                  /* 流式进行中：纯文本渲染（跳过 Markdown 解析/语法高亮），完成后切回 Markdown */
+                  <span className="whitespace-pre-wrap">
+                    {stripToolCmds(stripEmotionTag(m.content))}
+                    <span className="stream-caret" aria-hidden="true" />
+                  </span>
+                ) : (
+                  <MarkdownContent content={m.content} fallback="" />
+                )}
+              </div>
+            </CollapsibleBody>
+          )
         ) : (
           <>
             {m.attachments && m.attachments.length > 0 && (
@@ -634,7 +661,7 @@ const MessageItem = memo(function MessageItem({
                 {m.attachments.map((a) => (
                   <span
                     key={a.id}
-                    className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-2 py-1 text-[11px] font-medium text-blue-700 dark:border-blue-800 dark:bg-blue-900/30 dark:text-blue-300"
+                    className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-2 py-1 text-xs font-medium text-blue-700 dark:border-blue-800 dark:bg-blue-900/30 dark:text-blue-300"
                     title={a.content.slice(0, 200)}
                   >
                     <svg
@@ -671,7 +698,7 @@ const MessageItem = memo(function MessageItem({
                   type="button"
                   disabled={busy}
                   onClick={() => onChooseOption?.(option.id)}
-                  className="inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 text-[11px] font-medium text-fg-muted transition duration-150 hover:border-accent/50 hover:text-accent active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex max-w-full cursor-pointer items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 text-xs font-medium text-fg-muted transition duration-[var(--dur-quick)] hover:border-accent/50 hover:text-accent active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <span className="font-semibold">{option.id}</span>
                   <span className="max-w-[24ch] truncate">{option.label}</span>
@@ -684,8 +711,8 @@ const MessageItem = memo(function MessageItem({
         {m.role === "assistant" &&
           !isStreamingMsg &&
           sourceLinks.length >= 2 && (
-            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] leading-4 text-fg-muted">
-              <span>来源</span>
+            <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 border-t border-line/70 pt-1.5 text-xs leading-4 text-fg-faint">
+              <span className="text-fg-muted">参考</span>
               {sourceLinks.map((l) => (
                 <a
                   key={l.url}
@@ -717,31 +744,67 @@ const MessageItem = memo(function MessageItem({
           </div>
         )}
 
-        {/* 生成失败：错误直接留在原消息位置，附带重试入口 */}
+        {/* 生成失败：结构化错误块（一句事实 + 可执行动作），不再上屏接口原文 */}
         {m.role === "assistant" && m.error && (
-          <div className="mt-1.5 flex items-center gap-2">
-            <button
-              onClick={() => onRetry?.(index)}
-              className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-1 text-[11px] font-medium text-fg-muted transition duration-150 hover:text-fg active:scale-[0.98]"
+          <div
+            role="alert"
+            className="flex flex-wrap items-start gap-2 rounded-control border border-danger/25 bg-danger/[0.06] px-3 py-2"
+          >
+            <svg
+              className="mt-[3px] h-3.5 w-3.5 shrink-0 text-danger"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
             >
-              <svg
-                className="h-3 w-3"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 8v5M12 16h.01" />
+            </svg>
+            <div className="min-w-0 flex-1">
+              <p className="text-sub leading-relaxed text-fg">{m.content}</p>
+              <p className="mt-0.5 text-xs leading-relaxed text-fg-faint">
+                {m.errorKind === "auth"
+                  ? "到设置里重新填写 Key，或改用其他模型服务商"
+                  : m.errorKind === "network"
+                    ? "检查网络或代理后重试"
+                    : "可以稍后重试，或检查设置里的模型配置"}
+              </p>
+            </div>
+            <div className="flex w-full justify-end gap-1.5 sm:w-auto">
+              {m.errorKind === "auth" && onOpenSettings && (
+                <button
+                  type="button"
+                  onClick={onOpenSettings}
+                  className="inline-flex h-7 cursor-pointer items-center rounded-control border border-border-control bg-surface px-2.5 text-xs font-medium text-fg transition-colors duration-[var(--dur-quick)] hover:bg-sunken"
+                >
+                  打开设置
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => onRetry?.(index)}
+                className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-control bg-brand px-2.5 text-xs font-medium text-on-brand transition-[opacity,transform] duration-[var(--dur-quick)] hover:opacity-90 active:scale-[0.98]"
               >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M16.023 9.348h4.992V4.356m-1.468 10.575a7.5 7.5 0 11-2.02-5.152"
-                />
-              </svg>
-              重试
-            </button>
-            <span className="text-[10px] text-fg-muted/70">
-              这次没有生成成功
-            </span>
+                <svg
+                  className="h-3 w-3"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  aria-hidden="true"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M16.023 9.348h4.992V4.356m-1.468 10.575a7.5 7.5 0 11-2.02-5.152"
+                  />
+                </svg>
+                重试
+              </button>
+            </div>
           </div>
         )}
 
@@ -885,7 +948,7 @@ function BotAvatar({
       alt=""
       loading="lazy"
       onLoad={() => setLoaded(true)}
-      className={`shrink-0 rounded-full object-cover transition-opacity duration-300 ${loaded ? "opacity-100" : "opacity-0"} ${className}`}
+      className={`shrink-0 rounded-full object-cover transition-opacity duration-[var(--dur-base)] ${loaded ? "opacity-100" : "opacity-0"} ${className}`}
     />
   );
 }
@@ -912,11 +975,11 @@ function EmptyStateFeatures({
         <button
           key={s}
           onClick={() => onPick(s)}
-          className="group flex cursor-pointer items-center gap-2 rounded-pill border border-line bg-surface px-4 py-2.5 text-[13px] text-fg-muted shadow-soft transition duration-200 ease-out hover:-translate-y-px hover:border-line-strong hover:text-fg active:translate-y-0 active:scale-[0.99]"
+          className="group flex cursor-pointer items-center gap-2 rounded-pill border border-line bg-surface px-4 py-2.5 text-sub text-fg-muted shadow-soft transition duration-[var(--dur-quick)] ease-out hover:-translate-y-px hover:border-line-strong hover:text-fg active:translate-y-0 active:scale-[0.99]"
         >
           <span>{s}</span>
           <svg
-            className="h-3 w-3 shrink-0 text-fg-muted/60 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-accent"
+            className="h-3 w-3 shrink-0 text-fg-faint transition-transform duration-[var(--dur-quick)] group-hover:translate-x-0.5 group-hover:text-accent"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
@@ -946,7 +1009,7 @@ const SearchStatusLine = memo(function SearchStatusLine({
   count?: number;
 }) {
   return (
-    <div className="flex items-center gap-1.5 py-1.5 text-[11px] leading-4 text-fg-muted sm:pl-11">
+    <div className="flex items-center gap-1.5 py-1.5 text-xs leading-4 text-fg-muted sm:pl-11">
       <svg
         className="h-3 w-3 shrink-0 animate-spin"
         viewBox="0 0 24 24"
@@ -1020,7 +1083,7 @@ const GeneratingBubble = memo(function GeneratingBubble({
           <span className="typing-dot" />
           <span className="typing-dot" />
         </span>
-        <span className="text-[10.5px] leading-4 text-fg-muted/75">
+        <span className="text-xs leading-4 text-fg-faint">
           {label}
         </span>
       </div>
@@ -1183,6 +1246,8 @@ async function streamChat(
   notion = "",
   notionIntent = false,
   turnNote = "",
+  /** 思考过程回调：只用于展示层（不写入消息内容） */
+  onReasoning?: (text: string) => void,
 ) {
   // skill 模块化：按轮次上下文与开关「just-in-time」组装 system 提示词。
   // 每个功能一个独立 skill 段（搜索/知识库/View/人格/记忆/Live2D），只注入相关段，
@@ -1266,6 +1331,7 @@ async function streamChat(
         // 形如 <|thinking|>...<|/thinking|> 时剥离，仅保留正文
         if (rt) {
           reasoning += rt;
+          onReasoning?.(reasoning);
         } else if (t) {
           const isReasoningStream =
             cfg.model.toLowerCase().includes("reasoner") ||
@@ -1288,6 +1354,7 @@ async function streamChat(
             }
             full += rest;
             onUpdate(full);
+            onReasoning?.(reasoning);
           } else {
             full += t;
             onUpdate(full);
@@ -2059,6 +2126,9 @@ export function AIChat({
   const [searching, setSearching] = useState(false);
   /** 分段搜索进度（阶段文字 + 子查询进度） */
   const [searchPlan, setSearchPlan] = useState<SearchProgress | null>(null);
+  /** 思考过程（仅展示层）：流式中逐字更新，结束后写入展示缓存，不进消息数据结构 */
+  const [liveThink, setLiveThink] = useState("");
+  const thinkRef = useRef({ text: "", start: 0, paint: 0 });
   /** 当前轮次在对话中展示的搜索结果（auto 折叠结果卡，点击在新标签打开来源，非 view 入口） */
   const [dialogResults, setDialogResults] = useState<
     { title: string; url: string; source: string }[]
@@ -2091,7 +2161,7 @@ export function AIChat({
       ? "text-sm"
       : chatFontSize === "lg"
         ? "text-lg"
-        : "text-[15px]";
+        : "text-body";
   /** TTS 总开关（默认关闭）：关闭时隐藏消息「朗读」按钮，不朗读 */
   const [ttsOn, setTtsOn] = useState<boolean>(() => loadTtsOn());
   const toggleTts = () => {
@@ -2635,7 +2705,30 @@ export function AIChat({
     [activeId, persistSessions],
   );
 
+  /** 打开设置页：错误块、状态栏等处的统一入口（设置已迁到侧边栏独立页面） */
+  const openSettingsPage = useCallback(() => {
+    setMainView("settings");
+    setAgentOpen(false);
+  }, []);
+
   /** 失败消息重试：原地移除错误消息，复用原用户消息重新生成（不重复插入用户气泡） */
+  /** 思考过程回调：节流写入 state（~160ms），并记录起始时间用于「已思考 N 秒」 */
+  const onThinkChunk = (text: string) => {
+    const st = thinkRef.current;
+    if (!st.start) st.start = Date.now();
+    st.text = text;
+    const now = Date.now();
+    if (now - st.paint > 160) {
+      st.paint = now;
+      setLiveThink(text);
+    }
+  };
+  /** 清空本轮的思考展示状态（思考正文已在结束时写入展示缓存） */
+  const resetThinking = () => {
+    thinkRef.current = { text: "", start: 0, paint: 0 };
+    setLiveThink("");
+  };
+
   const retryAssistant = useCallback(
     (index: number) => {
       const msgs = messagesRef.current;
@@ -3566,6 +3659,8 @@ export function AIChat({
     let agentRunId = "";
     /** 本轮是否生成失败：失败消息保留在原位并展示重试入口 */
     let failed = false;
+    /** 失败归类（鉴权/额度/网络…）：决定错误块是否给「打开设置」入口 */
+    let errorKind: ChatErrorKind | undefined;
     /** 本轮实际执行过的工具名（双通道去重依据） */
     const ranTools = new Set<string>();
     /** P1 Shadow 运行观测：只累加信号，不参与任何判定 */
@@ -3665,6 +3760,7 @@ export function AIChat({
               completeText(effCfgRef.current, system, user, opts),
           },
           onToken: upsertAssistant,
+          onThinking: onThinkChunk,
           onToolStart: (info) => {
             ranTools.add(info.toolName);
             const ui = toolUi(info.toolName);
@@ -3791,9 +3887,11 @@ export function AIChat({
         } else if (res.errorMessage) {
           const blocked = isContentBlocked(new Error(res.errorMessage));
           failed = !blocked;
+          const info = describeChatError(new Error(res.errorMessage));
+          errorKind = info.kind;
           reply = blocked
             ? "这个话题涉及敏感或违规内容，我这边不太方便搜索和展示，咱们换个话题聊聊吧。"
-            : `错误：${res.errorMessage}`;
+            : info.title;
           agentUsed = true;
         }
       }
@@ -3823,11 +3921,15 @@ export function AIChat({
           notion,
           notionIntent,
           choiceNote,
+          onThinkChunk,
         );
         reply = result.content;
       }
     } catch (e: unknown) {
-      if ((e as Error).name === "AbortError") return;
+      if ((e as Error).name === "AbortError") {
+        resetThinking();
+        return;
+      }
       // 失败时角色先做一次失落的真实反馈（不打断错误文案展示）
       if (l2dEnabled) applyL2dEmotion("sad");
       // 违规/敏感内容被模型或网关拒绝（400/403 内容策略）→ 友好兜底，不显示"错误：…"红字
@@ -3836,7 +3938,11 @@ export function AIChat({
           "这个话题涉及敏感或违规内容，我这边不太方便搜索和展示，咱们换个话题聊聊吧。";
       } else {
         failed = true;
-        reply = `错误：${e instanceof Error ? e.message : "请求失败"}`;
+        // 技术原文（网关 JSON / request_id）只进控制台，不给用户看
+        const info = describeChatError(e);
+        errorKind = info.kind;
+        console.error("[chat] 生成失败", e);
+        reply = info.title;
       }
     } finally {
       if (abortRef.current === ctrl) abortRef.current = null;
@@ -3859,10 +3965,22 @@ export function AIChat({
     // 再统一补写失败标记，确保错误状态与最终文本一致。
     upsertAssistant(reply);
     const assistantMessageId = newId("msg");
+    // 思考过程落盘到「展示缓存」（按消息 id 索引，不进消息结构/上下文），
+    // 这样结束后标题行显示「已思考 N 秒」，点开仍可回看。
+    if (thinkRef.current.text.trim()) {
+      saveThinking(
+        assistantMessageId,
+        thinkRef.current.text,
+        thinkRef.current.start ? Date.now() - thinkRef.current.start : undefined,
+      );
+    }
+    resetThinking();
     const assistantTurnId = previousUser?.turnId || turn.turnId;
     updateActive((prev) => {
       const last = prev[prev.length - 1];
-      const patch = failed ? { error: true as const } : { error: undefined };
+      const patch = failed
+        ? { error: true as const, errorKind }
+        : { error: undefined, errorKind: undefined };
       return last && last.role === "assistant"
         ? [
             ...prev.slice(0, -1),
@@ -4747,15 +4865,15 @@ export function AIChat({
                     </svg>
                   </span>
                 )}
-                <span className="truncate text-[13px] font-medium text-fg">
+                <span className="truncate text-sub font-medium text-fg">
                   {config.botName || "AI 助手"}
                 </span>
               </div>
 
-              <h1 className="mt-7 text-[23px] font-semibold tracking-tight text-fg">
+              <h1 className="mt-7 text-title font-semibold tracking-tight text-fg">
                 连接一个模型
               </h1>
-              <p className="mt-2 max-w-[30rem] text-[13.5px] leading-6 text-fg-muted">
+              <p className="mt-2 max-w-[30rem] text-sub leading-6 text-fg-muted">
                 选择服务商并填写 API Key，即可开始对话。配置只保存在本机，之后可以随时在设置中修改。
               </p>
 
@@ -4775,7 +4893,7 @@ export function AIChat({
       <div className="flex h-full w-full items-center justify-center px-4 pb-safe pt-safe">
         <div className="w-full max-w-md text-center">
           <p className="text-sm font-medium text-fg">AI 对话未配置</p>
-          <p className="mt-1 text-[13px] leading-relaxed text-fg-muted">
+          <p className="mt-1 text-sub leading-relaxed text-fg-muted">
             请在后台「AI 管理」中配置模型接口后再使用。
           </p>
           <Link
@@ -4790,7 +4908,7 @@ export function AIChat({
   }
 
   const iconBtn =
-    "grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-control text-fg-muted transition duration-200 ease-out hover:bg-sunken hover:text-fg active:bg-line/60";
+    "grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-control text-fg-muted transition duration-[var(--dur-quick)] ease-out hover:bg-sunken hover:text-fg active:bg-line/60";
 
   const lastMsg = messages[messages.length - 1];
   /** AI 回复首个字到达前：在消息位置显示轻量生成态，而不是独立 Loading 卡 */
@@ -4815,7 +4933,7 @@ export function AIChat({
     >
       {/* 手机沉浸：Live2D 铺满整个页面作为背景层，消息与卡片浮在其前方、自然遮挡下半身 */}
       {live2dImmersive && (
-        <div className="absolute inset-0 z-0 overflow-hidden">
+        <div className="absolute inset-0 z-[var(--z-base)] overflow-hidden">
           <Live2DBackground />
         </div>
       )}
@@ -4823,7 +4941,7 @@ export function AIChat({
       <div
         ref={headerRef}
         className={
-          "relative z-10 flex shrink-0 items-center gap-1 pb-2 pl-2 pr-2 pt-[max(0.5rem,env(safe-area-inset-top))] transition-colors duration-300 sm:pl-3 sm:pr-3 " +
+          "relative z-[var(--z-sticky)] flex shrink-0 items-center gap-1 pb-2 pl-2 pr-2 pt-[max(0.5rem,env(safe-area-inset-top))] transition-colors duration-[var(--dur-base)] sm:pl-3 sm:pr-3 " +
           (live2dImmersive
             ? "bg-transparent"
             : "bg-surface/80 backdrop-blur-md")
@@ -4870,7 +4988,7 @@ export function AIChat({
                 <button
                   ref={botBtnRef}
                   onClick={toggleBotMenu}
-                  className="flex max-w-[190px] items-center gap-1.5 rounded-control px-1.5 py-1 text-[13.5px] font-semibold tracking-tight text-fg transition duration-200 ease-out hover:bg-sunken active:bg-line/50"
+                  className="flex max-w-[190px] items-center gap-1.5 rounded-control px-1.5 py-1 text-sub font-semibold tracking-tight text-fg transition duration-[var(--dur-quick)] ease-out hover:bg-sunken active:bg-line/50"
                 >
                   <BotAvatar
                     src={avatar}
@@ -4881,7 +4999,7 @@ export function AIChat({
                     {config.botName || "AI"}
                   </span>
                   <svg
-                    className={`h-3 w-3 shrink-0 text-fg-muted/70 transition-transform duration-200 ${botMenuOpen ? "rotate-180" : ""}`}
+                    className={`h-3 w-3 shrink-0 text-fg-faint transition-transform duration-[var(--dur-quick)] ${botMenuOpen ? "rotate-180" : ""}`}
                     viewBox="0 0 24 24"
                     fill="none"
                     stroke="currentColor"
@@ -4899,11 +5017,11 @@ export function AIChat({
                   createPortal(
                     <>
                       <div
-                        className="fixed inset-0 z-[70]"
+                        className="fixed inset-0 z-[var(--z-backdrop)]"
                         onClick={() => setBotMenuOpen(false)}
                       />
                       <div
-                        className="fixed z-[71] w-60 overflow-hidden rounded-card border border-line bg-surface py-1.5 shadow-float animate-[kpop_0.2s_var(--ease-soft)]"
+                        className="fixed z-[var(--z-popover)] w-60 overflow-hidden rounded-card border border-line bg-surface py-1.5 shadow-float animate-[kpop_0.2s_var(--ease-soft)]"
                         style={{ left: botMenuPos.left, top: botMenuPos.top }}
                       >
                         {bots.map((b) => (
@@ -4913,7 +5031,7 @@ export function AIChat({
                               onSwitchBot?.(b.id);
                               setBotMenuOpen(false);
                             }}
-                            className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition duration-150 hover:bg-sunken ${b.id === pageId ? "font-medium text-fg" : "text-fg-muted"}`}
+                            className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition duration-[var(--dur-quick)] hover:bg-sunken ${b.id === pageId ? "font-medium text-fg" : "text-fg-muted"}`}
                           >
                             <BotAvatar src={b.config.avatar} name={b.name} />
                             <span className="min-w-0 flex-1 truncate">
@@ -4940,7 +5058,7 @@ export function AIChat({
                 )}
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
-                    <span className="truncate text-[13.5px] font-semibold tracking-tight text-fg">
+                    <span className="truncate text-sub font-semibold tracking-tight text-fg">
                       {config.botName || "AI 助手"}
                     </span>
                     {allPrompts.length > 1 && (
@@ -4953,7 +5071,7 @@ export function AIChat({
                               : Number(e.target.value),
                           )
                         }
-                        className="rounded-control border border-line bg-sunken px-2 py-1 text-[11px] text-fg-muted outline-none transition hover:text-fg"
+                        className="rounded-control border border-border-control bg-surface px-2 py-1 text-xs text-fg outline-none transition hover:border-fg-faint"
                       >
                         <option value="">默认</option>
                         {allPrompts.map((p, i) => (
@@ -5039,7 +5157,7 @@ export function AIChat({
               )}
               {/* 移动端小提示：浏览/知识库/编辑器 */}
               {agentHint && (
-                <span className="pointer-events-none absolute -bottom-9 right-0 z-30 whitespace-nowrap rounded-xl bg-fg px-3 py-1.5 text-xs font-medium text-bg shadow-lg animate-[kfade_0.3s_ease-out]">
+                <span className="pointer-events-none absolute -bottom-9 right-0 z-[var(--z-dropdown)] whitespace-nowrap rounded-xl bg-fg px-3 py-1.5 text-xs font-medium text-bg shadow-lg animate-[kfade_0.3s_ease-out]">
                   浏览 · 知识库 · 编辑器
                   <span
                     className="absolute right-3 top-0 -translate-y-1/2 rotate-45 border-l border-t border-fg bg-fg"
@@ -5105,7 +5223,7 @@ export function AIChat({
       {/* 消息区：只展示最新一条消息，按内容自适应高度且不滚动 */}
       <div
         className={
-          "relative z-10 min-h-0 " +
+          "relative z-[var(--z-sticky)] min-h-0 " +
           (live2dImmersive
             ? "shrink-0 max-h-[64dvh] overflow-hidden landscape:max-h-[60dvh]"
             : "flex-1")
@@ -5117,7 +5235,7 @@ export function AIChat({
           className={
             live2dImmersive
               ? "overflow-hidden px-3 pb-2 pt-1"
-              : "absolute inset-0 z-10 overflow-y-auto"
+              : "absolute inset-0 z-[var(--z-sticky)] overflow-y-auto"
           }
         >
           <div
@@ -5137,10 +5255,10 @@ export function AIChat({
                   live2dImmersive ? (
                     learning.status === "idle" ? (
                       <div className="flex animate-[kfade_0.3s_ease-out] flex-col items-center gap-1 pb-3 text-center">
-                        <p className="text-[13px] text-fg-muted">
+                        <p className="text-sub text-fg-muted">
                           和 {config.botName || "Lumia"} 说点什么
                         </p>
-                        <p className="text-[11px] text-fg-muted/70">
+                        <p className="text-xs text-fg-faint">
                           角色已经在这里了，随时可以开始
                         </p>
                       </div>
@@ -5181,6 +5299,14 @@ export function AIChat({
                         const i = live2dImmersive
                           ? messages.length - 1
                           : idx;
+                        const isStreamingThis =
+                          streaming &&
+                          i === messages.length - 1 &&
+                          m.role === "assistant";
+                        const cachedThink =
+                          m.role === "assistant" && !isStreamingThis
+                            ? loadThinking(m.id)
+                            : undefined;
                         return (
                           <MessageItem
                             key={live2dImmersive ? `latest-${i}` : i}
@@ -5206,6 +5332,16 @@ export function AIChat({
                             collapsible={live2dImmersive}
                             bubble={live2dImmersive}
                             onRetry={retryAssistant}
+                            onOpenSettings={openSettingsPage}
+                            thinkingText={
+                              isStreamingThis
+                                ? liveThink || undefined
+                                : cachedThink?.text
+                            }
+                            thinkingMs={cachedThink?.ms}
+                            thinkingStreaming={
+                              isStreamingThis && !!liveThink && loading
+                            }
                             sessionId={activeId}
                             choiceOptions={
                               pendingChoiceForUi &&
@@ -5233,6 +5369,18 @@ export function AIChat({
                           compact
                         />
                       )}
+                    {/* 思考先到、正文未到：在状态行位置先展示可折叠的思考块 */}
+                    {!live2dImmersive &&
+                      liveThink &&
+                      streaming &&
+                      !(
+                        messages.length > 0 &&
+                        messages[messages.length - 1].role === "assistant"
+                      ) && (
+                        <div className="max-w-[72ch] py-1 sm:pl-11">
+                          <ThinkingBlock text={liveThink} streaming />
+                        </div>
+                      )}
                     {/* 桌面：沿用极简状态行（搜索/生成 + 当前动作 + 条数） */}
                     {!live2dImmersive && loading && (
                       <SearchStatusLine
@@ -5248,7 +5396,7 @@ export function AIChat({
                           setAgentTab("artifacts");
                           setAgentOpen(true);
                         }}
-                        className="inline-flex items-center gap-1 py-1 text-[11px] text-fg-muted transition hover:text-accent"
+                        className="inline-flex items-center gap-1 py-1 text-xs text-fg-muted transition hover:text-accent"
                       >
                         <svg
                           className="h-3 w-3"
@@ -5303,7 +5451,7 @@ export function AIChat({
       {/* 输入栏：ChatGPT 风格整合，按钮统一尺寸 */}
       <div
         className={
-          "relative z-10 shrink-0 px-3 pt-2 sm:px-6 " +
+          "relative z-[var(--z-sticky)] shrink-0 px-3 pt-2 sm:px-6 " +
           (live2dImmersive
             ? "bg-gradient-to-t from-bg via-bg/95 to-transparent " +
               (inputFocused
@@ -5427,7 +5575,7 @@ export function AIChat({
               )}
             </div>
           )}
-          <div className="flex items-end gap-1 rounded-sheet border border-line bg-surface-raised p-1.5 pl-2 shadow-soft transition duration-200 ease-out focus-within:border-accent/45 focus-within:shadow-card">
+          <div className="flex items-end gap-1 rounded-sheet border border-line bg-surface-raised p-1.5 pl-2 shadow-soft transition duration-[var(--dur-quick)] ease-out focus-within:border-accent/45 focus-within:shadow-card">
             {/* 原有收缩菜单：模式 / Live2D / 知识库入口 */}
             <div className="relative">
               <button
@@ -5501,7 +5649,7 @@ export function AIChat({
               disabled={loading || (loreLoading && !live2dImmersive)}
               rows={1}
               style={{ resize: "none" }}
-              className="no-scrollbar max-h-40 min-h-[38px] flex-1 self-center bg-transparent px-1.5 py-2 text-sm leading-6 text-fg outline-none placeholder:text-fg-muted/70 disabled:opacity-50 sm:text-[15px]"
+              className="no-scrollbar max-h-40 min-h-[38px] flex-1 self-center bg-transparent px-1.5 py-2 text-sm leading-6 text-fg outline-none placeholder:text-fg-faint disabled:opacity-50 sm:text-body"
             />
             <button
               onClick={() => {
@@ -5513,7 +5661,7 @@ export function AIChat({
                 !input.trim() ||
                 cooldown > 0
               }
-              className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brand text-on-brand shadow-soft transition duration-200 ease-out hover:opacity-90 active:scale-95 disabled:cursor-not-allowed disabled:bg-line-strong disabled:text-fg-muted/70 disabled:shadow-none"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brand text-on-brand shadow-soft transition duration-[var(--dur-quick)] ease-out hover:opacity-90 active:scale-95 disabled:cursor-not-allowed disabled:bg-line-strong disabled:text-fg-faint disabled:shadow-none"
             >
               {cooldown > 0 ? (
                 <span className="text-xs font-medium">{cooldown}</span>
@@ -5530,7 +5678,7 @@ export function AIChat({
           </div>
           {/* 手机沉浸不展示键盘快捷键提示，把垂直空间留给角色与消息 */}
           {!live2dImmersive && (
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1 text-[10.5px] leading-4 text-fg-muted/70">
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1 text-xs leading-4 text-fg-faint">
               <span className="shrink-0">Shift+Enter 换行 · AI 生成内容仅供参考</span>
               <PowerlineFooter
                 model={effCfg.model}
@@ -5550,7 +5698,7 @@ export function AIChat({
         <div className="flex items-center gap-2">
         <button
           onClick={newSession}
-          className="flex h-10 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-control bg-brand px-3 text-[13px] font-medium text-on-brand transition duration-200 ease-out hover:opacity-90 active:bg-brand/90"
+          className="flex h-10 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-control bg-brand px-3 text-sub font-medium text-on-brand transition duration-[var(--dur-quick)] ease-out hover:opacity-90 active:bg-brand/90"
         >
           <svg
             className="h-3.5 w-3.5"
@@ -5573,10 +5721,10 @@ export function AIChat({
             }
           }}
           className={
-            "grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-control transition-colors duration-150 " +
+            "grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-control transition-colors duration-[var(--dur-quick)] " +
             (sessionSearchOpen
               ? "bg-accent-soft text-accent"
-              : "text-fg-muted/70 hover:bg-sunken hover:text-fg")
+              : "text-fg-faint hover:bg-sunken hover:text-fg")
           }
           title={sessionSearchOpen ? "关闭搜索" : "搜索会话"}
           aria-label={sessionSearchOpen ? "关闭会话搜索" : "搜索会话"}
@@ -5609,7 +5757,7 @@ export function AIChat({
         </button>
         </div>
         {syncStatus.state === "syncing" && (
-          <div className="mt-2 flex items-center justify-center gap-1.5 rounded-control bg-surface px-3 py-1.5 text-[11px] text-fg-muted">
+          <div className="mt-2 flex items-center justify-center gap-1.5 rounded-control bg-surface px-3 py-1.5 text-xs text-fg-muted">
             <svg
               className="h-3 w-3 animate-spin text-warning"
               viewBox="0 0 24 24"
@@ -5638,9 +5786,9 @@ export function AIChat({
       {/* 搜索展开：淡入 + 高度自然撑开，不挤压下方列表结构 */}
       {sessionSearchOpen && (
         <div className="animate-[kfade_0.18s_ease-out] px-3 pb-2 pt-1">
-          <div className="flex h-9 items-center gap-2 rounded-control bg-sunken/70 px-3 transition duration-150 focus-within:bg-surface focus-within:ring-1 focus-within:ring-accent/25">
+          <div className="flex h-9 items-center gap-2 rounded-control bg-sunken/70 px-3 transition duration-[var(--dur-quick)] focus-within:bg-surface focus-within:ring-1 focus-within:ring-accent/25">
             <svg
-              className="h-3.5 w-3.5 shrink-0 text-fg-muted/80"
+              className="h-3.5 w-3.5 shrink-0 text-fg-faint"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
@@ -5661,12 +5809,12 @@ export function AIChat({
                 }
               }}
               placeholder="搜索历史会话…"
-              className="min-w-0 flex-1 bg-transparent text-[12.5px] text-fg outline-none placeholder:text-fg-muted/60"
+              className="min-w-0 flex-1 bg-transparent text-meta text-fg outline-none placeholder:text-fg-faint"
             />
             {wsQuery && (
               <button
                 onClick={() => setWsQuery("")}
-                className="shrink-0 rounded p-0.5 text-fg-muted/60 transition hover:text-fg"
+                className="shrink-0 rounded p-0.5 text-fg-faint transition hover:text-fg"
                 aria-label="清空搜索"
               >
                 <svg
@@ -5686,7 +5834,7 @@ export function AIChat({
       <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain px-3 pb-2">
         {sessions.length === 0 && (
           <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
-            <span className="grid h-9 w-9 place-items-center rounded-full bg-sunken/70 text-fg-muted/70">
+            <span className="grid h-9 w-9 place-items-center rounded-full bg-sunken/70 text-fg-faint">
               <svg
                 className="h-4 w-4"
                 viewBox="0 0 24 24"
@@ -5701,7 +5849,7 @@ export function AIChat({
                 />
               </svg>
             </span>
-            <p className="text-[11px] leading-relaxed text-fg-muted/70">
+            <p className="text-xs leading-relaxed text-fg-faint">
               暂无会话
               <br />
               点击上方「新建会话」开始对话
@@ -5713,7 +5861,7 @@ export function AIChat({
           !sessions.some((s) =>
             s.title.toLowerCase().includes(wsQuery.trim().toLowerCase()),
           ) && (
-            <p className="px-2 py-8 text-center text-[11px] text-fg-muted/70">
+            <p className="px-2 py-8 text-center text-xs text-fg-faint">
               没有匹配的会话
             </p>
           )}
@@ -5825,7 +5973,7 @@ export function AIChat({
                     ? "当前会话 · 右键/长按管理 · 可拖动排序"
                     : "点击打开 · 右键/长按管理 · 可拖动排序"
                 }
-                className={`group relative flex h-10 max-sm:h-11 cursor-pointer items-center gap-2 rounded-xl px-3 text-[13.5px] transition-colors duration-150 ease-out ${active ? "bg-accent-soft/80 font-medium text-fg" : "text-fg-muted hover:bg-sunken/60 hover:text-fg"} ${isDragging ? "opacity-50" : ""} ${isDragOver ? "ring-1 ring-inset ring-accent/25" : ""}`}
+                className={`group relative flex h-10 max-sm:h-11 cursor-pointer items-center gap-2 rounded-xl px-3 text-sub transition-colors duration-[var(--dur-quick)] ease-out ${active ? "bg-accent-soft/80 font-medium text-fg" : "text-fg-muted hover:bg-sunken/60 hover:text-fg"} ${isDragging ? "opacity-50" : ""} ${isDragOver ? "ring-1 ring-inset ring-accent/25" : ""}`}
               >
                 {/* 激活态左侧竖条 */}
                 {active && (
@@ -5842,7 +5990,7 @@ export function AIChat({
                       if (e.key === "Escape") setEditingSessionId(null);
                     }}
                     onClick={(e) => e.stopPropagation()}
-                    className="min-w-0 flex-1 rounded-md border border-line bg-surface px-1.5 py-0.5 text-xs text-fg outline-none"
+                    className="min-w-0 flex-1 rounded-md border border-border-control bg-surface px-1.5 py-0.5 text-xs text-fg outline-none"
                   />
                 ) : (
                   <span className="min-w-0 flex-1 truncate">{s.title}</span>
@@ -5879,7 +6027,7 @@ export function AIChat({
                 key={it.id}
                 onClick={() => goNav(it.id)}
                 className={
-                  "flex h-10 w-full cursor-pointer items-center gap-2.5 rounded-control px-2.5 text-left text-[13px] transition-colors duration-150 ease-out " +
+                  "flex h-10 w-full cursor-pointer items-center gap-2.5 rounded-control px-2.5 text-left text-sub transition-colors duration-[var(--dur-quick)] ease-out " +
                   (on
                     ? "bg-accent-soft font-medium text-accent"
                     : "text-fg-muted hover:bg-sunken/60 hover:text-fg")
@@ -5906,7 +6054,7 @@ export function AIChat({
       {/* 底部：主题 + 站点名，固定在安全区上方 */}
       <div className="shrink-0 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-1">
         {dailyLimit > 0 && (
-          <div className="mb-1 flex items-center justify-between px-2 text-[10px] text-fg-muted/80">
+          <div className="mb-1 flex items-center justify-between px-2 text-xs text-fg-faint">
             <span>额度</span>
             <span className="tabular-nums">
               {dailyRemaining}/{dailyLimit}
@@ -5919,7 +6067,7 @@ export function AIChat({
             onClick={() => setThemeMode("auto")}
             title="自动（跟随系统）"
             aria-label="自动主题"
-            className={`flex flex-1 items-center justify-center rounded-lg p-1.5 transition duration-200 ${themeMode === "auto" ? "bg-surface text-fg shadow-[0_1px_2px_rgba(0,0,0,0.05)]" : "text-fg-muted/80 hover:text-fg"}`}
+            className={`flex flex-1 items-center justify-center rounded-lg p-1.5 transition duration-[var(--dur-quick)] ${themeMode === "auto" ? "bg-surface text-fg shadow-[0_1px_2px_rgba(0,0,0,0.05)]" : "text-fg-faint hover:text-fg"}`}
           >
             <svg
               className="h-3.5 w-3.5"
@@ -5936,7 +6084,7 @@ export function AIChat({
             onClick={() => setThemeMode("light")}
             title="亮色"
             aria-label="亮色主题"
-            className={`flex flex-1 items-center justify-center rounded-lg p-1.5 transition duration-200 ${themeMode === "light" ? "bg-surface text-fg shadow-[0_1px_2px_rgba(0,0,0,0.05)]" : "text-fg-muted/80 hover:text-fg"}`}
+            className={`flex flex-1 items-center justify-center rounded-lg p-1.5 transition duration-[var(--dur-quick)] ${themeMode === "light" ? "bg-surface text-fg shadow-[0_1px_2px_rgba(0,0,0,0.05)]" : "text-fg-faint hover:text-fg"}`}
           >
             <svg
               className="h-3.5 w-3.5"
@@ -5956,7 +6104,7 @@ export function AIChat({
             onClick={() => setThemeMode("dark")}
             title="暗色"
             aria-label="暗色主题"
-            className={`flex flex-1 items-center justify-center rounded-lg p-1.5 transition duration-200 ${themeMode === "dark" ? "bg-surface text-fg shadow-[0_1px_2px_rgba(0,0,0,0.05)]" : "text-fg-muted/80 hover:text-fg"}`}
+            className={`flex flex-1 items-center justify-center rounded-lg p-1.5 transition duration-[var(--dur-quick)] ${themeMode === "dark" ? "bg-surface text-fg shadow-[0_1px_2px_rgba(0,0,0,0.05)]" : "text-fg-faint hover:text-fg"}`}
           >
             <svg
               className="h-3.5 w-3.5"
@@ -5975,10 +6123,10 @@ export function AIChat({
         </div>
         {/* 品牌与免责声明：单行紧凑，降低权重 */}
         <div className="mt-2 flex items-center justify-between gap-2 px-1">
-          <span className="truncate text-[10.5px] font-medium text-fg-muted/80">
+          <span className="truncate text-xs font-medium text-fg-muted">
             Lumia Chat
           </span>
-          <span className="shrink-0 text-[9px] text-fg-muted/50">
+          <span className="shrink-0 text-xs text-fg-faint">
             AI 生成仅供参考
           </span>
         </div>
@@ -5992,13 +6140,13 @@ export function AIChat({
       aria-hidden={sidebarCollapsed}
       inert={sidebarCollapsed}
       className={
-        "hidden shrink-0 overflow-hidden transition-[width,opacity] duration-300 ease-[var(--ease-soft)] lg:block " +
+        "hidden shrink-0 overflow-hidden transition-[width,opacity] duration-[var(--dur-base)] ease-[var(--ease-soft)] lg:block " +
         (sidebarCollapsed ? "w-0 opacity-0" : "w-[280px] opacity-100")
       }
     >
       <div
         className={
-          "h-full transition-transform duration-300 ease-[var(--ease-soft)] " +
+          "h-full transition-transform duration-[var(--dur-base)] ease-[var(--ease-soft)] " +
           (sidebarCollapsed ? "-translate-x-2" : "translate-x-0")
         }
       >
@@ -6011,18 +6159,18 @@ export function AIChat({
     <div
       aria-hidden={!sidebarOpen}
       inert={!sidebarOpen}
-      className={`fixed inset-0 z-50 transition-opacity duration-300 lg:hidden ${
+      className={`fixed inset-0 z-[var(--z-modal)] transition-opacity duration-[var(--dur-base)] lg:hidden ${
         sidebarOpen ? "opacity-100" : "pointer-events-none opacity-0"
       }`}
     >
       <div
-        className={`absolute inset-0 bg-black/25 backdrop-blur-[2px] transition-opacity duration-300 ${
+        className={`absolute inset-0 bg-black/25 backdrop-blur-[2px] transition-opacity duration-[var(--dur-base)] ${
           sidebarOpen ? "opacity-100" : "opacity-0"
         }`}
         onClick={() => setSidebarOpen(false)}
       />
       <div
-        className={`absolute inset-y-0 left-0 w-[min(86vw,300px)] bg-bg shadow-float transition-transform duration-300 ease-[var(--ease-soft)] ${
+        className={`absolute inset-y-0 left-0 w-[min(86vw,300px)] bg-bg shadow-float transition-transform duration-[var(--dur-base)] ease-[var(--ease-soft)] ${
           sidebarOpen ? "translate-x-0" : "-translate-x-full"
         }`}
       >
@@ -6037,7 +6185,7 @@ export function AIChat({
       {/* 桌面端：右侧可拖拽面板 + 滑入动画 */}
       <div
         ref={agentPanelRef}
-        className="hidden shrink-0 overflow-hidden transition-all duration-300 ease-[var(--ease-soft)] lg:block"
+        className="hidden shrink-0 overflow-hidden transition-all duration-[var(--dur-base)] ease-[var(--ease-soft)] lg:block"
         style={{
           width: agentOpen ? agentWidth : 0,
           borderLeftWidth: agentOpen ? undefined : 0,
@@ -6046,7 +6194,7 @@ export function AIChat({
         <div className="relative flex h-full w-full">
           {/* 拖拽手柄 */}
           <div
-            className="absolute left-0 top-0 z-10 h-full w-4 cursor-col-resize hover:bg-gray-300/30 active:bg-gray-400/40 dark:hover:bg-gray-600/30"
+            className="absolute left-0 top-0 z-[var(--z-sticky)] h-full w-4 cursor-col-resize hover:bg-gray-300/30 active:bg-gray-400/40 dark:hover:bg-gray-600/30"
             onMouseDown={onResizeDown}
           />
           {agentOpen && (
@@ -6079,7 +6227,7 @@ export function AIChat({
       </div>
       {/* 移动端：底部滑入，无模糊遮罩 */}
       {agentOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden pointer-events-none">
+        <div className="fixed inset-0 z-[var(--z-modal)] lg:hidden pointer-events-none">
           <div className="absolute inset-x-0 bottom-0 top-[calc(env(safe-area-inset-top)+52px)] pointer-events-auto animate-[kslideUp_0.35s_var(--ease-soft)] overflow-hidden rounded-t-sheet border-t border-line bg-surface shadow-float">
             <MemoAgentPanel
               onClose={closeAgentPanel}
@@ -6126,12 +6274,12 @@ export function AIChat({
       }
     >
       {desktopSidebar}
-      <div className="relative z-10 flex min-h-0 min-w-0 flex-1 flex-col">
+      <div className="relative z-[var(--z-sticky)] flex min-h-0 min-w-0 flex-1 flex-col">
         {chatBody}
         {/* 全屏子页：知识库 / 学习库 / 设置（从顶栏下方开始，不遮侧边栏与顶栏） */}
         {mainView !== "chat" && (
           <div
-            className="view-enter absolute inset-x-0 bottom-0 z-30 overflow-hidden bg-surface"
+            className="view-enter absolute inset-x-0 bottom-0 z-[var(--z-dropdown)] overflow-hidden bg-surface"
             style={{ top: headerH }}
           >
             {mainView === "study" ? (
@@ -6151,7 +6299,7 @@ export function AIChat({
                   <h1 className="text-2xl font-semibold tracking-[-0.02em] text-fg">
                     {mainView === "kb" ? "知识库" : "设置"}
                   </h1>
-                  <p className="mt-1.5 text-[13px] text-fg-muted">
+                  <p className="mt-1.5 text-sub text-fg-muted">
                     {mainView === "kb"
                       ? "页面树 · 全文搜索 · Notion 双向同步"
                       : "模型 API · 搜索数据源 · 外观与数据同步"}
@@ -6196,14 +6344,14 @@ export function AIChat({
         createPortal(
           <>
             <div
-              className="fixed inset-0 z-[80]"
+              className="fixed inset-0 z-[var(--z-backdrop)]"
               onClick={() => setSessionMenu(null)}
               aria-hidden
             />
             <div
               role="menu"
               aria-label="会话操作"
-              className="fixed z-[81] w-[152px] overflow-hidden rounded-card border border-line bg-surface p-1 shadow-float animate-[kpop_0.16s_var(--ease-soft)]"
+              className="fixed z-[var(--z-popover)] w-[152px] overflow-hidden rounded-card border border-line bg-surface p-1 shadow-float animate-[kpop_0.16s_var(--ease-soft)]"
               style={{ left: sessionMenu.left, top: sessionMenu.top }}
             >
               <button
@@ -6213,7 +6361,7 @@ export function AIChat({
                   setSessionMenu(null);
                   if (target) startRename(e, target);
                 }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-fg-muted transition hover:bg-sunken hover:text-fg"
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sub text-fg-muted transition hover:bg-sunken hover:text-fg"
               >
                 <svg
                   className="h-3.5 w-3.5"
@@ -6237,7 +6385,7 @@ export function AIChat({
                   setSessionMenu(null);
                   if (target) setConfirmSession(target);
                 }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] text-danger transition hover:bg-danger/10"
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sub text-danger transition hover:bg-danger/10"
               >
                 <svg
                   className="h-3.5 w-3.5"
@@ -6294,7 +6442,7 @@ export function AIChat({
       {storageError && (
         <div
           role="alert"
-          className="fixed inset-x-3 top-3 z-[60] mx-auto max-w-xl rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 shadow-lg dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100"
+          className="fixed inset-x-3 top-3 z-[var(--z-toast)] mx-auto max-w-xl rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 shadow-lg dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100"
         >
           <div className="flex items-start gap-3">
             <span className="flex-1">

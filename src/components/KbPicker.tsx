@@ -57,7 +57,7 @@ const KbRow = memo(function KbRow({
       onClick={() => onPick(note)}
       style={{ paddingLeft: 12 + depth * 16 }}
       className={
-        "flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors duration-150 md:min-h-9 md:py-2 " +
+        "flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors duration-[var(--dur-quick)] md:min-h-9 md:py-2 " +
         (checked ? "bg-accent/8" : "hover:bg-sunken/70")
       }
     >
@@ -84,11 +84,11 @@ const KbRow = memo(function KbRow({
         </svg>
       </span>
       {note.notionId && (
-        <NotionIcon className="h-3.5 w-3.5 shrink-0 text-fg-muted/60" />
+        <NotionIcon className="h-3.5 w-3.5 shrink-0 text-fg-faint" />
       )}
       <span
         className={
-          "min-w-0 flex-1 truncate text-[13.5px] md:text-[13px] " +
+          "min-w-0 flex-1 truncate text-sub md:text-sub " +
           (checked ? "font-medium text-fg" : "text-fg-muted")
         }
         title={note.title}
@@ -314,7 +314,7 @@ export function KbPicker({
         aria-hidden="true"
         onClick={requestClose}
         className={
-          "fixed inset-0 z-[100] " +
+          "fixed inset-0 z-[var(--z-popover)] " +
           (isMobile
             ? "bg-black/20 backdrop-blur-[2px] " +
               (closing
@@ -328,7 +328,7 @@ export function KbPicker({
         aria-modal="true"
         aria-label="选择知识库条目"
         className={
-          "fixed z-[110] flex min-h-0 flex-col overflow-hidden " +
+          "fixed z-[var(--z-popover)] flex min-h-0 flex-col overflow-hidden " +
           (isMobile
             ? "inset-x-0 rounded-t-[24px] border-t border-line/60 bg-surface/95 shadow-float backdrop-blur-xl " +
               (closing
@@ -353,9 +353,9 @@ export function KbPicker({
             <div className="mx-auto mb-2 h-1 w-9 rounded-full bg-line-strong/80" />
           )}
           <div className="flex h-9 items-center gap-2">
-            <h2 className="min-w-0 flex-1 text-[15px] font-semibold tracking-[-0.01em] text-fg">
+            <h2 className="min-w-0 flex-1 text-body font-semibold tracking-[-0.01em] text-fg">
               知识库
-              <span className="ml-2 text-[12px] font-normal text-fg-muted">
+              <span className="ml-2 text-meta font-normal text-fg-muted">
                 已选 {selected.length}
               </span>
             </h2>
@@ -383,7 +383,7 @@ export function KbPicker({
               }}
               placeholder="搜索条目"
               aria-label="搜索知识库条目"
-              className="min-w-0 flex-1 bg-transparent text-[13px] text-fg outline-none placeholder:text-fg-muted/80"
+              className="min-w-0 flex-1 bg-transparent text-sub text-fg outline-none placeholder:text-fg-faint"
             />
             {query && (
               <button
@@ -409,11 +409,11 @@ export function KbPicker({
         {/* 唯一滚动区域：固定头部/搜索/底部，列表独立滚动 */}
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-1 md:px-2">
           {notes.length === 0 ? (
-            <p className="px-6 py-10 text-center text-[13px] text-fg-muted">
+            <p className="px-6 py-10 text-center text-sub text-fg-muted">
               暂无条目
             </p>
           ) : displayRows.length === 0 ? (
-            <p className="px-6 py-10 text-center text-[13px] text-fg-muted">
+            <p className="px-6 py-10 text-center text-sub text-fg-muted">
               未找到匹配条目
             </p>
           ) : (
@@ -433,7 +433,7 @@ export function KbPicker({
             <button
               type="button"
               onClick={() => setShowAll(true)}
-              className="mt-1 w-full cursor-pointer rounded-xl py-2.5 text-[12px] text-fg-muted transition hover:bg-sunken hover:text-fg"
+              className="mt-1 w-full cursor-pointer rounded-xl py-2.5 text-meta text-fg-muted transition hover:bg-sunken hover:text-fg"
             >
               展开全部 {displayRows.length} 条
             </button>
@@ -449,13 +449,13 @@ export function KbPicker({
               : "12px",
           }}
         >
-          <span className="min-w-0 flex-1 truncate text-[12px] text-fg-muted">
+          <span className="min-w-0 flex-1 truncate text-meta text-fg-muted">
             {selected.length ? `已选择 ${selected.length} 个条目` : "尚未选择条目"}
           </span>
           <button
             type="button"
             onClick={requestClose}
-            className="h-9 shrink-0 cursor-pointer rounded-xl bg-brand px-5 text-[13px] font-medium text-on-brand transition hover:opacity-90 active:scale-[0.98]"
+            className="h-9 shrink-0 cursor-pointer rounded-xl bg-brand px-5 text-sub font-medium text-on-brand transition hover:opacity-90 active:scale-[0.98]"
           >
             完成
           </button>

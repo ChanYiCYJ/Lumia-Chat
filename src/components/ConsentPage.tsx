@@ -52,27 +52,27 @@ export function ConsentPage({
               </span>
             )}
             <div className="min-w-0">
-              <p className="truncate text-[13px] font-medium text-fg">
+              <p className="truncate text-sub font-medium text-fg">
                 {botName}
               </p>
-              <p className="text-[11.5px] text-fg-muted">AI 陪伴与学习助手</p>
+              <p className="text-xs text-fg-muted">AI 陪伴与学习助手</p>
             </div>
           </div>
 
-          <h1 className="mt-7 text-[23px] font-semibold leading-tight tracking-tight text-fg">
+          <h1 className="mt-7 text-title font-semibold leading-tight tracking-tight text-fg">
             欢迎，开始之前先说明几件事
           </h1>
-          <p className="mt-2 text-[13.5px] leading-6 text-fg-muted">
+          <p className="mt-2 text-sub leading-6 text-fg-muted">
             这些内容决定了你的数据会去哪里、AI 能做什么。逐项确认后即可进入对话。
           </p>
 
           {/* 须知：只有分割线，没有卡片 */}
           <div className="mt-8 divide-y divide-line border-y border-line">
             <section className="py-4">
-              <h2 className="text-[13.5px] font-semibold text-fg">
+              <h2 className="text-sub font-semibold text-fg">
                 数据与隐私
               </h2>
-              <ul className="mt-2 space-y-1.5 text-[13px] leading-6 text-fg-muted">
+              <ul className="mt-2 space-y-1.5 text-sub leading-6 text-fg-muted">
                 <li>
                   对话记录、设置与学习进度默认保存在你的浏览器本机；开启云端备份或
                   Notion 同步后，相关内容会发送到对应服务。
@@ -87,10 +87,10 @@ export function ConsentPage({
             </section>
 
             <section className="py-4">
-              <h2 className="text-[13.5px] font-semibold text-fg">
+              <h2 className="text-sub font-semibold text-fg">
                 内容与使用
               </h2>
-              <ul className="mt-2 space-y-1.5 text-[13px] leading-6 text-fg-muted">
+              <ul className="mt-2 space-y-1.5 text-sub leading-6 text-fg-muted">
                 <li>
                   AI 回复由第三方模型生成，仅供参考，重要信息请自行核实。
                 </li>
@@ -104,10 +104,10 @@ export function ConsentPage({
             </section>
 
             <section className="py-4">
-              <h2 className="text-[13.5px] font-semibold text-fg">
+              <h2 className="text-sub font-semibold text-fg">
                 Live2D 与工具
               </h2>
-              <ul className="mt-2 space-y-1.5 text-[13px] leading-6 text-fg-muted">
+              <ul className="mt-2 space-y-1.5 text-sub leading-6 text-fg-muted">
                 <li>
                   虚拟形象的表情与动作在你的设备上实时渲染，不会额外上传摄像头或麦克风数据。
                 </li>
@@ -138,12 +138,12 @@ export function ConsentPage({
               type="button"
               onClick={() => setPolicyOpen((v) => !v)}
               aria-expanded={policyOpen}
-              className="inline-flex items-center gap-1 text-[12.5px] font-medium text-fg-muted transition hover:text-fg"
+              className="inline-flex items-center gap-1 text-meta font-medium text-fg-muted transition hover:text-fg"
             >
               查看完整隐私政策
               <svg
                 className={
-                  "h-3 w-3 transition-transform duration-300 " +
+                  "h-3 w-3 transition-transform duration-[var(--dur-base)] " +
                   (policyOpen ? "rotate-180" : "")
                 }
                 viewBox="0 0 24 24"
@@ -161,14 +161,14 @@ export function ConsentPage({
             </button>
             <div
               className={
-                "grid transition-all duration-300 ease-[cubic-bezier(.22,1,.36,1)] " +
+                "grid transition-all duration-[var(--dur-base)] ease-[cubic-bezier(.22,1,.36,1)] " +
                 (policyOpen
                   ? "mt-3 grid-rows-[1fr] opacity-100"
                   : "grid-rows-[0fr] opacity-0")
               }
             >
               <div className="overflow-hidden">
-                <div className="space-y-3 rounded-control bg-sunken/60 p-4 text-[12.5px] leading-6 text-fg-muted">
+                <div className="space-y-3 rounded-control bg-sunken/60 p-4 text-meta leading-6 text-fg-muted">
                   <PolicyItem title="本机存储">
                     对话记录、界面设置、知识库条目与学习进度默认保存在浏览器的
                     localStorage / IndexedDB 中。清除浏览器站点数据会一并删除这些内容。
@@ -204,11 +204,11 @@ export function ConsentPage({
             type="button"
             onClick={onAgree}
             disabled={!canContinue}
-            className="flex min-h-11 w-full items-center justify-center rounded-control bg-brand px-4 text-sm font-medium text-on-brand transition duration-200 ease-out hover:opacity-90 active:scale-[0.995] disabled:cursor-not-allowed disabled:opacity-40"
+            className="flex min-h-11 w-full items-center justify-center rounded-control bg-brand px-4 text-sm font-medium text-on-brand transition duration-[var(--dur-quick)] ease-out hover:opacity-90 active:scale-[0.995] disabled:cursor-not-allowed disabled:opacity-40"
           >
             同意并继续
           </button>
-          <p className="mt-2 text-center text-[11px] leading-4 text-fg-muted/80">
+          <p className="mt-2 text-center text-xs leading-4 text-fg-faint">
             {canContinue
               ? "可随时在浏览器中清除本机数据"
               : "请先确认以上两项说明"}
@@ -240,7 +240,7 @@ function ConsentCheck({
       <span
         aria-hidden="true"
         className={
-          "mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-[6px] border transition duration-150 " +
+          "mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-[6px] border transition duration-[var(--dur-quick)] " +
           (checked
             ? "border-accent bg-accent text-on-brand"
             : "border-line-strong bg-surface text-transparent")
@@ -258,7 +258,7 @@ function ConsentCheck({
           <path d="M4.5 10.5l3.5 3.5 7.5-7.5" />
         </svg>
       </span>
-      <span className="text-[13px] leading-6 text-fg">{label}</span>
+      <span className="text-sub leading-6 text-fg">{label}</span>
     </label>
   );
 }
@@ -272,7 +272,7 @@ function PolicyItem({
 }) {
   return (
     <div>
-      <p className="text-[12px] font-semibold text-fg">{title}</p>
+      <p className="text-meta font-semibold text-fg">{title}</p>
       <p className="mt-0.5">{children}</p>
     </div>
   );

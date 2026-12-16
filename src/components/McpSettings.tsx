@@ -22,7 +22,7 @@ import { buildStartCommand, mcpPreset } from "../lib/mcp/presets";
 import type { McpServerConfig } from "../lib/mcp/types";
 
 const inputCls =
-  "w-full rounded-control border border-line bg-surface px-2.5 py-1.5 text-[11px] text-fg outline-none transition placeholder:text-fg-muted focus:border-accent";
+  "w-full rounded-control border border-border-control bg-surface px-2.5 py-1.5 text-xs text-fg outline-none transition placeholder:text-fg-faint focus:border-accent";
 
 function parseHeaders(text: string): Record<string, string> {
   const out: Record<string, string> = {};
@@ -132,17 +132,17 @@ export function McpSettings() {
 
   return (
     <div className="space-y-2">
-      <p className="text-[11px] leading-relaxed text-fg-muted">
+      <p className="text-xs leading-relaxed text-fg-muted">
         把墨墨背单词、微信读书、Microsoft To Do 等 MCP 服务的工具接给{" "}
         Agent。三者都是本地 stdio 服务，展开后会生成一行{" "}
-        <span className="rounded bg-sunken px-1 py-px font-mono text-[10px]">
+        <span className="rounded bg-sunken px-1 py-px font-mono text-xs">
           supergateway
         </span>{" "}
         启动命令，跑起来再点「测试连接」。
       </p>
 
       {servers.length === 0 && (
-        <p className="rounded-control border border-dashed border-line px-3 py-3 text-center text-[11px] text-fg-muted">
+        <p className="rounded-control border border-dashed border-line px-3 py-3 text-center text-xs text-fg-muted">
           还没有 MCP 服务，从下面选一个预设开始
         </p>
       )}
@@ -178,7 +178,7 @@ export function McpSettings() {
                 <span className="min-w-0 flex-1 truncate text-xs font-medium text-fg">
                   {server.name}
                 </span>
-                <span className="shrink-0 text-[10px] text-fg-muted">
+                <span className="shrink-0 text-xs text-fg-muted">
                   {state?.error
                     ? "连接失败"
                     : tools.length
@@ -186,7 +186,7 @@ export function McpSettings() {
                       : "未连接"}
                 </span>
                 {!server.enabled && (
-                  <span className="shrink-0 rounded-full bg-sunken px-1.5 py-px text-[9px] text-fg-muted">
+                  <span className="shrink-0 rounded-full bg-sunken px-1.5 py-px text-xs text-fg-muted">
                     已停用
                   </span>
                 )}
@@ -213,14 +213,14 @@ export function McpSettings() {
                   {preset && (
                     <>
                       <div className="flex items-center justify-between">
-                        <span className="text-[10px] text-fg-muted">
+                        <span className="text-xs text-fg-muted">
                           {preset.desc} · 端口 {preset.port}
                         </span>
                         <a
                           href={`https://github.com/${preset.repo}`}
                           target="_blank"
                           rel="noreferrer"
-                          className="text-[10px] text-fg-muted underline-offset-2 hover:text-fg hover:underline"
+                          className="text-xs text-fg-muted underline-offset-2 hover:text-fg hover:underline"
                         >
                           文档 ↗
                         </a>
@@ -228,7 +228,7 @@ export function McpSettings() {
 
                       {preset.fields.map((f) => (
                         <label key={f.key} className="block">
-                          <span className="mb-1 block text-[10px] text-fg-muted">
+                          <span className="mb-1 block text-xs text-fg-muted">
                             {f.label}
                           </span>
                           <input
@@ -243,7 +243,7 @@ export function McpSettings() {
                             className={inputCls}
                           />
                           {f.hint && (
-                            <span className="mt-0.5 block text-[9px] leading-relaxed text-fg-muted">
+                            <span className="mt-0.5 block text-xs leading-relaxed text-fg-muted">
                               {f.hint}
                             </span>
                           )}
@@ -252,24 +252,24 @@ export function McpSettings() {
 
                       <div>
                         <div className="mb-1 flex items-center justify-between">
-                          <span className="text-[10px] text-fg-muted">
+                          <span className="text-xs text-fg-muted">
                             本地启动命令
                           </span>
                           <button
                             onClick={() => void copy(server.id, cmd)}
-                            className="cursor-pointer rounded-full border border-line px-2 py-0.5 text-[10px] text-fg-muted transition hover:text-fg"
+                            className="cursor-pointer rounded-full border border-line px-2 py-0.5 text-xs text-fg-muted transition hover:text-fg"
                           >
                             {copied === server.id ? "已复制" : "复制"}
                           </button>
                         </div>
-                        <pre className="max-h-36 overflow-auto rounded-[8px] bg-sunken p-2 text-[10px] leading-relaxed text-fg-muted [white-space:pre-wrap] [overflow-wrap:anywhere]">
+                        <pre className="max-h-36 overflow-auto rounded-[8px] bg-sunken p-2 text-xs leading-relaxed text-fg-muted [white-space:pre-wrap] [overflow-wrap:anywhere]">
                           {cmd}
                         </pre>
                         <ul className="mt-1 space-y-0.5">
                           {preset.notes.map((n) => (
                             <li
                               key={n}
-                              className="text-[9px] leading-relaxed text-fg-muted"
+                              className="text-xs leading-relaxed text-fg-muted"
                             >
                               · {n}
                             </li>
@@ -288,7 +288,7 @@ export function McpSettings() {
                         })
                       }
                       aria-label="传输方式"
-                      className="shrink-0 rounded-control border border-line bg-surface px-1.5 py-1.5 text-[10px] text-fg-muted outline-none"
+                      className="shrink-0 rounded-control border border-border-control bg-surface px-1.5 py-1.5 text-xs text-fg-muted outline-none"
                     >
                       <option value="sse">SSE</option>
                       <option value="http">HTTP</option>
@@ -308,7 +308,7 @@ export function McpSettings() {
                   </div>
 
                   <label className="block">
-                    <span className="mb-1 block text-[10px] text-fg-muted">
+                    <span className="mb-1 block text-xs text-fg-muted">
                       请求头（可选，每行 Key: Value；SSE 不支持自定义头）
                     </span>
                     <textarea
@@ -328,7 +328,7 @@ export function McpSettings() {
                   {(tools.length > 0 || state?.error) && (
                     <div className="space-y-1">
                       {state?.error && (
-                        <p className="text-[10px] leading-relaxed text-danger">
+                        <p className="text-xs leading-relaxed text-danger">
                           {state.error}
                         </p>
                       )}
@@ -338,13 +338,13 @@ export function McpSettings() {
                             <span
                               key={t.name}
                               title={t.description || t.name}
-                              className="rounded-full bg-sunken px-1.5 py-px text-[9px] text-fg-muted"
+                              className="rounded-full bg-sunken px-1.5 py-px text-xs text-fg-muted"
                             >
                               {t.name}
                             </span>
                           ))}
                           {tools.length > 12 && (
-                            <span className="rounded-full bg-sunken px-1.5 py-px text-[9px] text-fg-muted">
+                            <span className="rounded-full bg-sunken px-1.5 py-px text-xs text-fg-muted">
                               +{tools.length - 12}
                             </span>
                           )}
@@ -357,7 +357,7 @@ export function McpSettings() {
                     <button
                       disabled={busy}
                       onClick={() => void test(server)}
-                      className="cursor-pointer rounded-control bg-fg px-2.5 py-1.5 text-[11px] font-medium text-surface transition hover:opacity-90 disabled:opacity-50"
+                      className="cursor-pointer rounded-control bg-fg px-2.5 py-1.5 text-xs font-medium text-surface transition hover:opacity-90 disabled:opacity-50"
                     >
                       {busy ? "连接中…" : "测试连接"}
                     </button>
@@ -365,7 +365,7 @@ export function McpSettings() {
                       onClick={() =>
                         patch(server.id, { enabled: !server.enabled })
                       }
-                      className="cursor-pointer rounded-control border border-line px-2.5 py-1.5 text-[11px] text-fg-muted transition hover:text-fg"
+                      className="cursor-pointer rounded-control border border-line px-2.5 py-1.5 text-xs text-fg-muted transition hover:text-fg"
                     >
                       {server.enabled ? "停用" : "启用"}
                     </button>
@@ -374,13 +374,13 @@ export function McpSettings() {
                       <>
                         <button
                           onClick={() => del(server.id)}
-                          className="cursor-pointer rounded-control bg-danger px-2.5 py-1.5 text-[11px] font-medium text-white transition hover:opacity-90"
+                          className="cursor-pointer rounded-control bg-danger px-2.5 py-1.5 text-xs font-medium text-white transition hover:opacity-90"
                         >
                           确认删除
                         </button>
                         <button
                           onClick={() => setConfirmId(null)}
-                          className="cursor-pointer rounded-control px-2 py-1.5 text-[11px] text-fg-muted hover:text-fg"
+                          className="cursor-pointer rounded-control px-2 py-1.5 text-xs text-fg-muted hover:text-fg"
                         >
                           取消
                         </button>
@@ -388,7 +388,7 @@ export function McpSettings() {
                     ) : (
                       <button
                         onClick={() => setConfirmId(server.id)}
-                        className="cursor-pointer rounded-control px-2.5 py-1.5 text-[11px] text-danger transition hover:bg-danger/10"
+                        className="cursor-pointer rounded-control px-2.5 py-1.5 text-xs text-danger transition hover:bg-danger/10"
                       >
                         删除
                       </button>
@@ -407,14 +407,14 @@ export function McpSettings() {
             key={p.id}
             onClick={() => add(p.id)}
             title={p.desc}
-            className="cursor-pointer rounded-full border border-line bg-surface px-2.5 py-1 text-[10px] text-fg-muted transition hover:border-line-strong hover:text-fg"
+            className="cursor-pointer rounded-full border border-line bg-surface px-2.5 py-1 text-xs text-fg-muted transition hover:border-line-strong hover:text-fg"
           >
             + {p.name}
           </button>
         ))}
         <button
           onClick={() => add()}
-          className="cursor-pointer rounded-full border border-dashed border-line px-2.5 py-1 text-[10px] text-fg-muted transition hover:text-fg"
+          className="cursor-pointer rounded-full border border-dashed border-line px-2.5 py-1 text-xs text-fg-muted transition hover:text-fg"
         >
           + 自定义
         </button>

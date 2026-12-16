@@ -57,10 +57,10 @@ export function ChatPreferences({
 
   return createPortal(
     <>
-      <div className="fixed inset-0 z-[100]" onClick={onClose} />
+      <div className="fixed inset-0 z-[var(--z-popover)]" onClick={onClose} />
       <section
         aria-label="聊天选项"
-        className="fixed z-[110] animate-[kpop_0.2s_var(--ease-soft)] rounded-card border border-line bg-surface p-3 shadow-float"
+        className="fixed z-[var(--z-popover)] animate-[kpop_0.2s_var(--ease-soft)] rounded-card border border-line bg-surface p-3 shadow-float"
         style={pos ?? { display: "none" }}
       >
         <div className="mt-1.5 flex items-center justify-between rounded-xl px-2 py-1.5">
@@ -72,13 +72,13 @@ export function ChatPreferences({
             aria-label="Live2D 人物"
             onClick={onToggleLive2d}
             className={
-              "relative h-5 w-9 shrink-0 cursor-pointer rounded-full transition-colors duration-200 " +
+              "relative h-5 w-9 shrink-0 cursor-pointer rounded-full transition-colors duration-[var(--dur-quick)] " +
               (live2dOn ? "bg-accent" : "bg-line-strong")
             }
           >
             <span
               className={
-                "absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all duration-200 " +
+                "absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all duration-[var(--dur-quick)] " +
                 (live2dOn ? "left-[18px]" : "left-0.5")
               }
             />
@@ -105,13 +105,13 @@ export function ChatPreferences({
             </svg>
             知识库条目
             {selectedKbCount > 0 && (
-              <span className="text-[11px] font-normal text-fg-muted/70">
+              <span className="text-xs font-normal text-fg-faint">
                 已选 {selectedKbCount}
               </span>
             )}
           </span>
           <svg
-            className="h-4 w-4 text-fg-muted/70"
+            className="h-4 w-4 text-fg-faint"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"

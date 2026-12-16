@@ -48,13 +48,13 @@ export function Live2DBackground() {
   };
 
   return (
-    <div className="absolute inset-0 z-0 animate-[kfade_0.4s_ease-out] bg-bg">
+    <div className="absolute inset-0 z-[var(--z-base)] animate-[kfade_0.4s_ease-out] bg-bg">
       {/* 角色填满独立展示区（高度由父级 flex 动态分配，不写死）
           touch-none：保留角色点按/拖拽交互，同时避免手势被浏览器滚动抢走 */}
       <div ref={ref} className="absolute inset-0 touch-none">
         {core.status === "error" ? (
           /* 加载失败：不再无限显示“正在召唤角色”，给出柔和提示 + 重试 */
-          <div className="pointer-events-auto absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 animate-[kfade_0.2s_ease-out] bg-bg/95">
+          <div className="pointer-events-auto absolute inset-0 z-[var(--z-content)] flex flex-col items-center justify-center gap-3 animate-[kfade_0.2s_ease-out] bg-bg/95">
             <p className="text-sm text-fg-muted">
               {core.error || "角色加载失败"}
             </p>

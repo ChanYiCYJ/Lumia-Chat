@@ -122,6 +122,8 @@ export interface RunAgentOptions {
   contextMaxChars?: number;
   /** 流式正文（每轮 assistant 消息的当前完整文本） */
   onToken?: (text: string) => void;
+  /** 流式思考全文（纯展示，不进入 content / 消息 / 上下文） */
+  onThinking?: (text: string) => void;
   onToolStart?: (info: ToolStartInfo) => void;
   onToolEnd?: (info: ToolEndInfo) => void;
   onArtifact?: (artifact: Artifact) => void;
@@ -186,6 +188,13 @@ function safeText(value: unknown): string {
   }
 }
 
+/** 取思考全文（只给展示层用，绝不并入 content） */
+function extractThinking(message: AssistantMessage): string {
+  return message.content
+    .map((block) => (block.type === "thinking" ? block.thinking : ""))
+    .join("");
+}
+
 function toAgentMessages(history: AgentHistoryMessage[]): AgentMessage[] {
   return history
     .filter((m) => !!m.content?.trim())
@@ -244,6 +253,7 @@ export async function runAgentTurn(
     contextMaxChars,
     onToken,
     onToolStart,
+    onThinking,
     onToolEnd,
     onArtifact,
     onUsage,
@@ -562,6 +572,9 @@ export async function runAgentTurn(
         if (ev.type === "text_delta") {
           content = extractText(ev.partial);
           onToken?.(content);
+        } else if (ev.type === "thinking_delta") {
+          // 只做透传：思考不参与 content、不进消息，供展示层折叠显示
+          onThinking?.(extractThinking(ev.partial));
         }
         break;
       }

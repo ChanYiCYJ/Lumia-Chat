@@ -4,13 +4,13 @@ import { TypeWriter } from "./Spinner";
 
 export function Live2DLoading({ text = "正在加载角色…" }: { text?: string }) {
   return (
-    <div className="absolute inset-0 z-20 flex animate-[kfade_0.2s_ease-out] flex-col items-center justify-center gap-2 bg-gray-50/95 dark:bg-gray-900/95">
+    <div className="absolute inset-0 z-[var(--z-content)] flex animate-[kfade_0.2s_ease-out] flex-col items-center justify-center gap-2 bg-gray-50/95 dark:bg-gray-900/95">
       <TypeWriter
         text={text}
         loop
         className="text-sm text-gray-500 dark:text-gray-400"
       />
-      <p className="font-mono text-[10px] text-gray-300 dark:text-gray-600">
+      <p className="font-mono text-xs text-gray-300 dark:text-gray-600">
         $ loading ...
       </p>
     </div>

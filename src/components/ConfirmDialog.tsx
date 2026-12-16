@@ -28,7 +28,7 @@ export function ConfirmDialog({
 }) {
   if (!open) return null;
   return createPortal(
-    <div className="fixed inset-0 z-[97] flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-black/25 backdrop-blur-[1px] scrim-in" onClick={onCancel} />
       <div className="modal-in relative w-full max-w-sm overflow-hidden rounded-sheet border border-line bg-surface shadow-float">
         <div className="p-5">

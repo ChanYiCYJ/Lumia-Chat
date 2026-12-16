@@ -35,68 +35,19 @@ const STEPS = ["搜索", "阅读", "撰写"] as const;
 function StepDots({ phase }: { phase: ActivityPhase }) {
   const idx = PHASE_INDEX[phase];
   return (
-    <div className="flex items-center gap-1.5">
+    <span className="flex flex-wrap items-center gap-x-1 gap-y-0.5 text-xs">
       {STEPS.map((label, i) => {
-        const done = idx > i;
         const active = idx === i && phase !== "done" && phase !== "error";
         return (
-          <div key={label} className="flex items-center gap-1.5">
-            {i > 0 && (
-              <span
-                className={
-                  "h-px w-4 " +
-                  (done || idx > i
-                    ? "bg-accent/50"
-                    : "bg-line dark:bg-gray-700")
-                }
-              />
-            )}
-            <span className="flex items-center gap-1">
-              <span
-                className={
-                  "grid h-3.5 w-3.5 place-content-center rounded-full border " +
-                  (done
-                    ? "border-accent/60 bg-accent/15 text-accent"
-                    : active
-                      ? "border-accent/60 text-accent"
-                      : "border-line text-transparent dark:border-gray-700")
-                }
-              >
-                {done ? (
-                  <svg
-                    className="h-2 w-2"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="3.5"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M5 13l4 4L19 7"
-                    />
-                  </svg>
-                ) : active ? (
-                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
-                ) : (
-                  <span className="h-1 w-1 rounded-full bg-current" />
-                )}
-              </span>
-              <span
-                className={
-                  "text-[10px] font-medium " +
-                  (done || active
-                    ? "text-fg-muted"
-                    : "text-gray-300 dark:text-gray-600")
-                }
-              >
-                {label}
-              </span>
+          <span key={label} className="flex items-center gap-1">
+            {i > 0 && <span className="text-line-strong">›</span>}
+            <span className={active ? "text-fg-muted" : "text-fg-faint"}>
+              {label}
             </span>
-          </div>
+          </span>
         );
       })}
-    </div>
+    </span>
   );
 }
 
@@ -145,23 +96,21 @@ export const AgentActivityCard = memo(function AgentActivityCard({
   const running = phase !== "done" && phase !== "error";
   const count = sources?.length || 0;
   return (
-    <div className="overflow-hidden rounded-card border border-line bg-surface">
-      <div className="flex items-start gap-2.5 px-3 py-2.5">
+    <div className="max-w-[72ch] py-1" data-phase={phase}>
+      {/* 单行摘要：图标 + 状态文案 +（进行中）阶段 + 计数，不占正文视觉权重 */}
+      <div className="flex min-h-6 flex-wrap items-center gap-x-2 gap-y-1 text-xs leading-5 text-fg-muted">
         <span
           className={
-            "mt-0.5 grid h-6 w-6 shrink-0 place-content-center rounded-full " +
-            (phase === "error"
-              ? "bg-amber-50 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400"
-              : phase === "done"
-                ? "bg-accent/12 text-accent"
-                : "bg-sunken text-fg-muted")
+            "shrink-0 " +
+            (phase === "error" ? "text-warning-strong" : "text-fg-faint")
           }
         >
           {running ? (
             <svg
-              className="h-3.5 w-3.5 animate-spin"
+              className="h-3 w-3 animate-spin"
               viewBox="0 0 24 24"
               fill="none"
+              aria-hidden="true"
             >
               <circle
                 className="opacity-25"
@@ -179,11 +128,12 @@ export const AgentActivityCard = memo(function AgentActivityCard({
             </svg>
           ) : phase === "done" ? (
             <svg
-              className="h-3.5 w-3.5"
+              className="h-3 w-3"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
               strokeWidth="2.5"
+              aria-hidden="true"
             >
               <path
                 strokeLinecap="round"
@@ -193,11 +143,12 @@ export const AgentActivityCard = memo(function AgentActivityCard({
             </svg>
           ) : (
             <svg
-              className="h-3.5 w-3.5"
+              className="h-3 w-3"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
               strokeWidth="2"
+              aria-hidden="true"
             >
               <path
                 strokeLinecap="round"
@@ -208,123 +159,91 @@ export const AgentActivityCard = memo(function AgentActivityCard({
           )}
         </span>
 
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <p className="min-w-0 flex-1 truncate text-xs font-medium text-fg">
-              {phase === "error"
-                ? error || "搜索失败"
-                : query
-                  ? `${PHASE_LABEL[phase]} · ${query}`
-                  : PHASE_LABEL[phase]}
-            </p>
-            {!running && (
-              <span className="shrink-0 text-[10px] text-fg-muted">
-                {phase === "done" ? "完成" : "未完成"}
-              </span>
-            )}
-          </div>
+        <p className="min-w-0 max-w-full truncate">
+          {phase === "error"
+            ? error || "搜索失败"
+            : query
+              ? `${PHASE_LABEL[phase]} · ${query}`
+              : PHASE_LABEL[phase]}
+        </p>
 
-          {running && showSteps && (
-            <div className="mt-1.5">
-              <StepDots phase={phase} />
-            </div>
+        {running && showSteps && <StepDots phase={phase} />}
+
+        {count > 0 && (
+          <span className="shrink-0 text-fg-faint">{count} 个来源</span>
+        )}
+        {!!chars && <span className="shrink-0 text-fg-faint">{chars} 字</span>}
+        {note && <span className="min-w-0 truncate text-fg-faint">{note}</span>}
+        {!running && (
+          <span className="shrink-0 text-fg-faint">
+            {phase === "done" ? "完成" : "未完成"}
+          </span>
+        )}
+      </div>
+
+      {/* 运行中的工具调用：左侧 1px 轨的时间线，只在执行时出现，完成后不再复述 */}
+      {running && activities && activities.length > 0 && (
+        <ul className="mt-1 space-y-0.5 border-l border-line pl-2.5">
+          {activities.slice(-3).map((a, i) => (
+            <li
+              key={`${a.label}-${i}`}
+              className="flex items-center gap-1.5 text-xs leading-5 text-fg-faint"
+            >
+              <span
+                className={
+                  "h-1 w-1 shrink-0 rounded-full " +
+                  (a.done ? "bg-fg-faint" : "bg-accent")
+                }
+              />
+              <span className="shrink-0 text-fg-muted">{a.label}</span>
+              {a.detail && <span className="min-w-0 truncate">{a.detail}</span>}
+              {!a.done && <span className="shrink-0">执行中…</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {running && (!activities || activities.length === 0) && (
+        <div className="mt-1.5 space-y-1 border-l border-line pl-2.5">
+          <div className="h-1.5 w-4/5 animate-pulse rounded-full bg-sunken" />
+          <div className="h-1.5 w-3/5 animate-pulse rounded-full bg-sunken" />
+        </div>
+      )}
+
+      {!running && (onRetry || onOpen) && (
+        <div className="mt-1 flex flex-wrap gap-1.5">
+          {onOpen && phase === "done" && (
+            <button
+              onClick={onOpen}
+              className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-control px-1.5 text-xs text-fg-muted transition-colors duration-[var(--dur-quick)] hover:bg-sunken hover:text-fg"
+            >
+              {openLabel}
+              <svg
+                className="h-3 w-3"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                aria-hidden="true"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M9 5l7 7-7 7"
+                />
+              </svg>
+            </button>
           )}
-
-          {(count > 0 || chars || note) && (
-            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-fg-muted">
-              {count > 0 && (
-                <span className="inline-flex items-center gap-1">
-                  <svg
-                    className="h-3 w-3"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                  >
-                    <circle cx="11" cy="11" r="7" />
-                    <path d="M21 21l-4.35-4.35" strokeLinecap="round" />
-                  </svg>
-                  {count} 个来源
-                </span>
-              )}
-              {!!chars && <span>{chars} 字</span>}
-              {note && <span className="text-gray-400">{note}</span>}
-            </div>
-          )}
-
-          {activities && activities.length > 0 && (
-            <ul className="mt-2 space-y-1">
-              {activities.slice(-4).map((a, i) => (
-                <li
-                  key={`${a.label}-${i}`}
-                  className="flex items-center gap-1.5 text-[10px]"
-                >
-                  <span
-                    className={
-                      "h-1 w-1 shrink-0 rounded-full " +
-                      (a.done ? "bg-accent" : "animate-pulse bg-fg-muted")
-                    }
-                  />
-                  <span className="shrink-0 font-medium text-fg-muted">
-                    {a.label}
-                  </span>
-                  {a.detail && (
-                    <span className="min-w-0 truncate text-gray-400 dark:text-gray-500">
-                      {a.detail}
-                    </span>
-                  )}
-                  {!a.done && (
-                    <span className="shrink-0 text-gray-300 dark:text-gray-600">
-                      执行中…
-                    </span>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-
-          {running && (!activities || activities.length === 0) && (
-            <div className="mt-2 space-y-1.5">
-              <div className="h-2 w-4/5 animate-pulse rounded bg-sunken dark:bg-gray-800" />
-              <div className="h-2 w-3/5 animate-pulse rounded bg-sunken dark:bg-gray-800" />
-            </div>
-          )}
-
-          {!running && (onRetry || onOpen) && (
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {onOpen && phase === "done" && (
-                <button
-                  onClick={onOpen}
-                  className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-1 text-[10px] font-medium text-fg-muted transition hover:border-line-strong hover:text-fg active:scale-95"
-                >
-                  {openLabel}
-                  <svg
-                    className="h-3 w-3"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M9 5l7 7-7 7"
-                    />
-                  </svg>
-                </button>
-              )}
-              {onRetry && (
-                <button
-                  onClick={onRetry}
-                  className="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-1 text-[10px] font-medium text-fg-muted transition hover:border-line-strong hover:text-fg active:scale-95"
-                >
-                  重新执行
-                </button>
-              )}
-            </div>
+          {onRetry && (
+            <button
+              onClick={onRetry}
+              className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-control px-1.5 text-xs text-fg-muted transition-colors duration-[var(--dur-quick)] hover:bg-sunken hover:text-fg"
+            >
+              重新执行
+            </button>
           )}
         </div>
-      </div>
+      )}
     </div>
   );
 });

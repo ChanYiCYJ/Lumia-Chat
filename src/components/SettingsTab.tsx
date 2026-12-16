@@ -18,7 +18,7 @@ import {
   isKnowledgeContractEnabled,
   setKnowledgeContractEnabled,
 } from "../lib/knowledge/flag";
-import { NotionIcon, SegmentedControl, btnSoft, inputCls } from "./ui";
+import { NotionIcon, SegmentedControl, Switch, btnSoft, inputCls } from "./ui";
 import type { KnowledgeStoreMode } from "../lib/kbStore";
 
 /** 实验视图按需加载：默认关闭时不进入设置页 chunk */
@@ -187,7 +187,7 @@ const SECTION_ICON: Record<string, ReactNode> = {
   ),
 };
 
-/** 设置分区：图标 + 标题 + 内容；扁平无卡片，用发丝线分隔 */
+/** 设置分区：标题 + 内容；扁平无卡片，用发丝线分隔 */
 function Section({
   title,
   icon,
@@ -199,9 +199,9 @@ function Section({
 }) {
   return (
     <section className="border-b border-line/60 pb-5 last:border-0 last:pb-0">
-      <div className="mb-2.5 flex items-center gap-1.5 text-fg-muted">
-        {icon && <span className="shrink-0 text-accent">{SECTION_ICON[icon]}</span>}
-        <h3 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-fg-muted">
+      <div className="mb-2.5 flex items-center gap-1.5">
+        {icon && <span className="shrink-0 text-fg-faint">{SECTION_ICON[icon]}</span>}
+        <h3 className="text-sm font-semibold tracking-[0.01em] text-fg">
           {title}
         </h3>
       </div>
@@ -210,43 +210,7 @@ function Section({
   );
 }
 
-/** 简洁行式开关（无边框盒，贴近 Shiro 留白风格） */
-function Toggle({
-  on,
-  onClick,
-  label,
-  sub,
-}: {
-  on: boolean;
-  onClick: () => void;
-  label: string;
-  sub?: string;
-}) {
-  return (
-    <button
-      onClick={onClick}
-      className="flex w-full cursor-pointer items-center justify-between gap-3 py-1.5 text-left"
-      role="switch"
-      aria-checked={on}
-    >
-      <span className="min-w-0">
-        <span className="block text-sm font-medium text-fg">{label}</span>
-        {sub && (
-          <span className="mt-0.5 block text-[11px] leading-relaxed text-fg-muted">
-            {sub}
-          </span>
-        )}
-      </span>
-      <span
-        className={`relative h-5 w-9 shrink-0 rounded-full transition-colors duration-200 ease-out ${on ? "bg-accent" : "bg-line-strong"}`}
-      >
-        <span
-          className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-[left] duration-200 ease-out ${on ? "left-[18px]" : "left-0.5"}`}
-        />
-      </span>
-    </button>
-  );
-}
+/** 简洁行式开关（复用 ui.tsx 的 Switch，避免两套开关形态） */
 
 export function SettingsTab({
   pageId,
@@ -344,7 +308,7 @@ export function SettingsTab({
         {/* Notion：单个 Token 输入；连接后知识库/会话自动双向同步 */}
         <Section title="Notion" icon="notion">
           <NotionForm />
-          <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-fg-muted">
+          <p className="flex items-start gap-1.5 text-xs leading-relaxed text-fg-muted">
             <NotionIcon className="mt-0.5 h-3 w-3 shrink-0" />
             <span>
               在 Notion 新建 Integration 并授权页面，把 Token
@@ -355,9 +319,9 @@ export function SettingsTab({
 
         {/* 统一知识视图：只读聚合知识库/学习/复习卡/长期记忆；默认关闭 */}
         <Section title="统一知识视图（实验）" icon="source">
-          <Toggle
+          <Switch
             on={knowledgeContractOn}
-            onClick={() => {
+            onChange={() => {
               const next = !knowledgeContractOn;
               setKnowledgeContractOn(next);
               setKnowledgeContractEnabled(next);
@@ -404,7 +368,7 @@ export function SettingsTab({
               <p className="text-sm font-medium text-fg">
                 {avatar ? "已设置自定义头像" : "未设置（默认不显示）"}
               </p>
-              <p className="mt-0.5 text-[11px] leading-relaxed text-fg-muted">
+              <p className="mt-0.5 text-xs leading-relaxed text-fg-muted">
                 图片仅保存在本机，会自动压缩为 128×128。
               </p>
             </div>
@@ -455,7 +419,7 @@ export function SettingsTab({
             </button>
           </div>
           {avatarErr && (
-            <p className="text-[11px] leading-relaxed text-danger">
+            <p className="text-xs leading-relaxed text-danger">
               {avatarErr}
             </p>
           )}
@@ -486,12 +450,12 @@ export function SettingsTab({
             <div className="flex items-center justify-between gap-2 rounded-control bg-sunken px-2.5 py-2">
               <span className="text-xs font-medium text-fg">DeepSeek 搜索</span>
               <span
-                className={`text-[11px] ${deepseekReady ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"}`}
+                className={`text-xs ${deepseekReady ? "text-success-strong" : "text-warning-strong"}`}
               >
                 {deepseekReady ? "已启用" : "未配置 Key"}
               </span>
             </div>
-            <p className="text-[11px] leading-relaxed text-fg-muted">
+            <p className="text-xs leading-relaxed text-fg-muted">
               {deepseekReady
                 ? "联网搜索与网页正文抓取由 DeepSeek 官方 Search / Fetch 提供（优先用下方专用 Key，留空则复用模型 Key）。"
                 : "未配置搜索 Key：联网搜索会退化为模型自身知识作答。可填下方专用 Key，或到「模型 API」选 DeepSeek 并填 Key。"}
@@ -527,9 +491,9 @@ export function SettingsTab({
           <div className="space-y-2">
             {/* 朗读开关 + 来源分段（内置后端 / 第三方地址）：竖排两行，窄屏不挤压 */}
             <div className="space-y-2">
-              <Toggle
+              <Switch
                 on={ttsOn}
-                onClick={onToggleTts ?? (() => {})}
+                onChange={() => onToggleTts?.()}
                 label="朗读"
               />
               <SegmentedControl
@@ -558,7 +522,7 @@ export function SettingsTab({
                       saveTtsAudioUrl(e.target.value);
                     }}
                     placeholder="TTS 地址模板：https://…/tts?text={text}"
-                    className="w-full animate-[kfade_0.2s_ease-out] rounded-control border border-line bg-sunken px-3 py-2 text-sm text-fg outline-none transition placeholder:text-fg-muted/70 focus:border-accent"
+                    className={`animate-[kfade_0.2s_ease-out] ${inputCls}`}
                   />
                 )}
                 {/* 音色 */}
@@ -567,7 +531,7 @@ export function SettingsTab({
                   <select
                     value={ttsVoice}
                     onChange={(e) => onSetTtsVoice?.(e.target.value)}
-                    className="min-h-9 rounded-control border border-line bg-sunken px-2 py-1.5 text-xs text-fg outline-none transition focus:border-accent"
+                    className="min-h-9 rounded-control border border-border-control bg-surface px-2 py-1.5 text-xs text-fg outline-none transition focus:border-accent"
                   >
                     {TTS_VOICES.map((v) => (
                       <option key={v.id} value={v.id}>
@@ -579,11 +543,11 @@ export function SettingsTab({
                 {/* 试听 */}
                 <button
                   onClick={onTestTts}
-                  className="min-h-9 w-full rounded-control border border-line bg-surface py-2 text-sm text-fg-muted transition hover:border-line-strong hover:text-fg active:scale-[0.99]"
+                  className="min-h-9 w-full rounded-control border border-border-control bg-surface py-2 text-sm text-fg-muted transition hover:border-fg-faint hover:text-fg active:scale-[0.99]"
                 >
                   试听
                 </button>
-                <p className="text-[11px] leading-relaxed text-fg-muted">
+                <p className="text-xs leading-relaxed text-fg-muted">
                   内置音源自动降级（自有 edge-tts → 有道 /
                   Google），音色在后备音源下可能不生效。
                 </p>
@@ -592,7 +556,7 @@ export function SettingsTab({
           </div>
         </Section>
 
-        <p className="pt-1 text-center text-[11px] text-fg-muted">
+        <p className="pt-1 text-center text-xs text-fg-faint">
           AI 生成内容仅供参考
         </p>
       </div>

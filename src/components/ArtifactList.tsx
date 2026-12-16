@@ -196,14 +196,14 @@ export function ArtifactList({
                       onClick={() => onCategoryChange(c)}
                       aria-pressed={active}
                       className={
-                        "relative shrink-0 cursor-pointer pb-1.5 pt-0.5 text-[12px] transition " +
+                        "relative shrink-0 cursor-pointer pb-1.5 pt-0.5 text-meta transition " +
                         (active
                           ? "font-medium text-fg"
                           : "text-fg-muted hover:text-fg")
                       }
                     >
                       {CATEGORY_LABELS[c]}
-                      <span className="ml-1 text-[10px] font-normal tabular-nums text-fg-muted/80">
+                      <span className="ml-1 text-xs font-normal tabular-nums text-fg-faint">
                         {counts[c]}
                       </span>
                       {active && (
@@ -262,14 +262,14 @@ export function ArtifactList({
               value={query}
               onChange={(e) => onQueryChange(e.target.value)}
               placeholder="搜索标题或正文"
-              className="min-w-0 flex-1 bg-transparent text-[12px] text-fg outline-none placeholder:text-fg-muted"
+              className="min-w-0 flex-1 bg-transparent text-meta text-fg outline-none placeholder:text-fg-muted"
             />
             {query && (
               <button
                 type="button"
                 onClick={() => onQueryChange("")}
                 aria-label="清空搜索"
-                className="shrink-0 cursor-pointer text-[11px] leading-none text-fg-muted transition hover:text-fg"
+                className="shrink-0 cursor-pointer text-xs leading-none text-fg-muted transition hover:text-fg"
               >
                 ✕
               </button>
@@ -281,20 +281,20 @@ export function ArtifactList({
       {/* 空态 / 无结果 */}
       {!items.length ? (
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-8 pb-10 text-center">
-          <p className="text-[13px] font-medium text-fg">还没有产物</p>
-          <p className="mt-1.5 max-w-[220px] text-[11.5px] leading-relaxed text-fg-muted">
+          <p className="text-sub font-medium text-fg">还没有产物</p>
+          <p className="mt-1.5 max-w-[220px] text-xs leading-relaxed text-fg-muted">
             在对话里生成的文章、文档或笔记，保存后会出现在这里。
           </p>
         </div>
       ) : shown.length === 0 ? (
         <div className="flex min-h-0 flex-1 flex-col items-center px-8 pt-14 text-center">
-          <p className="text-[12.5px] text-fg">没有找到相关产物</p>
-          <p className="mt-1 text-[11px] text-fg-muted">换个关键词试试</p>
+          <p className="text-meta text-fg">没有找到相关产物</p>
+          <p className="mt-1 text-xs text-fg-muted">换个关键词试试</p>
           {query && (
             <button
               type="button"
               onClick={() => onQueryChange("")}
-              className="mt-3 cursor-pointer text-[11.5px] text-accent transition hover:opacity-80"
+              className="mt-3 cursor-pointer text-xs text-accent transition hover:opacity-80"
             >
               清空搜索
             </button>
@@ -328,13 +328,13 @@ export function ArtifactList({
                     className="mt-[3px] h-[15px] w-[15px] shrink-0 text-fg-muted"
                   />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[13px] font-medium leading-snug text-fg">
+                    <span className="block truncate text-sub font-medium leading-snug text-fg">
                       {a.title || "未命名产物"}
                     </span>
-                    <span className="mt-0.5 line-clamp-2 text-[11.5px] leading-[1.55] text-fg-muted">
+                    <span className="mt-0.5 line-clamp-2 text-xs leading-[1.55] text-fg-muted">
                       {artifactSummary(a)}
                     </span>
-                    <span className="mt-1 flex items-center gap-1.5 text-[10px] text-fg-muted/80">
+                    <span className="mt-1 flex items-center gap-1.5 text-xs text-fg-faint">
                       <span>{artifactKindLabel(a.kind)}</span>
                       <span aria-hidden>·</span>
                       <span>{formatTime(a.updatedAt)}</span>
@@ -350,7 +350,7 @@ export function ArtifactList({
                   title="更多操作"
                   aria-label="更多操作"
                   aria-haspopup="menu"
-                  className="absolute right-1.5 top-1/2 grid h-8 w-8 -translate-y-1/2 cursor-pointer place-content-center rounded-md text-fg-muted/70 transition hover:bg-sunken hover:text-fg focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
+                  className="absolute right-1.5 top-1/2 grid h-8 w-8 -translate-y-1/2 cursor-pointer place-content-center rounded-md text-fg-faint transition hover:bg-sunken hover:text-fg focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
                 >
                   <svg
                     className="h-3.5 w-3.5"
@@ -375,13 +375,13 @@ export function ArtifactList({
       {menu && (
         <>
           <div
-            className="fixed inset-0 z-40"
+            className="fixed inset-0 z-[var(--z-backdrop)]"
             onMouseDown={() => setMenu(null)}
             aria-hidden
           />
           <div
             role="menu"
-            className="fixed z-50 min-w-[132px] rounded-lg border border-line bg-surface p-1 shadow-[0_10px_28px_-10px_rgba(0,0,0,0.22)]"
+            className="fixed z-[var(--z-modal)] min-w-[132px] rounded-lg border border-line bg-surface p-1 shadow-[0_10px_28px_-10px_rgba(0,0,0,0.22)]"
             style={{ left: menu.left, top: menu.top }}
           >
             <button
@@ -391,7 +391,7 @@ export function ArtifactList({
                 onDelete(menu.id);
                 setMenu(null);
               }}
-              className="flex w-full cursor-pointer items-center rounded-control px-2.5 py-1.5 text-left text-[12px] text-danger transition hover:bg-danger/10"
+              className="flex w-full cursor-pointer items-center rounded-control px-2.5 py-1.5 text-left text-meta text-danger transition hover:bg-danger/10"
             >
               删除产物
             </button>

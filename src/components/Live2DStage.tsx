@@ -45,7 +45,7 @@ function LoreDetail() {
     return (
       <div className="px-3 py-3">
         <div className="flex items-center gap-1.5 pb-1.5">
-          <span className="text-[11px] font-semibold text-gray-400">
+          <span className="text-xs font-semibold text-gray-400">
             角色设定
           </span>
         </div>
@@ -53,7 +53,7 @@ function LoreDetail() {
           <p className="text-xs font-medium text-gray-500 dark:text-gray-300">
             暂无「{name}」的角色设定档案
           </p>
-          <p className="mt-1 text-[11px] text-gray-400">
+          <p className="mt-1 text-xs text-gray-400">
             首次会结合网络搜索与深度思考，自动生成完整的世界观与人物资料
           </p>
         </div>
@@ -87,10 +87,10 @@ function LoreDetail() {
             d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
           />
         </svg>
-        <span className="text-[11px] font-semibold text-gray-400">
+        <span className="text-xs font-semibold text-gray-400">
           角色设定
         </span>
-        <span className="ml-auto truncate text-[10px] text-gray-400">
+        <span className="ml-auto truncate text-xs text-gray-400">
           {name}
         </span>
       </div>
@@ -100,7 +100,7 @@ function LoreDetail() {
             key={label}
             className="rounded-lg bg-gray-50/60 px-2.5 py-2 dark:bg-gray-800/40"
           >
-            <p className="text-[10px] font-semibold text-gray-400">{label}</p>
+            <p className="text-xs font-semibold text-gray-400">{label}</p>
             <p className="mt-0.5 whitespace-pre-wrap text-xs leading-relaxed text-gray-700 dark:text-gray-300">
               {text}
             </p>
@@ -284,7 +284,7 @@ export function Live2DStage({ enabled = true }: { enabled?: boolean }) {
           </div>
         )}
         {/* 换角色：悬浮胶囊叠加在 Live2D 画面上（适配角色画面），下拉面板浮在胶囊上方 */}
-        <div className="absolute inset-x-0 bottom-6 z-10 flex flex-col items-center px-3">
+        <div className="absolute inset-x-0 bottom-6 z-[var(--z-sticky)] flex flex-col items-center px-3">
           {panelOpen && (
             <div className="mb-2 w-full max-w-xs animate-[kpop_0.25s_ease-out] overflow-hidden rounded-card border border-line bg-surface">
               {/* 头部：选择角色 / 角色资料 分段切换 */}
@@ -292,7 +292,7 @@ export function Live2DStage({ enabled = true }: { enabled?: boolean }) {
                 <button
                   onClick={() => setPanelTab("char")}
                   className={
-                    "flex min-w-0 flex-1 items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-medium transition " +
+                    "flex min-w-0 flex-1 items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium transition " +
                     (panelTab === "char"
                       ? "bg-gray-100 text-gray-900 dark:bg-gray-700 dark:text-gray-100"
                       : "text-gray-500 hover:bg-gray-50 hover:text-gray-700 dark:hover:bg-gray-700/40 dark:hover:text-gray-300")
@@ -316,7 +316,7 @@ export function Live2DStage({ enabled = true }: { enabled?: boolean }) {
                 <button
                   onClick={() => setPanelTab("lore")}
                   className={
-                    "flex min-w-0 flex-1 items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-[11px] font-medium transition " +
+                    "flex min-w-0 flex-1 items-center justify-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium transition " +
                     (panelTab === "lore"
                       ? "bg-gray-100 text-gray-900 dark:bg-gray-700 dark:text-gray-100"
                       : "text-gray-500 hover:bg-gray-50 hover:text-gray-700 dark:hover:bg-gray-700/40 dark:hover:text-gray-300")
@@ -342,14 +342,14 @@ export function Live2DStage({ enabled = true }: { enabled?: boolean }) {
                 <div className="max-h-56 overflow-y-auto p-2">
                   {/* 自动开关行 */}
                   <div className="mb-1 flex items-center justify-between rounded-lg px-1.5 py-1">
-                    <span className="text-[11px] font-semibold text-gray-400">
+                    <span className="text-xs font-semibold text-gray-400">
                       自动选角
                     </span>
                     <button
                       onClick={() => pickChar(LIVE2D_MODEL_AUTO)}
                       title="让 AI 按记忆/知识库选角"
                       className={
-                        "flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] transition " +
+                        "flex items-center gap-1 rounded-full px-2.5 py-1 text-xs transition " +
                         (isAuto
                           ? "bg-gray-100 text-gray-900 dark:bg-gray-700 dark:text-gray-100"
                           : "bg-gray-50 text-gray-500 hover:bg-gray-100 dark:bg-gray-700/60 dark:text-gray-300")
@@ -379,7 +379,7 @@ export function Live2DStage({ enabled = true }: { enabled?: boolean }) {
                         <button
                           onClick={() => toggleBand(g.band)}
                           className={
-                            "flex w-full items-center justify-between rounded-lg px-2 py-2 text-[11px] font-semibold tracking-wide transition " +
+                            "flex w-full items-center justify-between rounded-lg px-2 py-2 text-xs font-semibold tracking-wide transition " +
                             (open
                               ? "text-gray-600 dark:text-gray-200"
                               : "text-gray-400 hover:text-gray-600 dark:text-gray-400 dark:hover:text-gray-200")
@@ -423,7 +423,7 @@ export function Live2DStage({ enabled = true }: { enabled?: boolean }) {
                                 onClick={() => pickChar(c.model)}
                                 title={c.model}
                                 className={
-                                  "flex w-full items-center rounded-lg py-1.5 pl-3 pr-1.5 text-left text-[11px] transition " +
+                                  "flex w-full items-center rounded-lg py-1.5 pl-3 pr-1.5 text-left text-xs transition " +
                                   (active
                                     ? "bg-gray-100 text-gray-900 dark:bg-gray-700 dark:text-gray-100"
                                     : "text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700")
@@ -439,20 +439,20 @@ export function Live2DStage({ enabled = true }: { enabled?: boolean }) {
                   {/* 自定义模型导入 */}
                   <div className="relative mt-1 border-t border-gray-100 pt-1 dark:border-gray-800">
                     <div className="flex items-center justify-between px-1.5 py-1">
-                      <p className="text-[10px] font-medium uppercase tracking-wide text-gray-300 dark:text-gray-600">
+                      <p className="text-xs font-medium uppercase tracking-wide text-gray-300 dark:text-gray-600">
                         自定义
                       </p>
                       <div className="flex items-center gap-1">
                         <button
                           onClick={() => setHelpOpen((v) => !v)}
                           title="导入模型说明"
-                          className="grid h-4 w-4 place-items-center rounded-full border border-gray-200 text-[9px] leading-none text-gray-400 transition hover:border-gray-300 hover:text-gray-600 dark:border-gray-700 dark:text-gray-500 dark:hover:text-gray-300"
+                          className="grid h-4 w-4 place-items-center rounded-full border border-gray-200 text-xs leading-none text-gray-400 transition hover:border-gray-300 hover:text-gray-600 dark:border-gray-700 dark:text-gray-500 dark:hover:text-gray-300"
                         >
                           ?
                         </button>
                         <button
                           onClick={() => setImportOpen((v) => !v)}
-                          className="text-[11px] text-gray-400 transition hover:text-gray-600 dark:hover:text-gray-300"
+                          className="text-xs text-gray-400 transition hover:text-gray-600 dark:hover:text-gray-300"
                         >
                           {importOpen ? "收起" : "+ 导入模型"}
                         </button>
@@ -460,7 +460,7 @@ export function Live2DStage({ enabled = true }: { enabled?: boolean }) {
                     </div>
                     {/* 导入说明：bestdori 模型名 / 第三方 model.json 网址两种方式（fixed 居中弹窗，不受下拉 overflow 裁剪） */}
                     {helpOpen && (
-                      <div className="mx-1.5 mb-1.5 rounded-xl border border-gray-200 bg-gray-50 p-3 text-[11px] leading-relaxed text-gray-500 animate-[kfade_0.2s_ease-out] dark:border-gray-700 dark:bg-gray-800/60 dark:text-gray-400">
+                      <div className="mx-1.5 mb-1.5 rounded-xl border border-gray-200 bg-gray-50 p-3 text-xs leading-relaxed text-gray-500 animate-[kfade_0.2s_ease-out] dark:border-gray-700 dark:bg-gray-800/60 dark:text-gray-400">
                         <div className="flex items-center justify-between">
                           <p className="text-xs font-semibold text-gray-700 dark:text-gray-200">
                             Live2D 模型 = 模型文件 + 贴图
@@ -544,17 +544,17 @@ export function Live2DStage({ enabled = true }: { enabled?: boolean }) {
                               if (e.key === "Enter") doImport();
                             }}
                             placeholder="模型名 或 model.json 网址"
-                            className="min-w-0 flex-1 rounded-md border border-gray-200 bg-gray-50 px-2 py-1 text-[11px] outline-none focus:border-gray-300 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
+                            className="min-w-0 flex-1 rounded-md border border-gray-200 bg-gray-50 px-2 py-1 text-xs outline-none focus:border-gray-300 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
                           />
                           <button
                             onClick={doImport}
-                            className="shrink-0 rounded-md border border-gray-200 bg-white px-2.5 py-1 text-[11px] text-gray-600 transition hover:border-gray-300 hover:text-gray-900 active:scale-95 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:border-gray-600 dark:hover:text-gray-100"
+                            className="shrink-0 rounded-md border border-gray-200 bg-white px-2.5 py-1 text-xs text-gray-600 transition hover:border-gray-300 hover:text-gray-900 active:scale-95 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300 dark:hover:border-gray-600 dark:hover:text-gray-100"
                           >
                             导入
                           </button>
                         </div>
                         {importErr && (
-                          <p className="mt-1 text-[10px] text-red-400">
+                          <p className="mt-1 text-xs text-red-400">
                             {importErr}
                           </p>
                         )}
@@ -564,7 +564,7 @@ export function Live2DStage({ enabled = true }: { enabled?: boolean }) {
                             setImportVal(THIRD_PARTY_DEMO_MODEL);
                             doImport();
                           }}
-                          className="mt-1.5 flex w-full items-center gap-1.5 rounded-lg border border-dashed border-gray-200 px-2 py-1.5 text-[11px] text-gray-500 transition hover:border-gray-300 hover:bg-gray-50 hover:text-gray-700 dark:border-gray-700 dark:text-gray-400 dark:hover:bg-gray-700/40"
+                          className="mt-1.5 flex w-full items-center gap-1.5 rounded-lg border border-dashed border-gray-200 px-2 py-1.5 text-xs text-gray-500 transition hover:border-gray-300 hover:bg-gray-50 hover:text-gray-700 dark:border-gray-700 dark:text-gray-400 dark:hover:bg-gray-700/40"
                           title="导入第三方开源示例模型（shizuku 白无垢）"
                         >
                           <svg
@@ -592,7 +592,7 @@ export function Live2DStage({ enabled = true }: { enabled?: boolean }) {
                             <div
                               key={c.model}
                               className={
-                                "flex items-center rounded-lg px-1.5 text-[11px] " +
+                                "flex items-center rounded-lg px-1.5 text-xs " +
                                 (active
                                   ? "bg-gray-100 text-gray-900 dark:bg-gray-700 dark:text-gray-100"
                                   : "text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700")
@@ -653,7 +653,7 @@ export function Live2DStage({ enabled = true }: { enabled?: boolean }) {
               />
             </svg>
             {isAuto && (
-              <span className="shrink-0 rounded-full bg-gray-100 px-1.5 py-0.5 text-[9px] leading-none text-gray-500 dark:bg-gray-700 dark:text-gray-300">
+              <span className="shrink-0 rounded-full bg-gray-100 px-1.5 py-0.5 text-xs leading-none text-gray-500 dark:bg-gray-700 dark:text-gray-300">
                 自动
               </span>
             )}
