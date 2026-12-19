@@ -155,6 +155,15 @@ const MemoAgentPanel = memo(LazyAgentPanel);
 const LazyStudyWorkspace = lazy(() =>
   import("./StudyWorkspace").then((m) => ({ default: m.StudyWorkspace })),
 );
+// 统一工作区与「会话导图」浮层：按需加载（进入工作区才下载）
+const LazyWorkspaceView = lazy(() =>
+  import("./workspace/WorkspaceView").then((m) => ({ default: m.WorkspaceView })),
+);
+const LazySessionMindmapDock = lazy(() =>
+  import("./workspace/SessionMindmapDock").then((m) => ({
+    default: m.SessionMindmapDock,
+  })),
+);
 import {
   clearSessionArtifacts,
   formatArtifactsBrief,
@@ -166,6 +175,10 @@ import {
   type ArtifactKind,
   type BrowseArtifactInput,
 } from "../lib/artifacts";
+// 会话导图：数据/合并/持久化在 lib/workspace（与 main 分支完全一致），这里只做会话生命周期接线
+import { syncTurnToMindmap } from "../lib/workspace/mindmapSync";
+import { removeMindMap } from "../lib/workspace/mindmap";
+import type { WorkspaceItem } from "../lib/workspace/types";
 // Agent 运行时（pi-agent-core / 插件 / checkpoint / 标签桥）改为按需加载：
 // 空会话与纯文本对话都不下载，首次发送或原生工具通道启用时才加载。
 // 类型只在编译期存在（verbatimModuleSyntax 下必须用 import type），不产生运行时依赖。
@@ -619,6 +632,7 @@ const MessageItem = memo(function MessageItem({
   );
   return (
     <div
+      data-message-id={m.id || undefined}
       className={`group flex chat-message-enter gap-3 ${
         bubble ? "py-2" : "py-4 sm:py-5"
       } ${m.role === "user" ? "justify-end" : ""}`}
@@ -1786,9 +1800,9 @@ export function AIChat({
   /** 原生工具调用（pi-agent-core Agent 模式）：默认开启，不支持 tools 时自动回退 */
   const [agentNativeTools] = useState(() => loadAgentNativeTools());
   const [apiModalOpen, setApiModalOpen] = useState(false);
-  /** 主区域视图：chat=对话；kb/settings/study 为全屏独立页（保留侧边栏+顶栏） */
+  /** 主区域视图：chat=对话；workspace=统一工作区；kb/study/settings 为兼容旧入口的全屏页 */
   const [mainView, setMainView] = useState<
-    "chat" | "kb" | "settings" | "study"
+    "chat" | "workspace" | "kb" | "settings" | "study"
   >("chat");
   /** 学习库当前聚焦的科目（从对话卡片点「学习库」进入时定位） */
   const [studyFocusId, setStudyFocusId] = useState<string | undefined>();
@@ -3091,8 +3105,48 @@ export function AIChat({
         setKbAttachments([]);
       }
       clearSessionArtifacts(pageId, id);
+      // 会话导图按会话隔离：删会话同时删掉它的导图
+      removeMindMap(pageId, id);
     },
     [sessions, activeId, saveSessions, pageId],
+  );
+
+  /** 工作区条目 → 对应原文：资料进知识库页、学习进学习库、产物进产物面板（跨会话自动切换） */
+  const handleOpenWorkspaceItem = useCallback(
+    (item: WorkspaceItem) => {
+      if (item.kind === "material") {
+        const entry = loadKbEntries().find((e) => e.id === item.ref.id);
+        if (!entry) return;
+        setAgentKbOpen({
+          nonce: Date.now(),
+          entry: {
+            id: entry.id,
+            name: entry.name,
+            content: entry.content,
+            createdAt: entry.createdAt,
+          },
+        });
+        setKbPaneTab("kb");
+        setMainView("kb");
+        setAgentOpen(false);
+        return;
+      }
+      if (item.kind === "study") {
+        setStudyFocusId(item.ref.id);
+        setMainView("study");
+        setAgentOpen(false);
+        return;
+      }
+      const targetSession = item.ref.sessionId;
+      if (targetSession && targetSession !== activeId) {
+        selectSession(targetSession);
+      }
+      setAgentTab("artifacts");
+      setActiveArtifactId(item.ref.id);
+      setMainView("chat");
+      setAgentOpen(true);
+    },
+    [activeId, selectSession],
   );
 
   // 侧边栏会话拖拽排序（HTML5 DnD，桌面端）：拖动卡片重排，顺序随 sessions 持久化；重命名中禁止拖拽
@@ -4360,6 +4414,24 @@ export function AIChat({
             },
           ];
     });
+    // 会话导图：本轮成功收尾后按当前会话增量更新（中断/失败不写）。
+    // 全流程在 syncTurnToMindmap 内部 try/catch，任何异常只影响导图状态，不影响聊天回复。
+    if (!failed && !abortedRun && reply.trim()) {
+      try {
+        syncTurnToMindmap(pageId, {
+          sessionId: sessionIdAtSend,
+          sessionTitle:
+            sessionsRef.current.find((s) => s.id === sessionIdAtSend)?.title || "",
+          userText: t,
+          userMessageId,
+          assistantText: reply,
+          assistantMessageId,
+          turnId: assistantTurnId,
+        });
+      } catch {
+        /* 导图更新失败不影响对话 */
+      }
+    }
     // P1 Shadow：汇总本次运行的判定建议（只落 trace 与 DEV 日志，不改变行为）
     const shadowTrace = completeShadow(shadowPlan, {
       turns: shadowStats.turns,
@@ -5090,6 +5162,10 @@ export function AIChat({
   const goNav = useCallback((id: string) => {
     if (id === "chat") {
       setMainView("chat");
+    } else if (id === "workspace") {
+      setMainView("workspace");
+      setAgentOpen(false);
+      setAgentEditContent(undefined);
     } else if (id === "kb" || id === "settings" || id === "study") {
       setMainView(id);
       if (id === "kb") setKbPaneTab("kb");
@@ -6315,7 +6391,7 @@ export function AIChat({
           );
         })}
       </div>
-      {/* 底部固定导航：主对话 / 知识库 / 学习库 / 设置（与上方会话列表分区） */}
+      {/* 底部固定导航：主对话 / 工作区 / 设置（资料、学习、产物已并入工作区，避免重复入口） */}
       <div className="shrink-0 px-3 pb-1 pt-1.5">
         <nav className="space-y-0.5">
           {(
@@ -6326,14 +6402,9 @@ export function AIChat({
                 d: "M8 10.5h8M8 14h5M21 12c0 4.14-4.03 7.5-9 7.5-1.02 0-2-.14-2.9-.4L4 21l1.2-3.4C3.83 16.23 3 14.2 3 12c0-4.14 4.03-7.5 9-7.5s9 3.36 9 7.5z",
               },
               {
-                id: "kb",
-                label: "知识库",
-                d: "M12 6.042A8.967 8.967 0 006 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 016 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 016-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0018 18a8.967 8.967 0 00-6 2.292m0-14.25v14.25",
-              },
-              {
-                id: "study",
-                label: "学习库",
-                d: "M12 14l9-5-9-5-9 5 9 5zm0 0l6.16-3.422A12.083 12.083 0 0112 21a12.08 12.08 0 01-6.16-10.422L12 14z",
+                id: "workspace",
+                label: "工作区",
+                d: "M4 6.5A2.5 2.5 0 016.5 4h3A2.5 2.5 0 0112 6.5v3A2.5 2.5 0 019.5 12h-3A2.5 2.5 0 014 9.5v-3zM14 6.5A2.5 2.5 0 0116.5 4h1A2.5 2.5 0 0120 6.5v1A2.5 2.5 0 0117.5 10h-1A2.5 2.5 0 0114 7.5v-1zM4 16.5A2.5 2.5 0 016.5 14h1A2.5 2.5 0 0110 16.5v1A2.5 2.5 0 017.5 20h-1A2.5 2.5 0 014 17.5v-1zM14 15.5a2.5 2.5 0 012.5-2.5h1a2.5 2.5 0 012.5 2.5v3a2.5 2.5 0 01-2.5 2.5h-1a2.5 2.5 0 01-2.5-2.5v-3z",
               },
               {
                 id: "settings",
@@ -6533,13 +6604,38 @@ export function AIChat({
       {desktopSidebar}
       <div className="relative z-[var(--z-sticky)] flex min-h-0 min-w-0 flex-1 flex-col">
         {chatBody}
-        {/* 全屏子页：知识库 / 学习库 / 设置（从顶栏下方开始，不遮侧边栏与顶栏） */}
+        {/* 会话导图浮层：默认收成角落入口，不占聊天主区域；按当前会话隔离 */}
+        {mainView === "chat" && (
+          <Suspense fallback={null}>
+            <LazySessionMindmapDock
+              pageId={pageId}
+              sessionId={activeId}
+              sessionTitle={sessions.find((s) => s.id === activeId)?.title || "新对话"}
+              messages={messages}
+              onAsk={askAgent}
+              onOpenWorkspace={() => setMainView("workspace")}
+            />
+          </Suspense>
+        )}
+        {/* 全屏子页：工作区 / 知识库 / 学习库 / 设置（从顶栏下方开始，不遮侧边栏与顶栏） */}
         {mainView !== "chat" && (
           <div
             className="view-enter absolute inset-x-0 bottom-0 z-[var(--z-dropdown)] overflow-hidden bg-surface"
             style={{ top: headerH }}
           >
-            {mainView === "study" ? (
+            {mainView === "workspace" ? (
+              <Suspense fallback={null}>
+                <LazyWorkspaceView
+                  pageId={pageId}
+                  sessionId={activeId}
+                  sessionTitle={sessions.find((s) => s.id === activeId)?.title || "新对话"}
+                  messages={messages}
+                  busy={loading}
+                  onAsk={askAgent}
+                  onOpenItem={handleOpenWorkspaceItem}
+                />
+              </Suspense>
+            ) : mainView === "study" ? (
               <Suspense fallback={null}>
                 <LazyStudyWorkspace
                   onAsk={(t) => {

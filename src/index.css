@@ -1,13 +1,13 @@
-/* Tone 组件层先声明 → 优先级低于 Tailwind utilities，
-   这样页面里可以用工具类微调 Tone 组件（高度、宽度、圆角）而不用堆 !important。 */
-@layer tone;
+/* Tone 组件层放在 Tailwind 的 components 层：
+   - 高于 base（preflight 的 button/textarea 归零不会把 Tone 按钮清成透明无内边距）
+   - 低于 utilities（页面仍可用工具类微调高度、宽度、圆角，无需 !important） */
 @import "tailwindcss";
 /* Tone UI v1.2 官方 base tokens（纯建筑中性 14 阶色梯 / 密度 / 圆角 / 动效） */
 @import "./styles/tone-tokens.css";
 /* Tone UI v1.2 官方组件配方（.tone-btn / .tone-card / .tone-input / .tone-dialog…） */
-@import "./styles/tone-components.css" layer(tone);
+@import "./styles/tone-components.css" layer(components);
 /* 官方变体在 Tailwind 侧声明，这里按同一套 data-* 契约落成 CSS */
-@import "./styles/tone-ui.css" layer(tone);
+@import "./styles/tone-ui.css" layer(components);
 
 @custom-variant dark (&:where(.dark, .dark *));
 
