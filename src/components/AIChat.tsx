@@ -209,6 +209,11 @@ import {
   subscribe,
 } from "../lib/live2dCore";
 import { subscribeAvatarEvents } from "../lib/avatarEvents";
+import {
+  bindChatCharacter,
+  rebindChatCharacter,
+  resolveChatCharacter,
+} from "../lib/character/chatBinding";
 /** 浏览器内置语音兼底：后端 TTS 不可用（如 502 / 网络被拦）时仍能出声。 */
 function stopBrowserSpeak() {
   try {
@@ -1204,6 +1209,8 @@ async function streamChat(
   turnNote = "",
   /** 思考过程回调：只用于展示层（不写入消息内容） */
   onReasoning?: (text: string) => void,
+  /** 当前会话绑定的角色（显式注入，避免只依赖界面显示名称） */
+  character?: { id: string; name: string; version: string },
 ) {
   // skill 模块化：按轮次上下文与开关「just-in-time」组装 system 提示词。
   // 每个功能一个独立 skill 段（搜索/知识库/View/人格/记忆/Live2D），只注入相关段，
@@ -1230,6 +1237,9 @@ async function streamChat(
     fastMode,
     l2dEnabled,
     ttsMode,
+    characterId: character?.id,
+    characterName: character?.name,
+    characterVersion: character?.version,
   });
   const t0 = performance.now();
   // 交互状态（如「用户选择了 D」）属于本轮系统级事实，追加在主 system 之后，
@@ -2313,6 +2323,8 @@ export function AIChat({
   const bottomRef = useRef<HTMLDivElement>(null);
   const msgListRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
+  /** 在途生成锁：send 的同步并发闸门（loading 是异步 state，挡不住快速连点） */
+  const sendLockRef = useRef<{ id: string; sessionId: string } | null>(null);
   /** shell side（产物详情「让 AI 继续」）绕过 memo 的 send 引用 */
   const sendRef = useRef<
     (text?: string, opts?: { retry?: boolean }) => void
@@ -2648,6 +2660,45 @@ export function AIChat({
       ? `你是「${name}」，是对话界面中显示的 Live2D 虚拟角色。请始终以「${name}」的身份与用户自然互动，保持角色感（详细的角色设定档案整理完成后会自动补充）。当用户问你是谁、你的名字或来历时，直接告诉用户你就是「${name}」，不要说自己是通用 AI 助手。`
       : "";
   }, [personaMode, lore, currentModel]);
+  const currentModelRef = useRef(currentModel);
+  currentModelRef.current = currentModel;
+  /** 正在把界面切换到「会话绑定角色」；期间暂停「界面 → 绑定」的反向同步，避免恢复被覆盖 */
+  const characterRestoreRef = useRef<string | null>(null);
+  // 会话切换 / 首次恢复：界面角色跟随会话绑定（失败则保持当前显示，请求仍以绑定为准）
+  useEffect(() => {
+    if (personaMode !== "role" || !l2dEnabled || !activeId) return;
+    const fallback = currentModelRef.current;
+    if (!fallback) return;
+    const bound = resolveChatCharacter(activeId, fallback);
+    if (!bound?.bound || !bound.model) return;
+    if (getState().modelName === bound.model) return;
+    characterRestoreRef.current = bound.model;
+    loadModel(bound.model)
+      .catch(() => {})
+      .finally(() => {
+        characterRestoreRef.current = null;
+      });
+  }, [activeId, l2dEnabled, personaMode]);
+  // 角色同源：界面角色变化（设置切换 / AI 自动选角 / 角色库切换）时同步写入当前会话绑定，
+  // 避免「界面是 B、会话绑定还是 A、提示词用 A 的设定」。
+  useEffect(() => {
+    if (personaMode !== "role" || !activeId || !currentModel) return;
+    if (characterRestoreRef.current) return;
+    const bound = resolveChatCharacter(activeId, currentModel);
+    if (bound?.bound && bound.model === currentModel) return;
+    if (bound?.bound) {
+      rebindChatCharacter(activeId, currentModel);
+      logContextDiagnostic("context.session.switch", {
+        conversationId: pageId,
+        sessionId: activeId,
+        reason: "character_changed",
+        from: bound.characterId,
+        model: currentModel,
+      });
+      return;
+    }
+    bindChatCharacter(activeId, currentModel);
+  }, [activeId, currentModel, pageId, personaMode]);
   /** 已尝试自动搜索过的模型（避免重复触发；角色切换并发时也不会被跳过） */
   const loreProcessedRef = useRef<Set<string>>(new Set());
   const effCfgRef = useRef(effCfg);
@@ -2707,6 +2758,18 @@ export function AIChat({
     [flushSessions],
   );
   useEffect(() => {
+    // 刷新/关闭页面/切到后台：立即落盘，避免 300ms 防抖窗口内的最后一条消息丢失
+    const flushOnHide = () => {
+      if (document.visibilityState === "hidden") flushSessions();
+    };
+    window.addEventListener("pagehide", flushSessions);
+    document.addEventListener("visibilitychange", flushOnHide);
+    return () => {
+      window.removeEventListener("pagehide", flushSessions);
+      document.removeEventListener("visibilitychange", flushOnHide);
+    };
+  }, [flushSessions]);
+  useEffect(() => {
     return () => {
       if (persistTimerRef.current) clearTimeout(persistTimerRef.current);
       try {
@@ -2726,12 +2789,12 @@ export function AIChat({
     [persistSessions],
   );
 
-  // 更新当前会话消息：用函数式 setState 避免异步流式回调里的旧闭包导致消息丢失
-  const updateActive = useCallback(
-    (mut: (msgs: Message[]) => Message[]) => {
+  // 按会话 id 写入消息：send 在发起时锁定会话，异步回调（流式/重试/工具）不会写错会话
+  const updateSession = useCallback(
+    (sessionId: string, mut: (msgs: Message[]) => Message[]) => {
       setSessions((prev) => {
         const next = prev.map((s) => {
-          if (s.id !== activeId) return s;
+          if (s.id !== sessionId) return s;
           const msgs = mut(s.messages);
           // 首次对话自动根据用户消息设置标题
           const title =
@@ -2744,7 +2807,15 @@ export function AIChat({
         return next;
       });
     },
-    [activeId, persistSessions],
+    [persistSessions],
+  );
+
+  // 更新当前会话消息：用函数式 setState 避免异步流式回调里的旧闭包导致消息丢失
+  const updateActive = useCallback(
+    (mut: (msgs: Message[]) => Message[]) => {
+      updateSession(activeId, mut);
+    },
+    [activeId, updateSession],
   );
 
   /** 打开设置页：错误块、状态栏等处的统一入口（设置已迁到侧边栏独立页面） */
@@ -2852,6 +2923,10 @@ export function AIChat({
       messages: [],
       createdAt: Date.now(),
     };
+    // 新会话立即绑定当前界面角色：避免首个请求只有「显示名称」没有角色标识
+    if (personaMode === "role" && currentModel) {
+      bindChatCharacter(s.id, currentModel);
+    }
     saveSessions([s, ...sessions]);
     setActiveId(s.id);
     setStick(true);
@@ -2869,15 +2944,29 @@ export function AIChat({
     setKbPickerOpen(false);
     setArtifacts([]);
     setActiveArtifactId(undefined);
-  }, [sessions, saveSessions]);
+  }, [sessions, saveSessions, personaMode, currentModel]);
 
-  const selectSession = useCallback((id: string) => {
-    setActiveId(id);
-    setStick(true);
-    setSidebarOpen(false);
-    setMainView("chat"); // 点击会话 → 无论当前在哪个全屏页都回到对话
-    setAgentOpen(false);
-  }, []);
+  const selectSession = useCallback(
+    (id: string) => {
+      // 在途请求仍属于发起它的会话（send 已锁定 sessionId），这里只记录一次切换事实，
+      // 便于排查「回复出现在新会话」类问题：正常情况下不会发生。
+      if (id !== activeId && sendLockRef.current) {
+        logContextDiagnostic("context.session.switch", {
+          conversationId: pageId,
+          from: sendLockRef.current.sessionId,
+          to: id,
+          inflight: true,
+        });
+      }
+      setActiveId(id);
+      // 角色同源：界面切换由 activeId 的恢复 effect 处理（见 characterRestoreRef），这里只记录
+      setStick(true);
+      setSidebarOpen(false);
+      setMainView("chat"); // 点击会话 → 无论当前在哪个全屏页都回到对话
+      setAgentOpen(false);
+    },
+    [activeId, pageId],
+  );
 
   const deleteSession = useCallback(
     (id: string) => {
@@ -3378,14 +3467,38 @@ export function AIChat({
         return;
       }
     }
-    // 失败消息只用于界面提示，不进入 AI 上下文；重试时也不重复插入用户消息
-    const history = messages.filter((m) => !m.error);
+    // 并发闸门：loading 是异步 state，快速连点/回车会在重渲染前再次进入 send，
+    // 两条请求会写进同一条助手消息（内容交错、顺序错乱）。这里用 ref 同步判重。
+    if (sendLockRef.current) {
+      logContextDiagnostic("context.send.blocked", {
+        conversationId: pageId,
+        sessionId: sendLockRef.current.sessionId,
+        reason: "in_flight",
+      });
+      return;
+    }
+    const sessionIdAtSend = activeId;
+    const sendLockId = newId("send");
+    sendLockRef.current = { id: sendLockId, sessionId: sessionIdAtSend };
+    /** 本轮所有消息写入都锁定在发起时的会话：切到别的会话也不会把回复写进新会话 */
+    const writeMessages = (mut: (msgs: Message[]) => Message[]) =>
+      updateSession(sessionIdAtSend, mut);
+    // 失败消息只用于界面提示，不进入 AI 上下文；重试时也不重复插入用户消息。
+    // 上下文以会话快照为准（React 闭包里的 messages 可能落后一帧：
+    // 快速连续发送/失败重试会漏掉最后一条助手回复，导致上下文缺一段）
+    const sessionSnapshot =
+      sessionsRef.current.find((s) => s.id === sessionIdAtSend)?.messages ??
+      messages;
+    const history = sessionSnapshot.filter((m) => !m.error);
     // 轮次标识：重试时复用原用户消息，普通发送生成新 messageId + turnId
     const previousUser = opts?.retry
       ? [...history].reverse().find((m) => m.role === "user")
       : undefined;
     const userMessageId = previousUser?.id || newId("msg");
-    const turn = createTurn(pageId, { userMessageId });
+    const turn = createTurn(pageId, {
+      userMessageId,
+      sessionId: sessionIdAtSend,
+    });
     const user: Message = {
       role: "user" as const,
       content: t,
@@ -3419,21 +3532,36 @@ export function AIChat({
         selectedOptionId: selectedChoice.id,
       });
     }
-    // 近期窗口：按条数与字符预算统一裁剪，保证「上一条助手消息 + 本轮输入」不被拆散
-    const recentContext = buildRecentMessages(allMsgs);
-    const recent = recentContext.messages;
-    if (import.meta.env.DEV) {
-      // 上下文可观测：定位「模型为什么不知道某件事」时查看裁剪与交互解析结果
-      console.debug("[context]", {
-        conversationId: pageId,
-        retry: !!opts?.retry,
-        ...recentContext.trace,
-        pendingChoice: applicableChoice?.sourceMessageId ?? null,
-        selectedOptionId: selectedChoice?.id ?? null,
-      });
-    }
+    // 角色身份单一来源：会话绑定优先；新会话/未绑定 → 用当前界面角色写入绑定，
+    // 保证「界面角色 = 会话绑定角色 = 发给模型的角色设定」在每次请求时同源。
+    const resolvedCharacter = resolveChatCharacter(sessionIdAtSend, currentModel);
+    const chatCharacter = resolvedCharacter?.bound
+      ? resolvedCharacter
+      : bindChatCharacter(sessionIdAtSend, currentModel) || resolvedCharacter;
+    // 绑定角色可能与本帧 UI 不同（例如角色工具刚切换过）：人格按绑定角色取，避免身份错配。
+    // degraded 角色没有可用模型 → 不套用界面上其他角色的档案，只保留身份绑定。
+    const boundLore =
+      chatCharacter && chatCharacter.hasModel && chatCharacter.model
+        ? loadLore(chatCharacter.model)
+        : null;
+    const loreForRequest =
+      personaMode !== "role"
+        ? lorePrompt
+        : chatCharacter?.bound && !chatCharacter.hasModel
+          ? ""
+          : boundLore
+            ? buildLorePrompt(boundLore)
+            : lorePrompt;
+    // 主对话上下文：近期窗口与早期摘要由同一份消息快照推导（不读缓存 → 刷新/重试/重发一致）。
+    // 两条通道使用同一套规则（角色交替、当前问题成对保留、早期内容确定性摘要），只是预算不同。
+    const fallbackContext = buildChatContext(
+      allMsgs,
+      CHAT_CONTEXT_BUDGET.fallback,
+    );
+    const agentContext = buildChatContext(allMsgs, CHAT_CONTEXT_BUDGET.native);
+    const recent = fallbackContext.messages;
+    const summary = fallbackContext.summary;
     const kbSaveIntent = detectKbSaveIntent(t);
-    let summary = "";
     // 用户明确要求保存时，给 AI 强调务必输出 [KB-SAVE:]，并兜底指令只追加到当前用户消息
     const kbInstr = kbSaveIntent
       ? `\n\n（用户明确要求把以上内容保存到知识库。请务必输出工具指令 [KB-SAVE:简短标题]完整内容[/KB-SAVE] 来保存，标题概括主题，内容是完整要点；不要只口头答应。如果你漏发，系统会自动保存。）`
@@ -3457,37 +3585,31 @@ export function AIChat({
             }
           : { role: m.role, content: m.content + suffix };
       });
-    if (allMsgs.length > 6)
-      summary = clamp(
-        allMsgs
-          .slice(0, allMsgs.length - 6)
-          .map(
-            (m, i) =>
-              `${m.role === "user" ? "问" : "答"}${i + 1}: ${m.content.slice(0, 60)}`,
-          )
-          .join("; "),
-        1500,
-      );
-    // 跨会话记忆：让新会话也知道其他会话里聊过什么（纯本地拼接，不额外调模型）
-    const crossMemoryText = buildCrossSessionDigest(sessions, activeId);
-    // 分层记忆：用户级长期记忆按相关性检索，仅注入命中的少量条目
+    // 分层记忆：只注入与当前问题相关的「用户本人陈述」的长期记忆。
+    // 不再拼接「其他会话的消息摘要」——切换/新建会话必须彻底隔离上下文。
     const memorySection = buildMemorySection(
       selectRelevantMemory(t, pageId),
     );
-    const memoryForPrompt = [crossMemoryText, memory, memorySection]
+    const memoryForPrompt = [memory, memorySection]
       .filter(Boolean)
       .join("\n\n");
-    // 角色模式下 memory 段会被跳过，因此跨会话记忆同时挂到 summary 段（必注入）
-    const summaryForPrompt = [summary, crossMemoryText]
-      .filter(Boolean)
-      .join("\n\n");
+    const summaryForPrompt = summary;
+    logContextDiagnostic("context.build", {
+      conversationId: pageId,
+      sessionId: sessionIdAtSend,
+      retry: !!opts?.retry,
+      fallback: fallbackContext.trace,
+      agent: agentContext.trace,
+      pendingChoice: applicableChoice?.sourceMessageId ?? null,
+      selectedOptionId: selectedChoice?.id ?? null,
+    });
     // 角色交互状态层：本轮开始（清理上一轮遗留的搜索/工具任务）
     interaction.source.beginTurn({ turnId: user.turnId });
-    if (!opts?.retry) updateActive((prev) => [...prev, user]);
+    if (!opts?.retry) writeMessages((prev) => [...prev, user]);
     setInput("");
     setKbAttachments([]);
     setLoading(true);
-    setGeneratingId(activeId);
+    setGeneratingId(sessionIdAtSend);
     // Live2D 预判：先按用户消息情绪做出反应（听到你开心/难过就相应表情）；中性时按消息类型随机回应
     if (l2dEnabled) {
       const reacted = detectEmotion(t);
@@ -3625,7 +3747,7 @@ export function AIChat({
         thinkRef.current.visible = false;
         setLiveThinking(false);
       }
-      updateActive((prev) => {
+      writeMessages((prev) => {
         const last = prev[prev.length - 1];
         return last && last.role === "assistant"
           ? [...prev.slice(0, -1), { ...last, content }]
@@ -3738,7 +3860,7 @@ export function AIChat({
         })
       : undefined;
     // 原生工具调用通道（pi-agent-core）：默认开启，模型不支持 tools 时自动回退旧 [TAG:] 通道
-    const msgIdx = opts?.retry ? history.length : messages.length + 1;
+    const msgIdx = opts?.retry ? history.length : sessionSnapshot.length + 1;
     // 能力缓存模块很小，但同样按需：关闭原生工具时不加载 Agent 相关 chunk
     let capability: typeof import("../lib/agent/capability") | null = null;
     if (agentNativeTools) {
@@ -3773,6 +3895,8 @@ export function AIChat({
     const shadowStats = { turns: 0, toolCalls: 0, tokens: 0 };
     /** P3：本次运行实际触发的收尾阶梯（由 runner 回传） */
     let runFinalize: RunAgentResult["finalize"];
+    /** 运行期上下文裁剪统计（只含计数） */
+    let runContextTrace: RunAgentResult["contextTrace"] | undefined;
     /** P3：深度迁移链与最终深度 */
     let runTransitions: RunAgentResult["transitions"];
     let runFinalDepth: string | undefined;
@@ -3788,9 +3912,9 @@ export function AIChat({
           import("../lib/agent/checkpoint"),
         ]);
         runnerApi = runner;
-        // 原生工具通道：把完整历史交给 pi-agent-core，由 contextMode 按预算裁剪，
-        // 不再只保留最近 6 条（旧逻辑会让 AI 忘掉前文）。
-        const injected = injectAttachments(allMsgs);
+        // 原生工具通道：完整历史交给 pi-agent-core，由 contextMode 按预算兜底裁剪；
+        // 这里已按 native 预算做过「窗口 + 早期摘要」，超长会话不会静默丢掉早期内容。
+        const injected = injectAttachments(agentContext.messages);
         const historyMsgs = injected.slice(0, -1).map((m) => ({
           role: m.role,
           content: m.content,
@@ -3800,7 +3924,7 @@ export function AIChat({
           knowledge: kbKnowledge,
           memory: memoryForPrompt,
           personaKnowledge,
-          summary: summaryForPrompt,
+          summary: agentContext.summary,
           web,
           viewArticle,
           viewIntro: viewIntroText,
@@ -3808,7 +3932,7 @@ export function AIChat({
           knowledgeFusion,
           notion,
           notionIntent,
-          lorePrompt,
+          lorePrompt: loreForRequest,
           systemPrompt: effCfg.systemPrompt,
           pureRole: personaMode === "role",
           webTools: true,
@@ -3819,6 +3943,9 @@ export function AIChat({
           ttsMode: ttsOn && (ttsSource === "backend" || !!loadTtsAudioUrl()),
           agentNative: true,
           artifactsBrief: formatArtifactsBrief(listArtifacts(pageId, activeId)),
+          characterId: chatCharacter?.characterId,
+          characterName: chatCharacter?.name,
+          characterVersion: chatCharacter?.personaVersion,
         });
         // Agent 与 Chat 共用同一份交互状态说明（如「用户选择了 D」），避免工具通道丢失该事实
         // 上一轮 Agent 若被中断/失败，checkpoint 里的已执行步骤会作为恢复说明注入，
@@ -3994,6 +4121,7 @@ export function AIChat({
         runFinalize = res.finalize;
         runTransitions = res.transitions;
         runFinalDepth = res.depth;
+        runContextTrace = res.contextTrace;
         // 记录运行结果；模型不支持 tools 时本轮回退旧通道，交由后续逻辑收尾
         if (!res.toolsUnsupported) {
           checkpointApi.finishCheckpoint(
@@ -4043,7 +4171,7 @@ export function AIChat({
           personaKnowledge,
           !isDeepRun,
           isQuickRun,
-          lorePrompt,
+          loreForRequest,
           personaMode === "role",
           l2dEnabled,
           ttsOn && (ttsSource === "backend" || !!loadTtsAudioUrl()),
@@ -4053,6 +4181,13 @@ export function AIChat({
           notionIntent,
           choiceNote,
           onThinkingDelta,
+          chatCharacter
+            ? {
+                id: chatCharacter.characterId,
+                name: chatCharacter.name,
+                version: chatCharacter.personaVersion,
+              }
+            : undefined,
         );
         reply = result.content;
       }
@@ -4078,6 +4213,20 @@ export function AIChat({
       }
     } finally {
       if (abortRef.current === ctrl) abortRef.current = null;
+      // 释放并发闸门：只释放本轮自己持有的锁，避免误清后续请求
+      if (sendLockRef.current?.id === sendLockId) sendLockRef.current = null;
+      // 角色工具可能在本轮切换了会话角色：把界面同步到会话绑定，
+      // 保证下一轮「界面角色 = 会话绑定 = 发给模型的设定」；失败则保持当前显示。
+      if (l2dEnabled && personaMode === "role") {
+        const bound = resolveChatCharacter(sessionIdAtSend, currentModel);
+        if (
+          bound?.bound &&
+          bound.model &&
+          bound.model !== getState().modelName
+        ) {
+          loadModel(bound.model).catch(() => {});
+        }
+      }
       endStreaming();
       setLoading(false);
       setGeneratingId(null);
@@ -4107,7 +4256,7 @@ export function AIChat({
     }
     resetThinking();
     const assistantTurnId = previousUser?.turnId || turn.turnId;
-    updateActive((prev) => {
+    writeMessages((prev) => {
       const last = prev[prev.length - 1];
       const patch = failed
         ? { error: true as const, errorKind }
@@ -4157,7 +4306,15 @@ export function AIChat({
       runId: agentRunId || undefined,
       failed,
       contextTrace: {
-        ...recentContext.trace,
+        ...fallbackContext.trace,
+        agentKept: agentContext.trace.kept,
+        agentDropped: agentContext.trace.dropped,
+        agentSummaryChars: agentContext.trace.summaryChars,
+        agentTruncated: agentContext.trace.truncated,
+        runRequests: runContextTrace?.requests ?? 0,
+        runTrims: runContextTrace?.trims ?? 0,
+        runDroppedMessages: runContextTrace?.droppedMessages ?? 0,
+        runDroppedChars: runContextTrace?.droppedChars ?? 0,
         ...toContextTrace(shadowTrace),
         ...toPolicyTrace({
           policy: executionPolicy,
@@ -4248,7 +4405,7 @@ export function AIChat({
     };
     // 浏览 Agent 接管：让对话回复自然——AI 已给简短回复则保留；长篇则取其开头自然引语
     const setBrowseNote = (q: string) => {
-      updateActive((prev) => {
+      writeMessages((prev) => {
         let lastAsstIdx = -1;
         for (let i = prev.length - 1; i >= 0; i--) {
           if (prev[i].role === "assistant") {
@@ -4346,14 +4503,14 @@ export function AIChat({
             // + 存入记忆（后续对话引用省 token）
             if (r.article.trim()) {
               const persona =
-                lorePrompt || effCfgRef.current.systemPrompt || "";
+                loreForRequest || effCfgRef.current.systemPrompt || "";
               deriveViewIntro(effCfgRef.current, q, r.article, persona)
                 .then((intro) => {
                   if (!intro) return;
                   saveViewIntro(activeId, q, intro);
                   setViewIntro(intro);
                   // 简介就是角色本人的话，直接作为一条 assistant 消息追加
-                  updateActive((prev) => [
+                  writeMessages((prev) => [
                     ...prev,
                     { role: "assistant" as const, content: intro },
                   ]);
@@ -4468,7 +4625,7 @@ export function AIChat({
               personaKnowledge,
               !isDeepRun,
               false,
-              lorePrompt,
+              loreForRequest,
               personaMode === "role",
               l2dEnabled,
               ttsOn && (ttsSource === "backend" || !!loadTtsAudioUrl()),
@@ -4477,6 +4634,14 @@ export function AIChat({
               notion,
               notionIntent,
               choiceNote,
+              undefined,
+              chatCharacter
+                ? {
+                    id: chatCharacter.characterId,
+                    name: chatCharacter.name,
+                    version: chatCharacter.personaVersion,
+                  }
+                : undefined,
             );
             newReply = result.content;
             upsertAssistant(newReply);
@@ -4559,7 +4724,7 @@ export function AIChat({
       } else if (!isDeepRun && vc) {
         // Auto：彻底禁止 AI 调用 View 生成详细文章（慢、质量差）——[VIEW:] 一律作为普通文本
         // 回复展示（不写缓存、不开面板、不二次搜索）。完整文章生成仅限 Deep 模式。
-        updateActive((prev) => {
+        writeMessages((prev) => {
           for (let i = prev.length - 1; i >= 0; i--) {
             if (prev[i].role === "assistant") {
               return prev.map((m, j) => (j === i ? { ...m, content: vc } : m));
@@ -4662,7 +4827,7 @@ export function AIChat({
       ]);
       // 在 AI 回复末尾补一句已保存确认（用户能明确知道存进去了）
       const confirm = `\n\n（已自动保存到知识库「${kbSaveIntent.title}」，可在 Agent 面板「知识库」查看）`;
-      updateActive((prev) => {
+      writeMessages((prev) => {
         for (let i = prev.length - 1; i >= 0; i--) {
           if (prev[i].role === "assistant") {
             return prev.map((m, j) =>

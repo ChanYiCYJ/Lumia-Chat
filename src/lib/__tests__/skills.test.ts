@@ -31,13 +31,18 @@ describe("skills · assembleSystem 段注入", () => {
     expect(s).toContain("[表情:开心]"); // Live2D 指令照常可附
   });
 
-  it("人格：lorePrompt 优先于 systemPrompt，且无多余分隔符开头", () => {
+  it("人格：lorePrompt 优先于 systemPrompt，前面带回复规范与身份边界", () => {
     const s = sys({
       lorePrompt: "你是「户山 香澄」。",
       systemPrompt: "你是通用助手",
     });
-    expect(s.startsWith("你是「户山 香澄」。")).toBe(true);
+    expect(s).toContain("你是「户山 香澄」。");
     expect(s).not.toContain("你是通用助手");
+    // 回复规范（输出边界）在人格设定之前，身份/内部信息约束优先
+    expect(s.indexOf("【回复规范】")).toBeGreaterThanOrEqual(0);
+    expect(s.indexOf("你是「户山 香澄」。")).toBeGreaterThan(
+      s.indexOf("【回复规范】"),
+    );
   });
 
   it("知识库在最前，且按 6000 截断", () => {
@@ -57,17 +62,18 @@ describe("skills · assembleSystem 段注入", () => {
       pureRole: true,
     });
     expect(s).toContain("你是角色");
-    expect(s).not.toContain("跨会话累积的记忆");
-    expect(s).not.toContain("auto-knowledge 人格笔记");
+    expect(s).not.toContain("关于「用户本人」的长期记忆");
+    expect(s).not.toContain("auto-knowledge 用户笔记");
   });
 
-  it("非 pureRole：注入记忆 + 人格笔记", () => {
+  it("非 pureRole：注入记忆 + 人格笔记（明确标注属于用户，不是角色设定）", () => {
     const s = sys({
       memory: "用户喜欢柚子社",
       personaKnowledge: "偏爱日常番",
     });
-    expect(s).toContain("跨会话累积的记忆");
-    expect(s).toContain("auto-knowledge 人格笔记");
+    expect(s).toContain("关于「用户本人」的长期记忆");
+    expect(s).toContain("auto-knowledge 用户笔记");
+    expect(s).toContain("不是你的经历");
   });
 
   it("Live2D 关闭：不注入表情/动作指令段（省 token）", () => {
@@ -234,7 +240,7 @@ describe("skills · 上下文段 clamp 上限", () => {
     });
     const idxKnowledge = s.indexOf("【重要】你必须优先基于以下用户知识库回答");
     const idxPersona = s.indexOf("人格内容");
-    const idxMemory = s.indexOf("跨会话累积的记忆");
+    const idxMemory = s.indexOf("关于「用户本人」的长期记忆");
     const idxSummary = s.indexOf("对话上下文摘要");
     const idxWeb = s.indexOf("以下是来自网络的最新搜索结果");
     const idxView = s.indexOf("【当前浏览文章】以下是 View 面板");

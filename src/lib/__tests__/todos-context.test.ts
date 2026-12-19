@@ -86,7 +86,7 @@ describe("context-mode", () => {
     expect(fitMessages(list, 1000)).toBe(list);
   });
 
-  it("超预算时从早期裁剪，保留 system 与最近消息 + 标记", () => {
+  it("超预算时从早期裁剪，保留 system 与最近消息 + 摘要标记", () => {
     const list = [
       msg("system", "S"),
       msg("user", "u1" + "x".repeat(500)),
@@ -100,19 +100,83 @@ describe("context-mode", () => {
     expect(out[1].role).toBe("system");
     expect(String(out[1].content)).toContain("上下文裁剪");
     expect(out.at(-1)?.content).toBe("a2");
-    // 最早的消息被丢弃
+    // 最早的消息被丢弃，但内容要点进入摘要（不是静默丢弃）
     expect(out.some((m) => String(m.content).startsWith("u1"))).toBe(false);
+    expect(String(out[1].content)).toContain("问：u1");
   });
 
-  it("tool 消息不会被裁掉（保持配对）", () => {
+  it("中途注入的 system 指令（如收尾提示）一定保留", () => {
+    const list = [
+      msg("system", "主提示词"),
+      msg("user", "u" + "x".repeat(400)),
+      msg("assistant", "a" + "x".repeat(400)),
+      msg("system", "【收尾】请直接给出最终回答"),
+      msg("user", "当前问题"),
+    ];
+    const out = fitMessages(list, 500);
+    const systems = out.filter((m) => m.role === "system");
+    expect(systems.some((m) => m.content === "主提示词")).toBe(true);
+    expect(
+      systems.some((m) => String(m.content).startsWith("【收尾】")),
+    ).toBe(true);
+    expect(out.at(-1)?.content).toBe("当前问题");
+  });
+
+  it("toolResult 与发起它的 assistant 同生共死；孤儿 toolResult 被丢弃", () => {
     const list = [
       msg("system", "S"),
-      msg("tool", "t".repeat(400)),
-      msg("user", "u" + "x".repeat(400)),
-      msg("assistant", "a"),
+      // 早期的完整工具单元：超预算后应整体丢弃（含 toolResult）
+      msg("assistant", "调用工具" + "x".repeat(400)),
+      msg("toolResult", "工具结果" + "y".repeat(400)),
+      // 孤儿 toolResult：没有对应 tool_call，provider 会拒绝
+      msg("toolResult", "孤儿结果"),
+      msg("user", "当前问题"),
     ];
-    const out = fitMessages(list, 300);
-    expect(out.some((m) => m.role === "tool")).toBe(true);
+    const out = fitMessages(list, 500);
+    const roles = out.map((m) => m.role);
+    // 最近一段保留：当前问题
+    expect(out.at(-1)?.content).toBe("当前问题");
+    // 没有任何 toolResult 缺少同单元的 assistant
+    out.forEach((m, index) => {
+      if (m.role !== "toolResult") return;
+      expect(out[index - 1]?.role).toBe("assistant");
+    });
+    // 早期单元整体被裁 + 摘要里说明工具结果已省略
+    expect(roles).not.toContain("toolResult");
+    const marker = out.find(
+      (m) => m.role === "system" && String(m.content).includes("上下文裁剪"),
+    );
+    expect(String(marker?.content)).toContain("工具结果已省略");
+  });
+
+  it("保留完整的 assistant + toolResult 单元（最近一段）", () => {
+    const list = [
+      msg("system", "S"),
+      msg("user", "u".repeat(300)),
+      msg("assistant", "调用工具"),
+      msg("toolResult", "结果".repeat(100)),
+    ];
+    const out = fitMessages(list, 400);
+    expect(out.at(-1)?.role).toBe("toolResult");
+    expect(out.at(-2)?.role).toBe("assistant");
+  });
+
+  it("通过 trace 回传裁剪计数（供日志/轮次记录）", () => {
+    const list = [
+      msg("system", "S"),
+      msg("user", "u" + "x".repeat(600)),
+      msg("assistant", "a" + "x".repeat(600)),
+      msg("user", "当前问题"),
+    ];
+    let trace: { dropped: number; truncated: boolean; kept: number } | null =
+      null;
+    fitMessages(list, 300, Date.now(), (result) => {
+      trace = result;
+    });
+    expect(trace).not.toBeNull();
+    expect(trace!.truncated).toBe(true);
+    expect(trace!.dropped).toBe(2);
+    expect(trace!.kept).toBeGreaterThanOrEqual(2);
   });
 
   it("token 估算与字符统计", () => {

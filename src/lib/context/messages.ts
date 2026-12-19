@@ -223,7 +223,6 @@ export function buildChatContext<T extends ContextMessageLike>(
   const summary = dropped.length
     ? buildChatSummary(dropped, maxSummaryChars)
     : "";
-  const totalChars = normalized.reduce((sum, m) => sum + m.content.length, 0);
 
   return {
     messages: picked,
@@ -242,9 +241,4 @@ export function buildChatContext<T extends ContextMessageLike>(
       endsWithUser: picked[picked.length - 1]?.role === "user",
     },
   };
-}
-
-/** 上下文总规模（含摘要），用于日志/诊断 */
-export function contextChars(result: ChatContextResult<unknown>): number {
-  return result.trace.keptChars + result.summary.length;
 }

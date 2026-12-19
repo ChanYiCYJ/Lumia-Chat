@@ -71,7 +71,7 @@ export function messagesChars(messages: ContextMessage[]): number {
 }
 
 /** 提取消息正文（toolResult / assistant 的 content 是内容块数组） */
-export function messageText(content: unknown): string {
+function messageText(content: unknown): string {
   if (typeof content === "string") return content;
   if (Array.isArray(content)) {
     return content
