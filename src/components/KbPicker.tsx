@@ -11,6 +11,7 @@ import {
 import { createPortal } from "react-dom";
 import { NotionIcon } from "./ui";
 import { loadKbEntries, buildKbTreeRows } from "../lib/kb";
+import { ToneButton, ToneEmptyState, ToneInput, ToneListRow, cx } from "./tone";
 
 export interface KbNote {
   id: string;
@@ -39,6 +40,7 @@ function useMobileSheet(): boolean {
   return mobile;
 }
 
+/** 单行：按钮语义 + Tone 列表行外观（选中态 = 已加入待发送） */
 const KbRow = memo(function KbRow({
   note,
   checked,
@@ -55,46 +57,53 @@ const KbRow = memo(function KbRow({
       type="button"
       aria-pressed={checked}
       onClick={() => onPick(note)}
-      style={{ paddingLeft: 12 + depth * 16 }}
-      className={
-        "flex min-h-11 w-full items-center gap-3 rounded-control px-3 py-2.5 text-left transition-colors duration-[var(--dur-quick)] md:min-h-9 md:py-2 " +
-        (checked ? "bg-accent/8" : "hover:bg-[var(--tone-bg-hover)]/70")
-      }
+      className="block w-full cursor-pointer text-left"
     >
-      <span
-        className={
-          "grid h-[18px] w-[18px] shrink-0 place-items-center rounded-[6px] border transition " +
-          (checked
-            ? "border-accent bg-accent text-on-brand"
-            : "border-line-strong bg-transparent text-transparent")
-        }
+      <ToneListRow
+        selected={checked}
+        className={cx(
+          "min-h-9 gap-2.5 transition-colors duration-[var(--dur-quick)]",
+          !checked && "hover:bg-[var(--tone-bg-hover)]",
+        )}
+        style={{ paddingLeft: 8 + depth * 16, paddingTop: 4, paddingBottom: 4 }}
       >
-        <svg
-          className="h-3 w-3"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="3"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            d="M5 13l4 4L19 7"
-          />
-        </svg>
-      </span>
-      {note.notionId && (
-        <NotionIcon className="h-3.5 w-3.5 shrink-0 text-fg-faint" />
-      )}
-      <span
-        className={
-          "min-w-0 flex-1 truncate text-sub md:text-sub " +
-          (checked ? "font-medium text-fg" : "text-fg-muted")
-        }
-        title={note.title}
-      >
-        {note.title}
-      </span>
+        <span className="flex min-w-0 items-center gap-2">
+          <span
+            className={cx(
+              "grid h-[18px] w-[18px] shrink-0 place-items-center rounded-sm border transition",
+              checked
+                ? "border-brand bg-brand text-on-brand"
+                : "border-line-strong text-transparent",
+            )}
+          >
+            <svg
+              className="h-3 w-3"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="3"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M5 13l4 4L19 7"
+              />
+            </svg>
+          </span>
+          {note.notionId && (
+            <NotionIcon className="h-3.5 w-3.5 shrink-0 text-fg-faint" />
+          )}
+          <span
+            className={cx(
+              "min-w-0 truncate text-sub",
+              checked ? "font-medium text-fg" : "text-fg-muted",
+            )}
+            title={note.title}
+          >
+            {note.title}
+          </span>
+        </span>
+      </ToneListRow>
     </button>
   );
 });
@@ -353,7 +362,7 @@ export function KbPicker({
             <div className="mx-auto mb-2 h-1 w-9 rounded-full bg-line-strong/80" />
           )}
           <div className="flex h-9 items-center gap-2">
-            <h2 className="min-w-0 flex-1 text-body font-semibold tracking-[-0.01em] text-fg">
+            <h2 className="min-w-0 flex-1 truncate text-body font-semibold tracking-[-0.01em] text-fg">
               知识库
               <span className="ml-2 text-meta font-normal text-fg-muted">
                 已选 {selected.length}
@@ -364,60 +373,49 @@ export function KbPicker({
 
         {/* 搜索固定在列表外，列表滚动时不会消失 */}
         <div className="shrink-0 px-4 pb-2 md:px-3">
-          <div className="flex h-10 items-center gap-2 rounded-control border border-line bg-surface px-3 transition focus-within:ring-1 focus-within:ring-line-strong md:h-9">
-            <svg
-              className="h-4 w-4 shrink-0 text-fg-muted"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-            >
-              <circle cx="11" cy="11" r="7" />
-              <path strokeLinecap="round" d="M20 20l-3.5-3.5" />
-            </svg>
-            <input
-              value={query}
-              onChange={(event) => {
-                setQuery(event.target.value);
-                setShowAll(false);
-              }}
-              placeholder="搜索条目"
-              aria-label="搜索知识库条目"
-              className="min-w-0 flex-1 bg-transparent text-sub text-fg outline-none placeholder:text-fg-faint"
-            />
-            {query && (
-              <button
-                type="button"
-                onClick={() => setQuery("")}
-                aria-label="清空搜索"
-                className="grid h-6 w-6 shrink-0 cursor-pointer place-content-center rounded-full text-fg-muted transition hover:bg-line/60 hover:text-fg"
+          <ToneInput
+            value={query}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setShowAll(false);
+            }}
+            onClear={() => {
+              setQuery("");
+              setShowAll(false);
+            }}
+            placeholder="搜索条目"
+            aria-label="搜索知识库条目"
+            leadingIcon={
+              <svg
+                className="h-3.5 w-3.5"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
               >
-                <svg
-                  className="h-3.5 w-3.5"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                >
-                  <path strokeLinecap="round" d="M6 18L18 6M6 6l12 12" />
-                </svg>
-              </button>
-            )}
-          </div>
+                <circle cx="11" cy="11" r="7" />
+                <path strokeLinecap="round" d="M20 20l-3.5-3.5" />
+              </svg>
+            }
+          />
         </div>
 
         {/* 唯一滚动区域：固定头部/搜索/底部，列表独立滚动 */}
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-1 md:px-2">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pb-1">
           {notes.length === 0 ? (
-            <p className="px-6 py-10 text-center text-sub text-fg-muted">
-              暂无条目
-            </p>
+            <ToneEmptyState
+              compact
+              title="暂无条目"
+              description="先在知识库新建页面，再回来选择。"
+            />
           ) : displayRows.length === 0 ? (
-            <p className="px-6 py-10 text-center text-sub text-fg-muted">
-              未找到匹配条目
-            </p>
+            <ToneEmptyState
+              compact
+              title="未找到匹配条目"
+              description="换个关键词试试。"
+            />
           ) : (
-            <div className="space-y-0.5">
+            <div className="flex flex-col gap-0.5">
               {visibleRows.map(({ note, depth }) => (
                 <KbRow
                   key={note.id}
@@ -430,19 +428,20 @@ export function KbPicker({
             </div>
           )}
           {displayRows.length > MAX_VISIBLE && !showAll && (
-            <button
-              type="button"
+            <ToneButton
+              variant="ghost"
+              size="sm"
+              className="mt-1 w-full"
               onClick={() => setShowAll(true)}
-              className="mt-1 w-full cursor-pointer rounded-control py-2.5 text-meta text-fg-muted transition hover:bg-[var(--tone-bg-hover)] hover:text-fg"
             >
               展开全部 {displayRows.length} 条
-            </button>
+            </ToneButton>
           )}
         </div>
 
         {/* 底部操作固定；包含 iPhone Home Indicator 安全区 */}
         <div
-          className="flex shrink-0 items-center gap-3 border-t border-line/50 px-4 pt-3 md:px-3"
+          className="flex shrink-0 items-center gap-2 border-t border-line/60 px-4 pt-3 md:px-3"
           style={{
             paddingBottom: isMobile
               ? "max(12px, env(safe-area-inset-bottom))"
@@ -452,13 +451,12 @@ export function KbPicker({
           <span className="min-w-0 flex-1 truncate text-meta text-fg-muted">
             {selected.length ? `已选择 ${selected.length} 个条目` : "尚未选择条目"}
           </span>
-          <button
-            type="button"
-            onClick={requestClose}
-            className="h-9 shrink-0 cursor-pointer rounded-control bg-brand px-5 text-sub font-medium text-on-brand transition hover:opacity-90 active:scale-[0.98]"
-          >
+          <ToneButton variant="secondary" size="sm" onClick={requestClose}>
+            取消
+          </ToneButton>
+          <ToneButton variant="primary" size="sm" onClick={requestClose}>
             完成
-          </button>
+          </ToneButton>
         </div>
       </section>
     </>,

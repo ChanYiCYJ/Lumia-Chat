@@ -1,6 +1,13 @@
+/* Tone 组件层先声明 → 优先级低于 Tailwind utilities，
+   这样页面里可以用工具类微调 Tone 组件（高度、宽度、圆角）而不用堆 !important。 */
+@layer tone;
 @import "tailwindcss";
 /* Tone UI v1.2 官方 base tokens（纯建筑中性 14 阶色梯 / 密度 / 圆角 / 动效） */
 @import "./styles/tone-tokens.css";
+/* Tone UI v1.2 官方组件配方（.tone-btn / .tone-card / .tone-input / .tone-dialog…） */
+@import "./styles/tone-components.css" layer(tone);
+/* 官方变体在 Tailwind 侧声明，这里按同一套 data-* 契约落成 CSS */
+@import "./styles/tone-ui.css" layer(tone);
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -429,8 +436,8 @@ html {
   border-radius: 1rem !important;
 }
 .dark .lobe-editor {
-  background-color: rgb(17 24 39) !important;
-  color: rgb(209 213 219) !important;
+  background-color: var(--tone-bg-card) !important;
+  color: var(--tone-ink-secondary) !important;
 }
 
 body {
@@ -563,7 +570,7 @@ body {
   }
 }
 .markdown-body strong {
-  font-weight: 700;
+  font-weight: 600;
   color: var(--color-fg);
 }
 .markdown-body blockquote {
@@ -836,7 +843,7 @@ body {
   content: "▸";
   display: inline-block;
   color: var(--color-fg-faint);
-  font-size: 11px;
+  font-size: 12px;
   transform: translateY(0.5px);
   transition: transform var(--dur-quick) var(--ease-soft);
 }
@@ -1244,11 +1251,11 @@ body {
 /* 标题字号与面板正文协调 */
 .kimo-block-editor .bn-editor h1 {
   font-size: 1.4rem;
-  font-weight: 700;
+  font-weight: 600;
 }
 .kimo-block-editor .bn-editor h2 {
   font-size: 1.2rem;
-  font-weight: 700;
+  font-weight: 600;
 }
 .kimo-block-editor .bn-editor h3 {
   font-size: 1.05rem;

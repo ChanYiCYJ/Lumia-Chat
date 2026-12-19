@@ -66,7 +66,7 @@ export function CharacterAvatar({
         draggable={false}
         data-character-avatar="image"
         onError={() => setBroken(true)}
-        className={`h-full w-full ${fit === "contain" ? "object-contain" : "object-cover"} ${imageClassName}`}
+        className={`h-full w-full select-none ${fit === "contain" ? "object-contain" : "object-cover"} ${imageClassName}`}
       />
     );
   }
@@ -76,7 +76,7 @@ export function CharacterAvatar({
     <span
       aria-hidden="true"
       data-character-avatar="placeholder"
-      className={`relative block h-full w-full overflow-hidden ${className}`}
+      className={`relative block h-full w-full overflow-hidden rounded-[inherit] ${className}`}
       style={{ backgroundColor: tint.bg }}
     >
       <svg

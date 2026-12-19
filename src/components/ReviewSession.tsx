@@ -3,31 +3,36 @@
  * ------------------------------------------------------------------
  * 状态以服务端（本地 SRS 存储）为准：评分同步落库，卡片队列只是本次会话的快照。
  * 因此刷新/退出后重新进入即可从「今日到期」继续，不需要额外的会话状态。
+ * 视觉：一屏聚焦 —— 细进度条 + 主卡承载问题/答案 + 四档评分。
  */
 import { useEffect, useRef, useState } from "react";
 import { gradeCard, intervalLabel } from "../lib/srs";
 import { emitAvatarEvent } from "../lib/avatarEvents";
 import type { Grade, StudyCard } from "../lib/srs";
+import { ToneBadge, ToneButton, ToneCard, ToneEmptyState } from "./tone";
 
-const GRADES: { grade: Grade; label: string; cls: string }[] = [
-  { grade: "again", label: "忘记", cls: "text-danger hover:bg-danger/10" },
-  { grade: "hard", label: "模糊", cls: "text-warning-strong hover:bg-[var(--tone-warning-soft)]" },
-  {
-    grade: "good",
-    label: "记住",
-    cls: "text-success-strong hover:bg-[var(--tone-success-soft)]",
-  },
-  { grade: "easy", label: "简单", cls: "text-fg-muted hover:bg-[var(--tone-bg-hover)]" },
+const GRADES: {
+  grade: Grade;
+  label: string;
+  variant: "destructive" | "secondary" | "primary";
+}[] = [
+  { grade: "again", label: "忘记", variant: "destructive" },
+  { grade: "hard", label: "模糊", variant: "secondary" },
+  { grade: "good", label: "记住", variant: "primary" },
+  { grade: "easy", label: "简单", variant: "secondary" },
 ];
 
 export function ReviewSession({
   cards,
   onExit,
+  embedded = false,
 }: {
   /** 本轮队列快照（进入时从到期卡片取，评分不改队列） */
   cards: StudyCard[];
   /** 结束本轮（独立复习页用于回到牌组列表；对话里不传） */
   onExit?: () => void;
+  /** 嵌在别的卡片里时不再套主卡（避免卡片套卡片） */
+  embedded?: boolean;
 }) {
   const [queue, setQueue] = useState(cards);
   const [revealed, setRevealed] = useState(false);
@@ -43,23 +48,28 @@ export function ReviewSession({
   }, [cards.length]);
 
   if (!cards.length) {
-    return <p className="text-xs text-fg-muted">还没有复习卡。</p>;
+    return (
+      <ToneEmptyState
+        compact
+        title="还没有复习卡"
+        description="先在对话里生成几张卡片，再回来复习。"
+      />
+    );
   }
   if (!card) {
     return (
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-xs leading-relaxed text-fg-muted">
-          本轮完成 {cards.length} 张，已按评分排进复习队列。
-        </p>
-        {onExit && (
-          <button
-            onClick={onExit}
-            className="shrink-0 cursor-pointer text-xs text-fg-muted underline underline-offset-2 transition hover:text-fg"
-          >
-            返回
-          </button>
-        )}
-      </div>
+      <ToneEmptyState
+        compact
+        title={`本轮完成 ${cards.length} 张`}
+        description="已按评分排进复习队列，下次到期会自动出现。"
+        actions={
+          onExit ? (
+            <ToneButton variant="primary" size="sm" onClick={onExit}>
+              返回
+            </ToneButton>
+          ) : undefined
+        }
+      />
     );
   }
 
@@ -89,64 +99,97 @@ export function ReviewSession({
     if (!rest.length) emitAvatarEvent("review-done");
   };
 
-  return (
-    <div>
-      <div className="flex items-center justify-between text-xs tabular-nums text-fg-muted">
-        <span>
-          {done + 1} / {cards.length}
-        </span>
-        <span className="flex items-center gap-2">
-          <span>
-            复习 {card.reps} 次{card.lapses ? ` · 遗忘 ${card.lapses}` : ""}
-          </span>
-          {onExit && (
-            <button
-              onClick={onExit}
-              className="cursor-pointer underline-offset-2 transition hover:text-fg hover:underline"
-            >
-              结束
-            </button>
-          )}
-        </span>
-      </div>
-      <div className="mt-1.5 rounded-control border border-line bg-surface px-3 py-2.5">
-        <p className="text-sub font-medium leading-relaxed whitespace-pre-wrap text-fg">
-          {card.front}
-        </p>
-        {revealed ? (
-          <p className="mt-2 border-t border-line/60 pt-2 text-meta leading-relaxed whitespace-pre-wrap text-fg-muted">
+  const pos = Math.min(done + 1, cards.length);
+  const pct = Math.round((done / cards.length) * 100);
+
+  const body = (
+    <>
+      <p className="text-meta text-fg-faint">问题</p>
+      <p className="mt-1.5 text-body font-semibold leading-relaxed break-words whitespace-pre-wrap text-fg">
+        {card.front}
+      </p>
+      {revealed ? (
+        <div className="mt-3 border-t border-line/60 pt-3">
+          <p className="text-meta text-fg-faint">答案</p>
+          <p className="mt-1.5 text-sub leading-relaxed break-words whitespace-pre-wrap text-fg-muted">
             {card.back}
           </p>
-        ) : (
-          <button
-            onClick={() => setRevealed(true)}
-            className="mt-2 cursor-pointer text-xs text-fg-muted underline-offset-2 transition hover:text-fg hover:underline"
-          >
-            显示答案
-          </button>
+        </div>
+      ) : (
+        <ToneButton
+          variant="secondary"
+          className="mt-3 w-full"
+          onClick={() => setRevealed(true)}
+        >
+          显示答案
+        </ToneButton>
+      )}
+      <p className="mt-3 text-meta tabular-nums text-fg-faint">
+        复习 {card.reps} 次
+        {card.lapses ? ` · 遗忘 ${card.lapses}` : ""}
+      </p>
+    </>
+  );
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex items-center gap-2.5">
+        <ToneBadge tone="accent">
+          {pos} / {cards.length}
+        </ToneBadge>
+        <div
+          className="h-1 min-w-0 flex-1 overflow-hidden rounded-full bg-sunken"
+          role="progressbar"
+          aria-label="本轮复习进度"
+          aria-valuemin={0}
+          aria-valuemax={cards.length}
+          aria-valuenow={done}
+        >
+          <div
+            className="h-full rounded-full bg-brand transition-[width] duration-300"
+            style={{ width: `${pct}%` }}
+          />
+        </div>
+        {onExit && (
+          <ToneButton variant="ghost" size="xs" onClick={onExit}>
+            结束
+          </ToneButton>
         )}
       </div>
+
+      {embedded ? (
+        <div>{body}</div>
+      ) : (
+        <ToneCard className="p-4 sm:p-5">{body}</ToneCard>
+      )}
+
       {revealed && (
-        <div className="mt-1.5 grid grid-cols-4 gap-1">
+        <div
+          className="grid grid-cols-2 gap-2 sm:grid-cols-4"
+          role="group"
+          aria-label="评分"
+        >
           {GRADES.map((g) => (
-            <button
+            <ToneButton
               key={g.grade}
+              variant={g.variant}
+              size="md"
               onClick={() => grade(g.grade)}
-              className={
-                "cursor-pointer rounded-[6px] border border-line px-1 py-1.5 text-center transition " +
-                g.cls
-              }
+              className="h-auto py-2"
             >
-              <span className="block text-xs font-medium">{g.label}</span>
-              <span className="block text-xs tabular-nums opacity-70">
-                {intervalLabel(card, g.grade)}
+              <span className="flex flex-col items-center gap-0.5 leading-tight">
+                <span className="text-sub font-semibold">{g.label}</span>
+                <span className="text-meta font-normal opacity-70">
+                  {intervalLabel(card, g.grade)}
+                </span>
               </span>
-            </button>
+            </ToneButton>
           ))}
         </div>
       )}
+
       {error && (
-        <p className="mt-1 text-xs text-danger" role="alert">
+        <p className="m-0 text-meta text-danger" role="alert">
           {error}
         </p>
       )}

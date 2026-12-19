@@ -1,5 +1,6 @@
 // Character Profile：从 Character Engine 的 Profile / Persona / Knowledge / relationships
 // 读取真实资料；缺失字段明确显示「暂无资料」，不生成静态假内容。
+// 视觉层对齐 Tone：返回按钮用 ghost 按钮，资料用分区 + hairline 分隔，徽标走 ToneBadge。
 import { useEffect, type ReactNode } from "react";
 import { normalizeAvatar } from "../lib/avatar";
 import type { CharacterGalleryEntry } from "../lib/character/gallery";
@@ -12,6 +13,7 @@ import type {
   CharacterRelationType,
 } from "../lib/character/types";
 import type { Live2dStatus } from "../lib/live2dCore";
+import { ToneBadge, ToneButton } from "./tone";
 
 export interface CharacterProfileProps {
   entry: CharacterGalleryEntry;
@@ -47,12 +49,12 @@ function genderLabel(value: string | undefined): string {
 
 function TextSection({ title, text }: { title: string; text: string }) {
   return (
-    <section>
+    <section className="border-t border-line pt-4">
       <h3 className="text-sub font-semibold tracking-[0.01em] text-fg">
         {title}
       </h3>
       {text ? (
-        <p className="mt-2 whitespace-pre-wrap text-sm leading-7 text-fg-muted">
+        <p className="mt-2 whitespace-pre-wrap text-body leading-7 text-fg-muted">
           {text}
         </p>
       ) : (
@@ -72,7 +74,7 @@ function Section({
   children: ReactNode;
 }) {
   return (
-    <section>
+    <section className="border-t border-line pt-4">
       <div className="flex items-baseline justify-between gap-2">
         <h3 className="text-sub font-semibold tracking-[0.01em] text-fg">
           {title}
@@ -196,12 +198,12 @@ export function CharacterProfile({
 
   return (
     <div className="absolute inset-0 z-[var(--z-modal)] flex flex-col bg-surface lg:left-auto lg:w-[560px] lg:border-l lg:border-line lg:shadow-float">
-      <header className="flex shrink-0 items-center gap-2 border-b border-line/70 px-4 pb-3 pt-[max(0.75rem,calc(env(safe-area-inset-top)+0.5rem))] sm:px-6">
-        <button
-          type="button"
+      <header className="flex shrink-0 items-center gap-2 border-b border-line px-4 pb-3 pt-[max(0.75rem,calc(env(safe-area-inset-top)+0.5rem))] sm:px-6">
+        <ToneButton
+          size="xs"
+          variant="ghost"
           onClick={onBack}
           title="返回角色列表"
-          className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-meta text-fg-muted transition hover:bg-[var(--tone-bg-hover)] hover:text-fg"
         >
           <svg
             className="h-3.5 w-3.5"
@@ -209,6 +211,7 @@ export function CharacterProfile({
             fill="none"
             stroke="currentColor"
             strokeWidth="1.8"
+            aria-hidden="true"
           >
             <path
               strokeLinecap="round"
@@ -217,13 +220,13 @@ export function CharacterProfile({
             />
           </svg>
           返回
-        </button>
+        </ToneButton>
         <h2 className="min-w-0 flex-1 truncate text-title-sm font-semibold tracking-[-0.01em] text-fg">
           {displayName}
         </h2>
-        <span className="shrink-0 rounded-full border border-line px-2 py-0.5 text-meta text-fg-faint">
+        <ToneBadge size="sm">
           {entry.source === "official" ? "官方角色" : "自定义"}
-        </span>
+        </ToneBadge>
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
@@ -233,14 +236,14 @@ export function CharacterProfile({
               src={portrait}
               alt=""
               draggable={false}
-              className="h-full w-full object-cover object-top"
+              className="h-full w-full select-none object-cover object-top"
             />
           ) : (
             <div
-              aria-hidden
+              aria-hidden="true"
               className="flex h-full w-full flex-col items-center justify-center gap-2"
             >
-              <span className="grid h-24 w-24 place-items-center rounded-full border border-line bg-surface text-4xl font-medium text-fg-faint">
+              <span className="grid h-24 w-24 place-items-center rounded-full border border-line bg-surface text-title-sm font-medium text-fg-faint">
                 {displayName.replace(/\s+/g, "").slice(0, 1) || "?"}
               </span>
               <span className="text-meta text-fg-faint">暂无立绘</span>
@@ -248,14 +251,14 @@ export function CharacterProfile({
           )}
         </div>
 
-        <div className="space-y-6 px-4 pb-8 pt-4 sm:px-6">
+        <div className="space-y-5 px-4 pb-8 pt-4 sm:px-6">
           <div>
-            <h1 className="text-title font-semibold tracking-[-0.01em] text-fg">
+            <h1 className="text-title-sm font-semibold tracking-[-0.01em] text-fg">
               {displayName}
             </h1>
             <p className="mt-1 text-sub text-fg-muted">{series || "作品未填写"}</p>
             {profile?.tagline?.trim() && (
-              <p className="mt-2 text-sm leading-6 text-fg-muted">
+              <p className="mt-2 text-body leading-6 text-fg-muted">
                 {profile.tagline.trim()}
               </p>
             )}
@@ -273,14 +276,14 @@ export function CharacterProfile({
           )}
 
           {(metaRows.length > 0 || tags.length > 0) && (
-            <section>
+            <section className="border-t border-line pt-4">
               <h3 className="text-sub font-semibold tracking-[0.01em] text-fg">
                 基本资料
               </h3>
               {metaRows.length > 0 && (
                 <dl className="mt-2 space-y-1.5">
                   {metaRows.map((row) => (
-                    <div key={row.label} className="flex gap-3 text-sm">
+                    <div key={row.label} className="flex gap-3 text-body">
                       <dt className="w-10 shrink-0 text-fg-faint">
                         {row.label}
                       </dt>
@@ -292,12 +295,9 @@ export function CharacterProfile({
               {tags.length > 0 && (
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {tags.map((tag) => (
-                    <span
-                      key={tag}
-                      className="rounded-full border border-line px-2 py-0.5 text-meta text-fg-muted"
-                    >
+                    <ToneBadge key={tag} size="sm">
                       {tag}
-                    </span>
+                    </ToneBadge>
                   ))}
                 </div>
               )}
@@ -310,12 +310,12 @@ export function CharacterProfile({
             text={persona?.personality?.trim() || ""}
           />
 
-          <section>
+          <section className="border-t border-line pt-4">
             <h3 className="text-sub font-semibold tracking-[0.01em] text-fg">
               语言风格
             </h3>
             {persona?.tone?.trim() ? (
-              <p className="mt-2 whitespace-pre-wrap text-sm leading-7 text-fg-muted">
+              <p className="mt-2 whitespace-pre-wrap text-body leading-7 text-fg-muted">
                 {persona.tone.trim()}
               </p>
             ) : (
@@ -329,12 +329,9 @@ export function CharacterProfile({
             {(persona?.catchphrases?.length ?? 0) > 0 && (
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {persona?.catchphrases?.map((phrase) => (
-                  <span
-                    key={phrase}
-                    className="rounded-full border border-line px-2 py-0.5 text-meta text-fg-muted"
-                  >
+                  <ToneBadge key={phrase} size="sm">
                     “{phrase}”
-                  </span>
+                  </ToneBadge>
                 ))}
               </div>
             )}
@@ -358,11 +355,11 @@ export function CharacterProfile({
             {relationRows.length === 0 ? (
               <Empty text="暂无人物关系资料" />
             ) : (
-              <ul className="mt-2 divide-y divide-line/60">
+              <ul className="mt-2 divide-y divide-line">
                 {relationRows.map((row) => (
                   <li key={row.key} className="py-2.5 first:pt-0 last:pb-0">
                     <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                      <span className="text-sm font-medium text-fg">
+                      <span className="text-sub font-medium text-fg">
                         {row.name}
                       </span>
                       <span className="text-meta text-fg-faint">{row.type}</span>
@@ -379,7 +376,7 @@ export function CharacterProfile({
                       <p className="mt-1 text-meta text-fg-muted">{row.label}</p>
                     )}
                     {row.description && (
-                      <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-fg-muted">
+                      <p className="mt-1 whitespace-pre-wrap text-body leading-6 text-fg-muted">
                         {row.description}
                       </p>
                     )}
@@ -388,7 +385,7 @@ export function CharacterProfile({
               </ul>
             )}
             {relationships?.note?.trim() && (
-              <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-fg-muted">
+              <p className="mt-2 whitespace-pre-wrap text-body leading-6 text-fg-muted">
                 {relationships.note.trim()}
               </p>
             )}
@@ -405,36 +402,31 @@ export function CharacterProfile({
             {(knowledge?.verified || knowledge?.allowWebLookup) && (
               <div className="mt-1 flex flex-wrap gap-1.5">
                 {knowledge?.verified && (
-                  <span className="rounded-full border border-accent/25 bg-accent-soft px-2 py-0.5 text-meta text-accent">
+                  <ToneBadge tone="accent" size="sm">
                     已核验
-                  </span>
+                  </ToneBadge>
                 )}
                 {knowledge?.allowWebLookup && (
-                  <span className="rounded-full border border-line px-2 py-0.5 text-meta text-fg-faint">
-                    允许联网补全
-                  </span>
+                  <ToneBadge size="sm">允许联网补全</ToneBadge>
                 )}
               </div>
             )}
             {knowledgeEntries.length === 0 ? (
               <Empty text="暂无知识条目" />
             ) : (
-              <ul className="mt-2 divide-y divide-line/60">
+              <ul className="mt-2 divide-y divide-line">
                 {knowledgeEntries.map((item) => (
                   <li key={item.id} className="py-3 first:pt-0 last:pb-0">
-                    <p className="text-sm font-medium text-fg">
+                    <p className="text-sub font-medium text-fg">
                       {item.title}
                     </p>
-                    <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-fg-muted">
+                    <p className="mt-1 whitespace-pre-wrap text-body leading-6 text-fg-muted">
                       {item.content}
                     </p>
                     {(item.tags?.length ?? 0) > 0 && (
                       <div className="mt-1.5 flex flex-wrap gap-1.5">
                         {item.tags?.map((tag) => (
-                          <span
-                            key={tag}
-                            className="text-meta text-fg-faint"
-                          >
+                          <span key={tag} className="text-meta text-fg-faint">
                             #{tag}
                           </span>
                         ))}
@@ -451,7 +443,7 @@ export function CharacterProfile({
               <Empty text="该角色未配置 Live2D 模型，开始交流后将使用文字对话。" />
             ) : (
               <dl className="mt-2 space-y-1.5">
-                <div className="flex gap-3 text-sm">
+                <div className="flex gap-3 text-body">
                   <dt className="w-10 shrink-0 text-fg-faint">模型</dt>
                   <dd className="min-w-0 break-all text-fg-muted">
                     {modelLabel}
@@ -459,7 +451,7 @@ export function CharacterProfile({
                 </div>
                 {model.costume?.trim() &&
                   model.costume.trim() !== model.modelId && (
-                    <div className="flex gap-3 text-sm">
+                    <div className="flex gap-3 text-body">
                       <dt className="w-10 shrink-0 text-fg-faint">服装</dt>
                       <dd className="min-w-0 text-fg-muted">
                         {model.costume.trim()}
@@ -467,37 +459,38 @@ export function CharacterProfile({
                     </div>
                   )}
                 {sourceLabel && (
-                  <div className="flex gap-3 text-sm">
+                  <div className="flex gap-3 text-body">
                     <dt className="w-10 shrink-0 text-fg-faint">来源</dt>
                     <dd className="min-w-0 text-fg-muted">{sourceLabel}</dd>
                   </div>
                 )}
-                <div className="flex gap-3 text-sm">
+                <div className="flex items-center gap-3 text-body">
                   <dt className="w-10 shrink-0 text-fg-faint">状态</dt>
-                  <dd
-                    className={
-                      "min-w-0 " +
-                      (isActive && live2dStatus === "ready"
-                        ? "text-accent"
-                        : "text-fg-muted")
-                    }
-                  >
-                    {statusLabel}
+                  <dd className="min-w-0">
+                    <ToneBadge
+                      size="sm"
+                      tone={
+                        isActive && live2dStatus === "ready"
+                          ? "accent"
+                          : "neutral"
+                      }
+                    >
+                      {statusLabel}
+                    </ToneBadge>
                   </dd>
                 </div>
-                {character &&
-                  character.appearance.models.length > 1 && (
-                    <div className="flex gap-3 text-sm">
-                      <dt className="w-10 shrink-0 text-fg-faint">模型数</dt>
-                      <dd className="min-w-0 text-fg-muted">
-                        {character.appearance.models.length} 个
-                      </dd>
-                    </div>
-                  )}
+                {character && character.appearance.models.length > 1 && (
+                  <div className="flex gap-3 text-body">
+                    <dt className="w-10 shrink-0 text-fg-faint">模型数</dt>
+                    <dd className="min-w-0 text-fg-muted">
+                      {character.appearance.models.length} 个
+                    </dd>
+                  </div>
+                )}
               </dl>
             )}
             {isActive && live2dStatus === "error" && live2dError && (
-              <p className="mt-2 text-meta leading-relaxed text-danger-strong">
+              <p className="mt-2 text-meta leading-relaxed text-danger">
                 {live2dError}
               </p>
             )}
@@ -505,26 +498,25 @@ export function CharacterProfile({
         </div>
       </div>
 
-      <footer className="shrink-0 border-t border-line/70 bg-surface px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:px-6">
+      <footer className="shrink-0 border-t border-line bg-surface px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:px-6">
         {startError && (
-          <p className="mb-2 rounded-control border border-danger/25 bg-danger/10 px-3 py-2 text-meta leading-relaxed text-danger-strong">
+          <p className="mb-2 text-meta leading-relaxed text-danger">
             {startError}
           </p>
         )}
         {blockReason && (
           <p className="mb-2 text-meta text-fg-faint">{blockReason}</p>
         )}
-        <button
-          type="button"
+        <ToneButton
+          variant="primary"
+          size="md"
+          className="w-full"
           onClick={onStartChat}
           disabled={!canStart}
-          className="inline-flex w-full items-center justify-center gap-2 rounded-control bg-brand px-4 py-2.5 text-sm font-medium text-on-brand transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+          loading={starting}
         >
-          {starting && (
-            <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-on-brand/30 border-t-on-brand" />
-          )}
           {starting ? "正在切换…" : "开始交流"}
-        </button>
+        </ToneButton>
       </footer>
     </div>
   );

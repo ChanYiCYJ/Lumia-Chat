@@ -56,6 +56,12 @@ import {
 } from "../lib/FusionMarkdownLazy";
 import { ConfirmDialog } from "./ConfirmDialog";
 import {
+  ToneButton,
+  ToneEmptyState,
+  ToneInput,
+  ToneSegmented,
+} from "./tone";
+import {
   isNotionQuery,
   isPersonalKnowledgeQuery,
   fetchNotionContext,
@@ -952,26 +958,52 @@ function EmptyStateFeatures({
   className?: string;
   onPick: (text: string) => void;
 }) {
+  // 空态只保留三个「真实可点」的入口：点击即发送，不做静态展示卡
+  const items = [
+    {
+      text: EMPTY_PROMPTS[0],
+      hint: "角色与形象",
+      d: "M12 3l1.9 4.6L18.5 9.5 13.9 11.4 12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z",
+    },
+    {
+      text: EMPTY_PROMPTS[1],
+      hint: "本地资料",
+      d: "M12 6.5A7.5 7.5 0 006 4.2v13.4A7.5 7.5 0 0112 19.8a7.5 7.5 0 016-2.2V4.2a7.5 7.5 0 00-6 2.3zm0 0v13.3",
+    },
+    {
+      text: EMPTY_PROMPTS[2],
+      hint: "站点文档",
+      d: "M7 4h7l4 4v12H7V4zm7 0v4h4",
+    },
+  ];
   return (
-    <div className={"flex w-full flex-wrap justify-center gap-2.5 " + className}>
-      {EMPTY_PROMPTS.map((s) => (
+    <div className={"grid w-full gap-2 sm:grid-cols-3 " + className}>
+      {items.map((it) => (
         <button
-          key={s}
-          onClick={() => onPick(s)}
-          className="group flex cursor-pointer items-center gap-2 rounded-control border border-line bg-surface px-3.5 py-2.5 text-sub text-fg-muted transition duration-[var(--dur-quick)] ease-out hover:border-line-strong hover:bg-[var(--tone-bg-hover)] hover:text-fg active:scale-[0.995]"
+          key={it.text}
+          type="button"
+          onClick={() => onPick(it.text)}
+          data-variant="subtle"
+          data-radius="md"
+          data-interactive="true"
+          className="tone-card tone-pressable tone-focus flex cursor-pointer flex-col items-start gap-1.5 p-3 text-left"
         >
-          <span>{s}</span>
-          <svg
-            className="h-3 w-3 shrink-0 text-fg-faint transition-transform duration-[var(--dur-quick)] group-hover:translate-x-0.5 group-hover:text-fg"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M5 12h14M13 6l6 6-6 6" />
-          </svg>
+          <span className="flex items-center gap-1.5 text-meta text-fg-faint">
+            <svg
+              className="h-3.5 w-3.5"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d={it.d} />
+            </svg>
+            {it.hint}
+          </span>
+          <span className="text-sub leading-snug text-fg">{it.text}</span>
         </button>
       ))}
     </div>
@@ -5254,9 +5286,6 @@ export function AIChat({
     );
   }
 
-  const iconBtn =
-    "grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-control text-fg-muted transition duration-[var(--dur-quick)] ease-out hover:bg-sunken hover:text-fg active:bg-line/60";
-
   /** 在途生成属于哪个会话：send 的同步锁是唯一事实来源（不再单独维护 generatingId） */
   const generatingSessionId = sendLockRef.current?.sessionId ?? null;
   /** 当前会话是否在生成：切到别的会话后不把生成态错挂到当前会话上 */
@@ -5276,7 +5305,9 @@ export function AIChat({
         className="relative z-[var(--z-sticky)] flex min-h-[52px] shrink-0 items-center gap-1 border-b border-line bg-surface pb-2 pl-2 pr-2 pt-[max(0.5rem,env(safe-area-inset-top))] transition-colors duration-[var(--dur-base)] sm:pl-3 sm:pr-3"
       >
         {/* 左侧：历史按钮（桌面切换侧边栏收起/展开，移动端打开抽屉） */}
-        <button
+        <ToneButton
+          variant="ghost"
+          size="icon"
           onClick={() => {
             if (window.innerWidth >= 1024)
               setSidebarCollapsed((v) => {
@@ -5291,7 +5322,7 @@ export function AIChat({
               });
             else setSidebarOpen(true);
           }}
-          className={iconBtn}
+          className="relative"
           title="会话列表"
           aria-label="会话列表"
         >
@@ -5307,7 +5338,7 @@ export function AIChat({
               d="M4 7h16M4 12h16M4 17h10"
             />
           </svg>
-        </button>
+        </ToneButton>
 
         {center ? (
           <div className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -5349,7 +5380,7 @@ export function AIChat({
                         onClick={() => setBotMenuOpen(false)}
                       />
                       <div
-                        className="fixed z-[var(--z-popover)] w-60 overflow-hidden rounded-card border border-line bg-surface py-1.5 shadow-float animate-[kpop_0.2s_var(--ease-soft)]"
+                        className="tone-menu-content fixed w-60 animate-[kpop_0.2s_var(--ease-soft)]"
                         style={{ left: botMenuPos.left, top: botMenuPos.top }}
                       >
                         {bots.map((b) => (
@@ -5359,7 +5390,8 @@ export function AIChat({
                               onSwitchBot?.(b.id);
                               setBotMenuOpen(false);
                             }}
-                            className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition duration-[var(--dur-quick)] hover:bg-sunken ${b.id === pageId ? "font-medium text-fg" : "text-fg-muted"}`}
+                            className="tone-menu-item"
+                            aria-current={b.id === pageId ? "true" : undefined}
                           >
                             <BotAvatar src={b.config.avatar} name={b.name} />
                             <span className="min-w-0 flex-1 truncate">
@@ -5399,7 +5431,7 @@ export function AIChat({
                               : Number(e.target.value),
                           )
                         }
-                        className="rounded-control border border-line-strong bg-surface px-2 py-1 text-xs text-fg outline-none transition hover:border-fg-faint"
+                        className="tone-focus rounded-control border border-line-strong bg-surface px-2 py-1 text-xs text-fg transition hover:border-fg-faint"
                       >
                         <option value="">默认</option>
                         {allPrompts.map((p, i) => (
@@ -5414,7 +5446,10 @@ export function AIChat({
               </div>
             )}
             <div className="flex-1" />
-            <button
+            <ToneButton
+              variant="ghost"
+              size="icon"
+              aria-pressed={agentOpen}
               onClick={() => {
                 if (agentOpen) refreshKb();
                 setAgentOpen((v) => {
@@ -5436,7 +5471,7 @@ export function AIChat({
                   return !v;
                 });
               }}
-              className={`relative ${iconBtn} ${agentOpen ? "text-fg" : ""}`}
+              className={agentOpen ? "relative text-fg" : "relative"}
               title={agentOpen ? "关闭 Agent" : "Agent 工具箱"}
               aria-label={agentOpen ? "关闭 Agent" : "Agent 工具箱"}
             >
@@ -5493,7 +5528,7 @@ export function AIChat({
                   />
                 </span>
               )}
-            </button>
+            </ToneButton>
             {canManage && (
               <button
                 onClick={onManage}
@@ -5600,22 +5635,22 @@ export function AIChat({
                   />
                 )}
                 {messages.length === 0 ? (
-                  <div className="view-enter flex flex-col items-center pt-[14vh] text-center">
+                  <div className="view-enter flex flex-col items-center pt-[12vh] text-center">
                     {avatar && (
                       <img
                         src={avatar}
                         alt={config.botName}
-                        className="mb-5 h-16 w-16 rounded-full object-cover"
+                        className="mb-5 h-14 w-14 rounded-full object-cover ring-1 ring-line"
                       />
                     )}
                     <p className="font-display text-title font-semibold tracking-[-0.02em] text-fg">
                       {config.botName || "AI 助手"}
                     </p>
-                    <p className="mt-2 text-sm text-fg-muted">
+                    <p className="mt-2 max-w-[36ch] text-sub leading-relaxed text-fg-muted">
                       直接输入，或从下面的入口开始。
                     </p>
                     <EmptyStateFeatures
-                      className="mt-9 max-w-lg"
+                      className="mt-8 max-w-2xl text-left"
                       onPick={(s) => {
                         void send(s);
                       }}
@@ -5876,21 +5911,18 @@ export function AIChat({
               )}
             </div>
           )}
-          <div className="flex items-end gap-1.5 rounded-card border border-line bg-surface p-1.5 pl-2 shadow-[var(--tone-shadow-xs)] transition duration-[var(--dur-quick)] ease-out focus-within:border-[var(--tone-border-hover)]">
+          <div className="flex items-end gap-1.5 rounded-[var(--tone-radius-lg)] border border-line-strong bg-[var(--tone-bg-input)] p-1.5 pl-2 shadow-[var(--tone-input-trough)] transition duration-[var(--dur-quick)] ease-out focus-within:border-[var(--tone-control-accent)]">
             {/* 原有收缩菜单：模式 / Live2D / 知识库入口 */}
             <div className="relative">
-              <button
+              <ToneButton
+                variant={chatPrefsOpen || kbPickerOpen ? "secondary" : "ghost"}
+                size="icon"
                 ref={kbAnchorRef}
                 onClick={() => {
                   setChatPrefsOpen((v) => !v);
                   setKbPickerOpen(false);
                 }}
-                className={
- "grid h-9 w-9 shrink-0 place-items-center rounded-full text-fg-faint transition hover:bg-sunken hover:text-fg-muted dark:hover:text-fg-faint " +
-                  (chatPrefsOpen || kbPickerOpen
-                    ? "bg-sunken text-fg-muted"
-                    : "")
-                }
+                className="shrink-0"
                 title="知识库条目"
                 aria-label="知识库条目"
               >
@@ -5904,7 +5936,7 @@ export function AIChat({
                 >
                   <path d="M14.5 4l-5 16" />
                 </svg>
-              </button>
+              </ToneButton>
               {chatPrefsOpen && (
                 <ChatPreferences
                   live2dOn={live2dOn}
@@ -5957,11 +5989,12 @@ export function AIChat({
               style={{ resize: "none" }}
               className="no-scrollbar max-h-40 min-h-[38px] min-w-0 flex-1 self-center bg-transparent px-2 py-2 text-sm leading-6 text-fg outline-none placeholder:text-fg-faint disabled:opacity-50 sm:text-body"
             />
-            <button
+            <ToneButton
+              variant="primary"
+              size="icon"
               onClick={() => {
                 void send();
               }}
-              type="button"
               title="发送消息"
               aria-label="发送消息"
               disabled={
@@ -5970,7 +6003,7 @@ export function AIChat({
                 !input.trim() ||
                 cooldown > 0
               }
-              className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brand text-on-brand transition duration-[var(--dur-quick)] ease-out hover:bg-[var(--tone-primary-hover)] active:scale-95 disabled:cursor-not-allowed disabled:bg-line-strong disabled:text-fg-faint"
+              className="shrink-0 rounded-[var(--tone-radius-pill)]"
             >
               {cooldown > 0 ? (
                 <span className="text-xs font-medium">{cooldown}</span>
@@ -5983,7 +6016,7 @@ export function AIChat({
                   <path d="M3.478 2.404a.75.75 0 00-.926.941l2.432 7.905H13.5a.75.75 0 010 1.5H4.984l-2.432 7.905a.75.75 0 00.926.94 60.519 60.519 0 0018.445-8.986.75.75 0 000-1.218A60.517 60.517 0 003.478 2.404z" />
                 </svg>
               )}
-            </button>
+            </ToneButton>
           </div>
           <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1 text-xs leading-4 text-fg-faint">
             <span className="shrink-0">Shift+Enter 换行</span>
@@ -6008,9 +6041,11 @@ export function AIChat({
       {/* 顶部：新建会话（主操作）+ 常驻搜索；窄屏抽屉提供显式收起 */}
       <div className="px-3 pb-1.5 pt-3">
         <div className="flex items-center gap-2">
-          <button
+          <ToneButton
+            variant="primary"
+            size="sm"
             onClick={newSession}
-            className="flex h-9 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-control bg-brand px-3 text-sub font-medium text-on-brand transition duration-[var(--dur-quick)] ease-out hover:bg-[var(--tone-primary-hover)] active:scale-[0.99] disabled:opacity-40"
+            className="min-w-0 flex-1"
           >
             <svg
               className="h-3.5 w-3.5"
@@ -6022,11 +6057,13 @@ export function AIChat({
               <path strokeLinecap="round" d="M12 5v14m7-7H5" />
             </svg>
             新建会话
-          </button>
+          </ToneButton>
           {/* 窄屏抽屉：显式收起；桌面端用顶栏菜单按钮折叠 */}
-          <button
+          <ToneButton
+            variant="ghost"
+            size="icon"
             onClick={() => setSidebarOpen(false)}
-            className="grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-control text-fg-faint transition-colors duration-[var(--dur-quick)] hover:bg-sunken hover:text-fg lg:hidden"
+            className="shrink-0 lg:hidden"
             title="收起会话列表"
             aria-label="收起会话列表"
           >
@@ -6040,22 +6077,12 @@ export function AIChat({
             >
               <path d="M6 18L18 6M6 6l12 12" />
             </svg>
-          </button>
+          </ToneButton>
         </div>
         {/* 搜索常驻：按标题过滤，Enter 直接打开第一条匹配会话 */}
-        <div className="mt-2 flex h-9 items-center gap-2 rounded-control border border-line bg-surface px-2.5 transition duration-[var(--dur-quick)] focus-within:border-[var(--tone-border-hover)]">
-          <svg
-            className="h-3.5 w-3.5 shrink-0 text-fg-faint"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.7"
-            strokeLinecap="round"
-          >
-            <circle cx="11" cy="11" r="7" />
-            <path d="M21 21l-4.35-4.35" />
-          </svg>
-          <input
+        <div className="mt-2">
+          <ToneInput
+            size="sm"
             value={wsQuery}
             onChange={(e) => setWsQuery(e.target.value)}
             onKeyDown={(e) => {
@@ -6065,47 +6092,25 @@ export function AIChat({
             }}
             placeholder="搜索会话…"
             aria-label="搜索会话"
-            className="min-w-0 flex-1 bg-transparent text-meta text-fg outline-none placeholder:text-fg-faint"
-          />
-          {wsQuery && (
-            <button
-              onClick={() => setWsQuery("")}
-              className="shrink-0 cursor-pointer rounded p-0.5 text-fg-faint transition hover:text-fg"
-              aria-label="清空搜索"
-            >
+            onClear={() => setWsQuery("")}
+            leadingIcon={
               <svg
-                className="h-3 w-3"
+                className="h-3.5 w-3.5 shrink-0 text-fg-faint"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
-                strokeWidth="2"
+                strokeWidth="1.7"
+                strokeLinecap="round"
               >
-                <path strokeLinecap="round" d="M6 18L18 6M6 6l12 12" />
+                <circle cx="11" cy="11" r="7" />
+                <path d="M21 21l-4.35-4.35" />
               </svg>
-            </button>
-          )}
+            }
+          />
         </div>
         {syncStatus.state === "syncing" && (
-          <div className="mt-2 flex items-center justify-center gap-1.5 rounded-control bg-surface px-3 py-1.5 text-xs text-fg-muted">
-            <svg
-              className="h-3 w-3 animate-spin text-warning"
-              viewBox="0 0 24 24"
-              fill="none"
-            >
-              <circle
-                className="opacity-25"
-                cx="12"
-                cy="12"
-                r="10"
-                stroke="currentColor"
-                strokeWidth="4"
-              />
-              <path
-                className="opacity-75"
-                fill="currentColor"
-                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
-              />
-            </svg>
+          <div className="mt-2 flex items-center justify-center gap-1.5 rounded-[var(--tone-radius-sm)] border border-line bg-[var(--tone-bg-subtle)] px-2.5 py-1.5 text-meta text-fg-muted">
+            <span className="tone-spinner h-3 w-3 text-warning" />
             正在同步到 Notion…
           </div>
         )}
@@ -6121,69 +6126,32 @@ export function AIChat({
       </div>
       <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain px-3 pb-2">
         {sessions.length === 0 && (
-          <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
-            <span className="grid h-10 w-10 place-items-center rounded-full bg-sunken/70 text-fg-faint">
-              <svg
-                className="h-4 w-4"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.6"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M8.625 12a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H8.25m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H12m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0h-.375M21 12c0 4.556-4.03 8.25-9 8.25a9.764 9.764 0 01-2.555-.337A5.972 5.972 0 015.41 20.97a5.969 5.969 0 01-.474-.065 4.48 4.48 0 00.978-2.025c.09-.457-.133-.901-.467-1.226C3.93 16.178 3 14.189 3 12c0-4.556 4.03-8.25 9-8.25s9 3.694 9 8.25z"
-                />
-              </svg>
-            </span>
-            <p className="text-sub font-medium text-fg">还没有会话</p>
-            <p className="text-xs leading-relaxed text-fg-faint">
-              新建会话后即可开始对话，历史记录保存在本机。
-            </p>
-            <button
-              onClick={newSession}
-              className="mt-1 inline-flex cursor-pointer items-center gap-1 rounded-control px-2.5 py-1.5 text-xs font-medium text-accent transition hover:bg-accent-soft"
-            >
-              <svg
-                className="h-3 w-3"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-              >
-                <path strokeLinecap="round" d="M12 5v14m7-7H5" />
-              </svg>
-              新建会话
-            </button>
-          </div>
+          <ToneEmptyState
+            compact
+            title="还没有会话"
+            description="新建会话后即可开始对话，历史记录保存在本机。"
+            actions={
+              <ToneButton variant="ghost" size="xs" onClick={newSession}>
+                新建会话
+              </ToneButton>
+            }
+          />
         )}
         {sessions.length > 0 && sessionQuery && visibleSessions.length === 0 && (
-          <div className="flex flex-col items-center gap-2 px-4 py-8 text-center">
-            <span className="grid h-9 w-9 place-items-center rounded-full bg-sunken/70 text-fg-faint">
-              <svg
-                className="h-4 w-4"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.7"
-                strokeLinecap="round"
+          <ToneEmptyState
+            compact
+            title="没有匹配的会话"
+            description="试试其他关键词，或清空搜索查看全部会话。"
+            actions={
+              <ToneButton
+                variant="ghost"
+                size="xs"
+                onClick={() => setWsQuery("")}
               >
-                <circle cx="11" cy="11" r="7" />
-                <path d="M21 21l-4.35-4.35" />
-              </svg>
-            </span>
-            <p className="text-sub font-medium text-fg">没有匹配的会话</p>
-            <p className="text-xs leading-relaxed text-fg-faint">
-              试试其他关键词，或清空搜索查看全部会话。
-            </p>
-            <button
-              onClick={() => setWsQuery("")}
-              className="mt-1 cursor-pointer rounded-control px-2.5 py-1.5 text-xs font-medium text-accent transition hover:bg-accent-soft"
-            >
-              清空搜索
-            </button>
-          </div>
+                清空搜索
+              </ToneButton>
+            }
+          />
         )}
         {visibleSessions.map(({ s, idx }) => {
           const active = s.id === activeId;
@@ -6379,12 +6347,8 @@ export function AIChat({
               <button
                 key={it.id}
                 onClick={() => goNav(it.id)}
-                className={
-                  "flex h-10 w-full cursor-pointer items-center gap-2.5 rounded-control px-2.5 text-left text-sub transition-colors duration-[var(--dur-quick)] ease-out " +
-                  (on
-                    ? "bg-[var(--tone-bg-selected)] font-medium text-fg"
-                    : "text-fg-muted hover:bg-[var(--tone-bg-hover)] hover:text-fg")
-                }
+                aria-current={on ? "page" : undefined}
+                className="tone-nav-item h-10"
               >
                 <svg
                   className="h-4 w-4 shrink-0"
@@ -6415,72 +6379,17 @@ export function AIChat({
           </div>
         )}
         {/* 主题切换：Auto / 亮 / 暗 三态（默认 Auto 跟随系统） */}
-        <div
-          role="group"
-          aria-label="主题"
-          className="mt-1.5 flex items-center gap-0.5 rounded-control bg-[var(--tone-control-track)] p-0.5"
-        >
-          <button
-            onClick={() => setThemeMode("auto")}
-            title="自动（跟随系统）"
-            aria-label="自动主题"
-            aria-pressed={themeMode === "auto"}
-            className={`flex flex-1 cursor-pointer items-center justify-center rounded-[8px] p-1.5 transition duration-[var(--dur-quick)] ${themeMode === "auto" ? "bg-[var(--tone-control-thumb)] text-fg shadow-[var(--tone-control-thumb-shadow)]" : "text-fg-faint hover:text-fg"}`}
-          >
-            <svg
-              className="h-3.5 w-3.5"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.7"
-            >
-              <circle cx="12" cy="12" r="9" />
-              <path d="M12 3a9 9 0 010 18z" fill="currentColor" stroke="none" />
-            </svg>
-          </button>
-          <button
-            onClick={() => setThemeMode("light")}
-            title="亮色"
-            aria-label="亮色主题"
-            aria-pressed={themeMode === "light"}
-            className={`flex flex-1 cursor-pointer items-center justify-center rounded-[8px] p-1.5 transition duration-[var(--dur-quick)] ${themeMode === "light" ? "bg-[var(--tone-control-thumb)] text-fg shadow-[var(--tone-control-thumb-shadow)]" : "text-fg-faint hover:text-fg"}`}
-          >
-            <svg
-              className="h-3.5 w-3.5"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.7"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M12 3v2.25m6.364.386l-1.591 1.591M21 12h-2.25m-.386 6.364l-1.591-1.591M12 18.75V21m-4.773-4.227l-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0z"
-              />
-            </svg>
-          </button>
-          <button
-            onClick={() => setThemeMode("dark")}
-            title="暗色"
-            aria-label="暗色主题"
-            aria-pressed={themeMode === "dark"}
-            className={`flex flex-1 cursor-pointer items-center justify-center rounded-[8px] p-1.5 transition duration-[var(--dur-quick)] ${themeMode === "dark" ? "bg-[var(--tone-control-thumb)] text-fg shadow-[var(--tone-control-thumb-shadow)]" : "text-fg-faint hover:text-fg"}`}
-          >
-            <svg
-              className="h-3.5 w-3.5"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.7"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M21.752 15.002A9.718 9.718 0 0118 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 003 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 009.002-5.998z"
-              />
-            </svg>
-          </button>
-        </div>
+        <ToneSegmented
+          label="主题"
+          className="mt-1.5 w-full"
+          value={themeMode}
+          onChange={setThemeMode}
+          options={[
+            { value: "auto", label: "自动" },
+            { value: "light", label: "亮" },
+            { value: "dark", label: "暗" },
+          ]}
+        />
         {/* 品牌：单行紧凑，降低权重 */}
         <div className="mt-2 flex items-center px-1">
           <span className="truncate text-xs font-medium text-fg-muted">
@@ -6521,7 +6430,7 @@ export function AIChat({
       }`}
     >
       <div
-        className={`absolute inset-0 bg-[var(--tone-scrim)] backdrop-blur-[2px] transition-opacity duration-[var(--dur-base)] ${
+        className={`absolute inset-0 bg-[var(--tone-scrim)] transition-opacity duration-[var(--dur-base)] ${
           sidebarOpen ? "opacity-100" : "opacity-0"
         }`}
         onClick={() => setSidebarOpen(false)}
@@ -6642,25 +6551,12 @@ export function AIChat({
               </Suspense>
             ) : (
               <div className="flex h-full min-h-0 flex-col bg-surface">
-                {/* 页面标题（全屏页保留顶栏与侧边栏）；设置页标题与下方卡片同宽对齐 */}
-                <div
-                  className={
-                    "shrink-0 pb-4 pt-6 " +
-                    (mainView === "kb" ? "px-7" : "px-4 sm:px-8")
-                  }
-                >
-                  <div
-                    className={
-                      mainView === "kb"
-                        ? ""
-                        : "mx-auto w-full max-w-[46rem]"
-                    }
-                  >
-                    <h1 className="font-display text-title-sm font-semibold tracking-[-0.01em] text-fg">
-                      {mainView === "kb" ? "知识库" : "设置"}
-                    </h1>
+                {/* 知识库页标题由宿主提供；设置页标题由 SettingsTab 自己的 TonePageHeader 提供 */}
+                {mainView === "kb" && (
+                  <div className="shrink-0 px-7 pb-3 pt-6">
+                    <h1 className="tone-page-title">知识库</h1>
                   </div>
-                </div>
+                )}
                 <div className="min-h-0 flex-1 overflow-hidden">
                   <Suspense fallback={null}>
                   <MemoAgentPanel
@@ -6713,7 +6609,7 @@ export function AIChat({
                 setSessionMenu(null);
                 sessionMenuTriggerRef.current?.focus();
               }}
-              className="fixed z-[var(--z-popover)] w-[152px] overflow-hidden rounded-card border border-line bg-surface p-1 shadow-float animate-[kpop_0.16s_var(--ease-soft)]"
+              className="tone-menu-content fixed animate-[kpop_0.16s_var(--ease-soft)]"
               style={{ left: sessionMenu.left, top: sessionMenu.top }}
             >
               <button
@@ -6724,7 +6620,7 @@ export function AIChat({
                   setSessionMenu(null);
                   if (target) startRename(e, target);
                 }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sub text-fg-muted transition hover:bg-sunken hover:text-fg"
+                className="tone-menu-item"
               >
                 <svg
                   className="h-3.5 w-3.5"
@@ -6748,7 +6644,8 @@ export function AIChat({
                   setSessionMenu(null);
                   if (target) setConfirmSession(target);
                 }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sub text-danger transition hover:bg-danger/10"
+                className="tone-menu-item"
+                data-tone="destructive"
               >
                 <svg
                   className="h-3.5 w-3.5"

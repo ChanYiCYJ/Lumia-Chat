@@ -37,6 +37,7 @@ import {
 } from "../lib/kbStore";
 import { hasNotionCfg } from "../lib/notion";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { ToneSegmented } from "./tone";
 import { KbInsightPanel } from "./KbInsightPanel";
 import { NotionIcon } from "./ui";
 import { KbPageTree } from "./KbPageTree";
@@ -1039,65 +1040,63 @@ export function AgentPanel({
           (fullscreen ? "hidden" : "flex")
         }
       >
-        <div className="flex min-w-0 flex-1 gap-0.5 whitespace-nowrap rounded-control bg-[var(--tone-control-track)] p-0.5">
-          {/* 产物：本会话生成的文章/文档/搜索/网页/知识条/图片/笔记（原 View 已合并到这里） */}
-          <button
-            onClick={() => setTab("artifacts")}
-            title="产物（文章 / 搜索 / 网页 / 文档 / 知识条 / 图片 / 笔记）"
-            className={
-              "flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[8px] px-1.5 py-1.5 text-xs font-medium transition duration-[var(--dur-quick)] sm:px-2 " +
-              (tab === "artifacts"
-                ? "bg-[var(--tone-control-thumb)] text-fg shadow-[var(--tone-control-thumb-shadow)]"
-                : "text-fg-muted hover:text-fg")
-            }
-          >
-            <svg
-              className="h-3.5 w-3.5 shrink-0"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M3.75 6.75A2.25 2.25 0 016 4.5h4.19a2.25 2.25 0 011.59.66l1.06 1.06a2.25 2.25 0 001.59.66H18a2.25 2.25 0 012.25 2.25v7.62A2.25 2.25 0 0118 18.75H6a2.25 2.25 0 01-2.25-2.25V6.75z"
-              />
-            </svg>
-            <span className="hidden sm:inline">产物</span>
-          </button>
-          {/* Live2D tab 常显（不因开关隐藏）；未开启时由 Live2DStage 显示空态提示 */}
-          <button
-            onClick={() => setTab("live2d")}
-            title="Live2D"
-            className={
-              "flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[8px] px-1.5 py-1.5 text-xs font-medium transition duration-[var(--dur-quick)] sm:px-2 " +
-              (tab === "live2d"
-                ? "bg-[var(--tone-control-thumb)] text-fg shadow-[var(--tone-control-thumb-shadow)]"
-                : "text-fg-muted hover:text-fg")
-            }
-          >
-            <svg
-              className="h-3.5 w-3.5 shrink-0"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M12 21a9 9 0 100-18 9 9 0 000 18z"
-              />
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M9 10h.01M15 10h.01M9 14.5c.9.8 2.2 1.3 3 1.3s2.1-.5 3-1.3"
-              />
-            </svg>
-            <span className="hidden sm:inline">Live2D</span>
-          </button>
-        </div>
+        <ToneSegmented
+          label="Agent 面板"
+          className="w-full"
+          value={tab === "live2d" ? "live2d" : "artifacts"}
+          onChange={(v) => setTab(v)}
+          options={[
+            {
+              value: "artifacts",
+              label: (
+                <>
+                  <svg
+                    className="h-3.5 w-3.5 shrink-0"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    aria-hidden="true"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M3.75 6.75A2.25 2.25 0 016 4.5h4.19a2.25 2.25 0 011.59.66l1.06 1.06a2.25 2.25 0 001.59.66H18a2.25 2.25 0 012.25 2.25v7.62A2.25 2.25 0 0118 18.75H6a2.25 2.25 0 01-2.25-2.25V6.75z"
+                    />
+                  </svg>
+                  <span className="hidden sm:inline">产物</span>
+                </>
+              ),
+            },
+            {
+              value: "live2d",
+              label: (
+                <>
+                  <svg
+                    className="h-3.5 w-3.5 shrink-0"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    aria-hidden="true"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M12 21a9 9 0 100-18 9 9 0 000 18z"
+                    />
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M9 10h.01M15 10h.01M9 14.5c.9.8 2.2 1.3 3 1.3s2.1-.5 3-1.3"
+                    />
+                  </svg>
+                  <span className="hidden sm:inline">Live2D</span>
+                </>
+              ),
+            },
+          ]}
+        />
       </div>
 
       {/* tab 内容切换动画：key 变化触发淡入（不遮盖其它关闭路径） */}
