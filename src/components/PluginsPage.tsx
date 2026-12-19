@@ -22,6 +22,8 @@ import {
 import { hasNotionCfg } from "../lib/notion";
 import { AgentSkillsSection } from "./AgentSkillsSection";
 import { useToast } from "../lib/toast";
+import { ToneButton, ToneSwitch } from "./tone";
+import { IconPlus } from "./tone/icons";
 
 const DESC: Record<string, string> = {
   web: "联网搜索与网页正文抓取（DeepSeek Search / Fetch）。",
@@ -84,30 +86,33 @@ export function PluginsPanel({
   return (
     <div>
       <div className="flex items-center justify-between gap-2">
-        <p className="text-xs text-fg-muted">
+        <p className="text-sub text-fg-muted">
           共 {plugins.length} 个 · 已启用 {enabledCount} 个
         </p>
         <div className="flex items-center gap-1.5">
-          <button
-            className="cursor-pointer rounded-control border border-line bg-surface px-2.5 py-1 text-xs text-fg-muted transition hover:bg-[var(--tone-bg-hover)] hover:text-fg"
+          <ToneButton
+            variant="secondary"
+            size="xs"
             onClick={() => {
               setTick((t) => t + 1);
               toast("已刷新");
             }}
           >
             刷新
-          </button>
-          <button
+          </ToneButton>
+          <ToneButton
+            variant="primary"
+            size="xs"
             disabled={!onAsk}
-            className="cursor-pointer rounded-control bg-fg px-2.5 py-1 text-xs font-medium text-surface transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
             onClick={() =>
               onAsk?.(
                 "帮我创建一个自定义插件：先看看现有工具缺什么，再用 plugin_forge_create 建一个能重复使用的小能力。",
               )
             }
           >
-            + 添加插件
-          </button>
+            <IconPlus className="h-3.5 w-3.5" />
+            添加插件
+          </ToneButton>
         </div>
       </div>
 
@@ -145,7 +150,7 @@ export function PluginsPanel({
                     {p.id}
                   </span>
                 </div>
-                <p className="mt-0.5 truncate text-xs text-fg-muted">
+                <p className="mt-0.5 truncate text-sub text-fg-muted">
                   {DESC[p.id] || `${Object.keys(p.ui || {}).length} 个工具`}
                 </p>
               </div>
@@ -158,17 +163,11 @@ export function PluginsPanel({
                 />
                 {status}
               </span>
-              <button
-                role="switch"
-                aria-checked={enabled}
-                aria-label={`${enabled ? "停用" : "启用"}${p.name}`}
-                onClick={() => toggle(p.id)}
-                className={`relative h-5 w-9 shrink-0 cursor-pointer rounded-full transition-colors duration-[var(--dur-quick)] ease-out ${enabled ? "bg-accent" : "bg-line-strong"}`}
-              >
-                <span
-                  className={`absolute top-0.5 h-4 w-4 rounded-full bg-surface shadow-sm transition-transform duration-[var(--dur-quick)] ease-out ${enabled ? "translate-x-[18px]" : "translate-x-0.5"}`}
-                />
-              </button>
+              <ToneSwitch
+                checked={enabled}
+                onChange={() => toggle(p.id)}
+                label={`${enabled ? "停用" : "启用"}${p.name}`}
+              />
             </div>
           );
         })}
@@ -182,7 +181,7 @@ export function PluginsPanel({
       </div>
       {specs.length === 0 ? (
         <div className="mt-1.5 rounded-control border border-dashed border-line px-3 py-4 text-center">
-          <p className="text-xs leading-relaxed text-fg-muted">
+          <p className="text-sub leading-relaxed text-fg-muted">
             还没有自定义插件。点「添加插件」，AI 会用声明式 JSON 创建一个
             （不执行任意代码）。
           </p>
@@ -203,12 +202,12 @@ export function PluginsPanel({
                     {spec.id}
                   </span>
                 </div>
-                <p className="mt-0.5 truncate text-xs text-fg-muted">
+                <p className="mt-0.5 truncate text-sub text-fg-muted">
                   {spec.description || `${spec.tools.length} 个工具`}
                 </p>
               </div>
               <button
-                className="shrink-0 cursor-pointer rounded-[8px] px-2 py-1 text-xs text-fg-muted transition hover:bg-[var(--tone-bg-hover)] hover:text-fg"
+                className="shrink-0 cursor-pointer rounded-[var(--tone-radius-sm)] px-2 py-1 text-xs text-fg-muted transition hover:bg-[var(--tone-bg-hover)] hover:text-fg"
                 onClick={() =>
                   setReadme({ name: spec.name, text: pluginReadme(spec) })
                 }
@@ -216,7 +215,7 @@ export function PluginsPanel({
                 使用说明
               </button>
               <button
-                className="shrink-0 cursor-pointer rounded-[8px] px-2 py-1 text-xs text-danger transition hover:bg-danger/10"
+                className="shrink-0 cursor-pointer rounded-[var(--tone-radius-sm)] px-2 py-1 text-xs text-danger transition hover:bg-danger/10"
                 onClick={() => setConfirm({ id: spec.id, name: spec.name })}
               >
                 删除
@@ -240,7 +239,7 @@ export function PluginsPanel({
                 {readme.name} · 使用说明
               </h3>
               <button
-                className="shrink-0 cursor-pointer rounded-[8px] px-2 py-1 text-xs text-fg-muted hover:bg-[var(--tone-bg-hover)] hover:text-fg"
+                className="shrink-0 cursor-pointer rounded-[var(--tone-radius-sm)] px-2 py-1 text-xs text-fg-muted hover:bg-[var(--tone-bg-hover)] hover:text-fg"
                 onClick={() => setReadme(null)}
               >
                 关闭
@@ -263,18 +262,22 @@ export function PluginsPanel({
             <h3 className="text-base font-semibold text-fg">
               删除插件「{confirm.name}」？
             </h3>
-            <p className="mt-1.5 text-xs leading-relaxed text-fg-muted">
+            <p className="mt-1.5 text-sub leading-relaxed text-fg-muted">
               生成的工具会立即从 AI 工具列表移除（插件私有存储保留）。
             </p>
             <div className="mt-4 flex gap-2">
-              <button
-                className="flex-1 cursor-pointer rounded-control border border-line px-3 py-2 text-sm text-fg-muted hover:bg-[var(--tone-bg-hover)]"
+              <ToneButton
+                variant="secondary"
+                size="md"
+                className="flex-1"
                 onClick={() => setConfirm(null)}
               >
                 取消
-              </button>
-              <button
-                className="flex-1 cursor-pointer rounded-control bg-danger px-3 py-2 text-sm font-medium text-white hover:opacity-90"
+              </ToneButton>
+              <ToneButton
+                variant="destructive"
+                size="md"
+                className="flex-1"
                 onClick={() => {
                   const id = confirm.id;
                   if (removeForgeSpec(id)) {
@@ -285,7 +288,7 @@ export function PluginsPanel({
                 }}
               >
                 删除
-              </button>
+              </ToneButton>
             </div>
           </div>
         </div>
@@ -300,7 +303,7 @@ export function PluginsPage({ onAsk }: { onAsk: (text: string) => void }) {
     <div className="h-full overflow-y-auto bg-surface">
       <div className="mx-auto max-w-3xl px-6 py-6">
         <h1 className="text-xl font-semibold text-fg">插件</h1>
-        <p className="mt-1 text-xs text-fg-muted">
+        <p className="mt-1 text-sub text-fg-muted">
           安装、启用和配置插件 · 设置 → 插件与集成
         </p>
         <div className="mt-6">

@@ -31,7 +31,7 @@ export const CalloutBlockquote = ({
   ...props
 }: ComponentPropsWithoutRef<"blockquote"> & { node?: unknown }) => {
   const text = mdExtractText(children);
-  const cls = CALLOUT_MARK_RE.test(text) ? "callout" : "";
+  const cls = CALLOUT_MARK_RE.test(text) ? "callout tone-callout-quote" : "";
   return (
     <blockquote {...props} className={cls}>
       {children}

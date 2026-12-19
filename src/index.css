@@ -1,6 +1,7 @@
-/* Tone 组件层先声明 → 优先级低于 Tailwind utilities，
-   这样页面里可以用工具类微调 Tone 组件（高度、宽度、圆角）而不用堆 !important。 */
-@layer tone;
+/* 层级顺序：theme < base(预置重置) < tone(官方组件) < components < utilities。
+   这样 Tone 组件既能覆盖浏览器/预置重置，又能被页面里的 Tailwind 工具类微调，
+   不需要用 !important 打架。 */
+@layer theme, base, tone, components, utilities;
 @import "tailwindcss";
 /* Tone UI v1.2 官方 base tokens（纯建筑中性 14 阶色梯 / 密度 / 圆角 / 动效） */
 @import "./styles/tone-tokens.css";

@@ -25,7 +25,7 @@ export function LocalApiModal({
   return createPortal(
     <div className="fixed inset-0 z-[var(--z-modal)] flex items-end justify-center sm:items-center sm:p-4">
       <div
-        className="absolute inset-0 bg-[var(--tone-scrim)] backdrop-blur-[1px] scrim-in"
+        className="absolute inset-0 bg-[var(--tone-scrim)] scrim-in"
         onClick={onClose}
       />
       <div className="modal-in relative flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-sheet border border-line bg-surface sm:max-h-[85dvh] sm:rounded-sheet sm:shadow-float">
@@ -34,7 +34,7 @@ export function LocalApiModal({
             <h3 className="text-body font-semibold tracking-tight text-fg">
               连接模型 · {botName}
             </h3>
-            <p className="mt-0.5 text-xs leading-4 text-fg-muted">
+            <p className="mt-0.5 text-sub leading-4 text-fg-muted">
               选择服务商并填写密钥，配置只保存在本机
             </p>
           </div>

@@ -325,7 +325,7 @@ export function KbPicker({
         className={
           "fixed inset-0 z-[var(--z-popover)] " +
           (isMobile
-            ? "bg-[var(--tone-scrim)] backdrop-blur-[2px] " +
+            ? "bg-[var(--tone-scrim)] " +
               (closing
                 ? "animate-[kbOverlayOut_0.19s_ease-in_forwards]"
                 : "animate-[kbOverlayIn_0.22s_ease-out]")
@@ -339,7 +339,7 @@ export function KbPicker({
         className={
           "fixed z-[var(--z-popover)] flex min-h-0 flex-col overflow-hidden " +
           (isMobile
-            ? "inset-x-0 rounded-t-[24px] border-t border-line/60 bg-surface/95 shadow-float backdrop-blur-xl " +
+            ? "inset-x-0 rounded-t-[var(--tone-radius-xl)] border-t border-line/60 bg-surface shadow-[var(--tone-shadow-popover)] " +
               (closing
                 ? "animate-[kbSheetOut_0.19s_ease-in_forwards]"
                 : "animate-[kbSheetIn_0.28s_var(--ease-soft)]")

@@ -15,6 +15,7 @@ import {
   isHttpUrl,
   previewEmbedUrl,
 } from "../lib/artifacts";
+import { ToneButton } from "./tone";
 
 /** 产物类型图标（列表/详情共用，尺寸由 className 控制） */
 export function ArtifactKindIcon({
@@ -162,7 +163,7 @@ function ToolButton({
       disabled={disabled}
       title={label}
       aria-label={label}
-      className="grid h-8 w-8 cursor-pointer place-content-center rounded-md text-fg-muted transition hover:bg-[var(--tone-bg-hover)] hover:text-fg active:scale-95 disabled:cursor-default disabled:opacity-40"
+      className="grid h-8 w-8 cursor-pointer place-content-center rounded-[var(--tone-radius-sm)] text-fg-muted transition hover:bg-[var(--tone-bg-hover)] hover:text-fg active:scale-95 disabled:cursor-default disabled:opacity-40"
     >
       <svg
         className="h-4 w-4"
@@ -340,19 +341,15 @@ export const ArtifactDetail = memo(function ArtifactDetail({
           )}
           {menuItems.length > 0 && (
             <div className="relative" ref={menuRef}>
-              <button
-                type="button"
+              <ToneButton
+                variant="ghost"
+                size="icon-sm"
                 onClick={() => setMenuOpen((v) => !v)}
                 title="更多操作"
                 aria-label="更多操作"
                 aria-expanded={menuOpen}
                 aria-haspopup="menu"
-                className={
-                  "grid h-8 w-8 cursor-pointer place-content-center rounded-md transition " +
-                  (menuOpen
-                    ? "bg-sunken text-fg"
-                    : "text-fg-muted hover:bg-[var(--tone-bg-hover)] hover:text-fg")
-                }
+                className={menuOpen ? "bg-sunken text-fg" : "text-fg-muted"}
               >
                 <svg
                   className="h-4 w-4"
@@ -366,7 +363,7 @@ export const ArtifactDetail = memo(function ArtifactDetail({
                     d="M6 12h.01M12 12h.01M18 12h.01"
                   />
                 </svg>
-              </button>
+              </ToneButton>
               {menuOpen && (
                 <div
                   role="menu"
@@ -411,7 +408,7 @@ export const ArtifactDetail = memo(function ArtifactDetail({
           <h1 className="break-words text-title-sm font-semibold leading-[1.45] tracking-[-0.01em] text-fg">
             {artifact.title || "未命名产物"}
           </h1>
-          <p className="mt-1.5 text-xs text-fg-muted">{meta}</p>
+          <p className="mt-1.5 text-sub text-fg-muted">{meta}</p>
 
           {/* 网页产物：阅读 / 原网页（纯文字切换，不再套卡片；仅有可沙箱内嵌的地址时才提供预览切换） */}
           {artifact.kind === "web" && (embedUrl || openUrl) && (
@@ -464,7 +461,7 @@ export const ArtifactDetail = memo(function ArtifactDetail({
               loading="lazy"
               className="h-[62vh] min-h-[360px] w-full rounded-control border border-line bg-surface"
             />
-            <p className="px-0.5 text-xs leading-relaxed text-fg-muted">
+            <p className="px-0.5 text-sub leading-relaxed text-fg-muted">
               预览在独立沙箱中运行：不共享本站登录态与存储，站点若禁止被嵌入会显示空白。
               需要完整功能请从右上角 ⋯ 菜单打开原网页。
             </p>
@@ -491,7 +488,7 @@ export const ArtifactDetail = memo(function ArtifactDetail({
         ) : hasText ? (
           <PanelMarkdown content={artifact.content} />
         ) : (
-          <p className="py-10 text-center text-xs text-fg-muted">
+          <p className="py-10 text-center text-sub text-fg-muted">
             这个产物还没有正文
           </p>
         )}

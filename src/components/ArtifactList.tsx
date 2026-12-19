@@ -8,6 +8,7 @@ import {
 import type { Artifact, ArtifactKind } from "../lib/artifacts";
 import { artifactKindLabel, artifactSummary } from "../lib/artifacts";
 import { ArtifactKindIcon } from "./ArtifactDetail";
+import { ToneButton } from "./tone";
 
 function formatTime(ts: number): string {
   try {
@@ -216,18 +217,14 @@ export function ArtifactList({
           ) : (
             <span className="min-w-0 flex-1" />
           )}
-          <button
-            type="button"
+          <ToneButton
+            variant="ghost"
+            size="icon-sm"
             onClick={toggleSearch}
             title={searchOpen ? "关闭搜索" : "搜索产物"}
             aria-label={searchOpen ? "关闭搜索" : "搜索产物"}
             aria-expanded={searchOpen}
-            className={
-              "grid h-7 w-7 shrink-0 cursor-pointer place-content-center rounded-md transition " +
-              (searchOpen
-                ? "bg-sunken text-fg"
-                : "text-fg-muted hover:bg-sunken hover:text-fg")
-            }
+            className={searchOpen ? "bg-sunken text-fg" : "text-fg-muted"}
           >
             <svg
               className="h-4 w-4"
@@ -239,7 +236,7 @@ export function ArtifactList({
               <circle cx="11" cy="11" r="7" />
               <path d="M21 21l-4.35-4.35" strokeLinecap="round" />
             </svg>
-          </button>
+          </ToneButton>
         </div>
       )}
 
@@ -262,7 +259,7 @@ export function ArtifactList({
               value={query}
               onChange={(e) => onQueryChange(e.target.value)}
               placeholder="搜索标题或正文"
-              className="min-w-0 flex-1 bg-transparent text-meta text-fg outline-none placeholder:text-fg-muted"
+              className="tone-focus min-w-0 flex-1 bg-transparent text-meta text-fg placeholder:text-fg-muted"
             />
             {query && (
               <button
@@ -295,14 +292,14 @@ export function ArtifactList({
             </svg>
           </span>
           <p className="text-sub font-medium text-fg">还没有产物</p>
-          <p className="mt-1.5 max-w-[220px] text-xs leading-relaxed text-fg-muted">
+          <p className="mt-1.5 max-w-[220px] text-sub leading-relaxed text-fg-muted">
             在对话里生成的文章、文档或笔记，保存后会出现在这里。
           </p>
         </div>
       ) : shown.length === 0 ? (
         <div className="flex min-h-0 flex-1 flex-col items-center px-8 pt-14 text-center">
           <p className="text-meta text-fg">没有找到相关产物</p>
-          <p className="mt-1 text-xs text-fg-muted">换个关键词试试</p>
+          <p className="mt-1 text-sub text-fg-muted">换个关键词试试</p>
           {query && (
             <button
               type="button"
@@ -363,7 +360,7 @@ export function ArtifactList({
                   title="更多操作"
                   aria-label="更多操作"
                   aria-haspopup="menu"
-                  className="absolute right-1.5 top-1/2 grid h-8 w-8 -translate-y-1/2 cursor-pointer place-content-center rounded-md text-fg-faint transition hover:bg-sunken hover:text-fg focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
+                  className="absolute right-1.5 top-1/2 grid h-8 w-8 -translate-y-1/2 cursor-pointer place-content-center rounded-[var(--tone-radius-sm)] text-fg-faint transition hover:bg-sunken hover:text-fg focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
                 >
                   <svg
                     className="h-3.5 w-3.5"

@@ -1169,9 +1169,11 @@ export function CharacterStudio({
                                 <span className="ml-auto flex items-center gap-1">
                                   <button
                                     type="button"
+                                    data-variant="ghost"
+                                    data-size="xs"
                                     onClick={() => handleDelete(character)}
                                     disabled={busy}
-                                    className="rounded-[8px] border border-danger/25 bg-danger/10 px-2.5 py-1 text-meta text-danger-strong transition hover:bg-danger/15"
+                                    className="tone-btn border border-danger/25 bg-danger/10 px-2.5 text-danger-strong hover:bg-danger/15"
                                   >
                                     确认删除
                                   </button>
@@ -1189,7 +1191,7 @@ export function CharacterStudio({
                                   onClick={() =>
                                     setDeleteTarget(character.identity.characterId)
                                   }
-                                  className="ml-auto rounded-[8px] px-2.5 py-1 text-meta text-fg-faint transition hover:text-danger-strong"
+                                  className="ml-auto rounded-[var(--tone-radius-sm)] px-2.5 py-1 text-meta text-fg-faint transition hover:text-danger-strong"
                                 >
                                   删除
                                 </button>

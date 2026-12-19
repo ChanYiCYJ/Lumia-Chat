@@ -229,7 +229,7 @@ export function LocalApiForm({
             <p className="truncate text-sub font-medium text-fg">
               {name} · {saved.model}
             </p>
-            <p className="mt-0.5 truncate text-xs text-fg-muted">
+            <p className="mt-0.5 truncate text-sub text-fg-muted">
               {maskApiKey(saved.apiKey)} · 仅保存在本机
             </p>
           </div>
@@ -241,21 +241,21 @@ export function LocalApiForm({
                 setTestResult(null);
                 setFormError("");
               }}
-              className="rounded-[6px] px-2 py-1 text-xs text-fg-muted transition hover:bg-[var(--tone-bg-hover)] hover:text-fg"
+              className="rounded-[var(--tone-radius-sm)] px-2 py-1 text-xs text-fg-muted transition hover:bg-[var(--tone-bg-hover)] hover:text-fg"
             >
               编辑
             </button>
             <button
               type="button"
               onClick={() => setConfirmDelete(true)}
-              className="rounded-[6px] px-2 py-1 text-xs text-fg-muted transition hover:bg-[var(--tone-bg-hover)] hover:text-danger"
+              className="rounded-[var(--tone-radius-sm)] px-2 py-1 text-xs text-fg-muted transition hover:bg-[var(--tone-bg-hover)] hover:text-danger"
             >
               删除
             </button>
           </div>
         </div>
         {confirmDelete && (
-          <div className="mt-2 flex items-center justify-between gap-2 rounded-md bg-surface px-2.5 py-2">
+          <div className="mt-2 flex items-center justify-between gap-2 rounded-[var(--tone-radius-sm)] bg-surface px-2.5 py-2">
             <span className="text-xs text-fg-muted">
               删除本机保存的密钥与配置？
             </span>
@@ -263,14 +263,16 @@ export function LocalApiForm({
               <button
                 type="button"
                 onClick={() => setConfirmDelete(false)}
-                className="rounded-md px-2 py-1 text-xs text-fg-muted transition hover:text-fg"
+                className="rounded-[var(--tone-radius-sm)] px-2 py-1 text-xs text-fg-muted transition hover:text-fg"
               >
                 取消
               </button>
               <button
                 type="button"
+                data-variant="ghost"
+                data-size="xs"
                 onClick={remove}
-                className="rounded-md bg-danger/10 px-2 py-1 text-xs font-medium text-danger transition hover:bg-danger/15"
+                className="tone-btn bg-danger/10 px-2 text-danger hover:bg-danger/15"
               >
                 删除
               </button>
@@ -278,7 +280,7 @@ export function LocalApiForm({
           </div>
         )}
         {showEnabledHint && (
-          <p className="mt-1.5 text-xs text-accent">
+          <p className="mt-1.5 text-sub text-accent">
             自定义 API 已启用（次数/冷却限制已解除）
           </p>
         )}
@@ -324,14 +326,15 @@ export function LocalApiForm({
                 <button
                   key={p.id}
                   type="button"
+                  data-variant="secondary"
                   onClick={() => applyPreset(p.id)}
                   title={p.desc}
                   aria-pressed={active}
                   className={
-                    "flex min-h-10 items-center justify-between gap-2 rounded-control border px-3 py-2 text-left transition duration-[var(--dur-quick)] " +
+                    "tone-btn min-h-10 justify-between gap-2 px-3 py-2 text-left text-sub " +
                     (active
                       ? "border-fg bg-[var(--tone-bg-selected)] text-fg"
-                      : "border-line bg-surface text-fg-muted hover:border-line-strong hover:bg-[var(--tone-bg-hover)] hover:text-fg")
+                      : "bg-surface text-fg-muted hover:border-line-strong hover:bg-[var(--tone-bg-hover)] hover:text-fg")
                   }
                 >
                   <span className="truncate text-sub font-medium">
@@ -356,13 +359,14 @@ export function LocalApiForm({
             })}
             <button
               type="button"
+              data-variant="secondary"
               onClick={() => applyPreset("other")}
               aria-pressed={selected === "other"}
               className={
-                "flex min-h-10 items-center justify-between gap-2 rounded-control border px-3 py-2 text-left transition duration-[var(--dur-quick)] " +
+                "tone-btn min-h-10 justify-between gap-2 px-3 py-2 text-left text-sub " +
                 (selected === "other"
                   ? "border-fg bg-[var(--tone-bg-selected)] text-fg"
-                  : "border-line bg-surface text-fg-muted hover:border-line-strong hover:bg-[var(--tone-bg-hover)] hover:text-fg")
+                  : "bg-surface text-fg-muted hover:border-line-strong hover:bg-[var(--tone-bg-hover)] hover:text-fg")
               }
             >
               <span className="truncate text-sub font-medium">
@@ -441,7 +445,7 @@ export function LocalApiForm({
               )}
             </button>
           </div>
-          <p className="mt-1 text-xs leading-4 text-fg-faint">
+          <p className="mt-1 text-sub leading-4 text-fg-faint">
             密钥仅保存在本机浏览器，发起对话时才会发送给你选择的服务商。
           </p>
         </div>
@@ -473,13 +477,15 @@ export function LocalApiForm({
                     <button
                       key={m}
                       type="button"
+                      data-variant="secondary"
+                      data-size="xs"
                       onClick={() => setCfg({ ...cfg, model: m })}
                       title={m}
                       className={
-                        "max-w-full truncate rounded-full border px-2.5 py-1 text-xs transition " +
+                        "tone-btn max-w-full truncate rounded-full px-2.5 py-1 " +
                         (chosen
                           ? "border-fg bg-[var(--tone-bg-selected)] text-fg"
-                          : "border-line bg-surface text-fg-muted hover:border-line-strong hover:text-fg")
+                          : "bg-surface text-fg-muted hover:border-line-strong hover:text-fg")
                       }
                     >
                       {m}
@@ -554,7 +560,7 @@ export function LocalApiForm({
                   </button>
                 </div>
                 {fetchMsg && (
-                  <p className="text-xs leading-4 text-fg-muted">
+                  <p className="text-sub leading-4 text-fg-muted">
                     {fetchMsg}
                   </p>
                 )}
@@ -589,14 +595,16 @@ export function LocalApiForm({
                     <button
                       type="button"
                       onClick={() => setConfirmDelete(false)}
-                      className="rounded-md px-2 py-1 text-xs text-fg-muted transition hover:text-fg"
+                      className="rounded-[var(--tone-radius-sm)] px-2 py-1 text-xs text-fg-muted transition hover:text-fg"
                     >
                       取消
                     </button>
                     <button
                       type="button"
+                      data-variant="ghost"
+                      data-size="xs"
                       onClick={remove}
-                      className="rounded-md bg-danger/10 px-2 py-1 text-xs font-medium text-danger transition hover:bg-danger/15"
+                      className="tone-btn bg-danger/10 px-2 text-danger hover:bg-danger/15"
                     >
                       删除
                     </button>
@@ -641,7 +649,7 @@ export function LocalApiForm({
             )}
           </p>
           {!testResult.ok && (
-            <p className="mt-1 pl-4 text-xs leading-5 text-fg-muted">
+            <p className="mt-1 pl-4 text-sub leading-5 text-fg-muted">
               {suggestionFor(testResult)}
             </p>
           )}
@@ -703,7 +711,7 @@ export function LocalApiForm({
         </button>
       </div>
       {isInline && showEnabledHint && (
-        <p className="text-xs text-accent">
+        <p className="text-sub text-accent">
           自定义 API 已启用（次数/冷却限制已解除）
         </p>
       )}

@@ -97,7 +97,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           <div
             key={t.id}
             role="status"
-            className={`toast-in pointer-events-auto flex w-full items-center gap-2.5 rounded-card border px-4 py-3 text-sm font-medium backdrop-blur-sm shadow-float ${KIND_STYLES[t.kind]}`}
+            className={`toast-in pointer-events-auto flex w-full items-center gap-2.5 rounded-card border px-4 py-3 text-sm font-medium backdrop-blur-sm shadow-[var(--tone-shadow-popover)] ${KIND_STYLES[t.kind]}`}
           >
             {KIND_ICON[t.kind]}
             <span className="flex-1">{t.message}</span>

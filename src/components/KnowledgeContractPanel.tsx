@@ -161,7 +161,7 @@ export function KnowledgeContractPanel() {
             {bundle.items.length === 0 ? (
               <ToneEmptyState compact title="没有匹配结果" />
             ) : (
-              <ul className="flex max-h-48 list-none flex-col gap-0.5 overflow-y-auto overscroll-contain rounded-md border border-line p-1.5">
+              <ul className="flex max-h-48 list-none flex-col gap-0.5 overflow-y-auto overscroll-contain rounded-[var(--tone-radius-sm)] border border-line p-1.5">
                 {bundle.items.map((hit) => (
                   <li
                     key={hit.id}
@@ -200,7 +200,7 @@ export function KnowledgeContractPanel() {
         ) : (
           <ul
             key={nonce}
-            className="flex max-h-80 list-none flex-col gap-0.5 overflow-y-auto overscroll-contain rounded-md border border-line p-1.5"
+            className="flex max-h-80 list-none flex-col gap-0.5 overflow-y-auto overscroll-contain rounded-[var(--tone-radius-sm)] border border-line p-1.5"
           >
             {view.entries.slice(0, MAX_ROWS).map((entry) => (
               <li

@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { navigate } from "../lib/nav";
 import { articleApi } from "../lib/api";
 import { useToast } from "../lib/toast";
+import { ToneButton } from "./tone";
 
 interface ArticleComposerModalProps {
   open: boolean;
@@ -10,7 +11,7 @@ interface ArticleComposerModalProps {
 }
 
 const inputCls =
-  "w-full rounded-lg border border-line bg-sunken px-3 py-2 text-sm outline-none transition focus:border-line-strong";
+  "tone-focus w-full rounded-[var(--tone-radius-md)] border border-line bg-sunken px-3 py-2 text-sm transition focus:border-line-strong";
 
 export function ArticleComposerModal({
   open,
@@ -49,7 +50,7 @@ export function ArticleComposerModal({
 
   return createPortal(
     <div className="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-[var(--tone-scrim)] backdrop-blur-[1px] scrim-in" onClick={onClose} />
+      <div className="absolute inset-0 bg-[var(--tone-scrim)] scrim-in" onClick={onClose} />
       <div className="modal-in relative flex max-h-[88vh] w-full max-w-lg flex-col overflow-hidden rounded-sheet border border-line bg-surface shadow-float">
  <div className="flex shrink-0 items-center justify-between border-b border-line px-4 py-3 -strong">
           <h3 className="text-sub font-semibold text-fg">
@@ -72,7 +73,7 @@ export function ArticleComposerModal({
           </button>
         </div>
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
-          <p className="text-xs leading-relaxed text-fg-faint">
+          <p className="text-sub leading-relaxed text-fg-faint">
             在 AI 对话中直接撰写文章（Markdown 语法），保存后通过后端 API
             发布。此功能需在后台「站点设置」中开启，并需登录具备权限的账号。
           </p>
@@ -100,20 +101,18 @@ export function ArticleComposerModal({
             />
           </div>
         </div>
- <div className="flex shrink-0 items-center justify-end gap-2 border-t border-line px-4 py-3 -strong">
-          <button
-            onClick={onClose}
-            className="flex min-h-9 items-center rounded-control border border-line bg-surface px-4 py-2 text-sm text-fg-muted transition hover:bg-[var(--tone-bg-hover)] hover:text-fg"
-          >
+        <div className="flex shrink-0 items-center justify-end gap-2 border-t border-line px-4 py-3 -strong">
+          <ToneButton variant="secondary" size="md" onClick={onClose}>
             取消
-          </button>
-          <button
+          </ToneButton>
+          <ToneButton
+            variant="primary"
+            size="md"
+            loading={saving}
             onClick={submit}
-            disabled={saving}
-            className="flex min-h-9 items-center rounded-control border border-line-strong bg-surface px-5 py-2 text-sm font-medium text-fg transition hover:bg-[var(--tone-bg-hover)] disabled:cursor-not-allowed disabled:opacity-40"
           >
             {saving ? "发布中…" : "发布文章"}
-          </button>
+          </ToneButton>
         </div>
       </div>
     </div>,

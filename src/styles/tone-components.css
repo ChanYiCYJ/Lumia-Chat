@@ -624,7 +624,7 @@
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(255, 255, 255, 0.55) 50%,
+    color-mix(in oklab, var(--tone-neutral-0) 55%, transparent) 50%,
     transparent 100%
   );
   animation: tone-skeleton-sweep 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
@@ -636,7 +636,7 @@
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(255, 255, 255, 0.06) 50%,
+    color-mix(in oklab, var(--tone-neutral-0) 6%, transparent) 50%,
     transparent 100%
   );
 }

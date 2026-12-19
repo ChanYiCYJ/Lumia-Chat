@@ -137,8 +137,9 @@ export function KbInsightPanel({
                 <button
                   key={h.entry.id}
                   type="button"
+                  data-variant="secondary"
                   onClick={() => onOpen(h.entry.id)}
-                  className="w-full cursor-pointer rounded-md border border-line bg-surface-raised px-2 py-1.5 text-left transition-colors duration-[var(--dur-quick)] hover:border-line-strong"
+                  className="tone-btn w-full px-2 py-1.5 text-left"
                 >
                   <span className="block truncate text-sub font-medium text-fg">
                     {h.entry.name}
@@ -162,24 +163,20 @@ export function KbInsightPanel({
             title="反向链接"
             actions={<CountBadge count={graph.backlinks.length} />}
           >
-            <ToneCard variant="subtle" radius="md" className="p-1.5">
-              {graph.backlinks.length ? (
-                graph.backlinks.map((l) => (
+            {graph.backlinks.length ? (
+              <ToneCard variant="subtle" radius="md" className="p-1.5">
+                {graph.backlinks.map((l) => (
                   <LinkRow
                     key={l.id || l.name}
                     name={l.name}
                     exists
                     onClick={() => l.id && onOpen(l.id)}
                   />
-                ))
-              ) : (
-                <ToneEmptyState
-                  compact
-                  title="暂无反向链接"
-                  description="还没有页面链接到这里。"
-                />
-              )}
-            </ToneCard>
+                ))}
+              </ToneCard>
+            ) : (
+              <p className="tone-section-desc">还没有页面链接到这里。</p>
+            )}
           </ToneSection>
 
           <ToneSection
@@ -188,33 +185,27 @@ export function KbInsightPanel({
               <CountBadge count={graph.outgoing.length + graph.dead.length} />
             }
           >
-            <ToneCard variant="subtle" radius="md" className="p-1.5">
-              {graph.outgoing.length === 0 && graph.dead.length === 0 ? (
-                <ToneEmptyState
-                  compact
-                  title="暂无出链"
-                  description="用 [[页面名]] 建立双链。"
-                />
-              ) : (
-                <>
-                  {graph.outgoing.map((l) => (
-                    <LinkRow
-                      key={l.id || l.name}
-                      name={l.name}
-                      exists
-                      onClick={() => l.id && onOpen(l.id)}
-                    />
-                  ))}
-                  {graph.dead.map((name) => (
-                    <LinkRow
-                      key={name}
-                      name={`${name}（未创建）`}
-                      exists={false}
-                    />
-                  ))}
-                </>
-              )}
-            </ToneCard>
+            {graph.outgoing.length === 0 && graph.dead.length === 0 ? (
+              <p className="tone-section-desc">用 [[页面名]] 建立双链。</p>
+            ) : (
+              <ToneCard variant="subtle" radius="md" className="p-1.5">
+                {graph.outgoing.map((l) => (
+                  <LinkRow
+                    key={l.id || l.name}
+                    name={l.name}
+                    exists
+                    onClick={() => l.id && onOpen(l.id)}
+                  />
+                ))}
+                {graph.dead.map((name) => (
+                  <LinkRow
+                    key={name}
+                    name={`${name}（未创建）`}
+                    exists={false}
+                  />
+                ))}
+              </ToneCard>
+            )}
           </ToneSection>
         </>
       )}
@@ -243,13 +234,7 @@ export function KbInsightPanel({
         actions={<CountBadge count={tags.length} />}
       >
         {tags.length === 0 ? (
-          <ToneCard variant="subtle" radius="md" className="p-1.5">
-            <ToneEmptyState
-              compact
-              title="暂无标签"
-              description="在正文里写 #标签 即可。"
-            />
-          </ToneCard>
+          <p className="tone-section-desc">在正文里写 #标签 即可。</p>
         ) : (
           <div className="flex flex-wrap gap-1">
             {tags.map((t) => (

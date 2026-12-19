@@ -488,12 +488,8 @@ export function StudyWorkspace({
                           setSubjectId(s.id);
                           setOpenNodeId(undefined);
                         }}
-                        className={
-                          "flex w-full cursor-pointer items-center gap-2 rounded-[var(--tone-radius-md)] px-2 py-1.5 pr-8 text-left transition " +
-                          (on
-                            ? "bg-sunken text-fg"
-                            : "text-fg-muted hover:bg-sunken/60 hover:text-fg")
-                        }
+                        data-selected={on ? "true" : undefined}
+                        className="tone-nav-item pr-8"
                       >
                         <span
                           className={

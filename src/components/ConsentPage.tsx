@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { ToneButton } from "./tone";
 
 /**
  * 使用前须知 / 授权页。
@@ -55,7 +56,7 @@ export function ConsentPage({
               <p className="truncate text-sub font-medium text-fg">
                 {botName}
               </p>
-              <p className="text-xs text-fg-muted">AI 陪伴与学习助手</p>
+              <p className="text-sub text-fg-muted">AI 陪伴与学习助手</p>
             </div>
           </div>
 
@@ -138,7 +139,7 @@ export function ConsentPage({
               type="button"
               onClick={() => setPolicyOpen((v) => !v)}
               aria-expanded={policyOpen}
-              className="inline-flex items-center gap-1 text-meta font-medium text-fg-muted transition hover:text-fg"
+              className="inline-flex items-center gap-1 text-meta font-medium text-fg-muted transition active:opacity-70 hover:text-fg"
             >
               查看完整隐私政策
               <svg
@@ -160,11 +161,12 @@ export function ConsentPage({
               </svg>
             </button>
             <div
+              aria-hidden={!policyOpen}
               className={
                 "grid transition-[grid-template-rows] duration-[var(--dur-base)] ease-[var(--ease-soft)] " +
                 (policyOpen
                   ? "mt-3 grid-rows-[1fr] opacity-100"
-                  : "grid-rows-[0fr] opacity-0")
+                  : "invisible grid-rows-[0fr] opacity-0")
               }
             >
               <div className="overflow-hidden">
@@ -200,15 +202,16 @@ export function ConsentPage({
       {/* 底部操作：手机不滚动即可点，并避让安全区 */}
       <div className="shrink-0 border-t border-line bg-surface">
         <div className="mx-auto w-full max-w-[34rem] px-6 pb-[max(1rem,calc(env(safe-area-inset-bottom)+0.75rem))] pt-3">
-          <button
-            type="button"
+          <ToneButton
+            variant="primary"
+            size="md"
+            className="w-full"
             onClick={onAgree}
             disabled={!canContinue}
-            className="flex min-h-10 w-full items-center justify-center rounded-control bg-brand px-4 text-sub font-medium text-on-brand transition duration-[var(--dur-quick)] ease-out hover:bg-[var(--tone-primary-hover)] active:scale-[0.995] disabled:cursor-not-allowed disabled:bg-[var(--tone-bg-disabled)] disabled:text-[var(--tone-ink-disabled)]"
           >
             同意并继续
-          </button>
-          <p className="mt-2 text-center text-xs leading-4 text-fg-faint">
+          </ToneButton>
+          <p className="mt-2 text-center text-sub leading-4 text-fg-faint">
             {canContinue
               ? "可随时在浏览器中清除本机数据"
               : "请先确认以上两项说明"}
@@ -240,7 +243,7 @@ function ConsentCheck({
       <span
         aria-hidden="true"
         className={
-          "mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-[6px] border transition duration-[var(--dur-quick)] " +
+          "mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-[var(--tone-radius-sm)] border transition duration-[var(--dur-quick)] " +
           (checked
             ? "border-accent bg-accent text-on-brand"
             : "border-line-strong bg-surface text-transparent")

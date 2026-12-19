@@ -68,7 +68,7 @@ export function EmptyState({
 export function Skeleton({ className = "" }: { className?: string }) {
   return (
     <div
-      className={`animate-pulse rounded-[6px] bg-[var(--tone-bg-muted)] ${className}`}
+      className={`animate-pulse rounded-[var(--tone-radius-sm)] bg-[var(--tone-bg-muted)] ${className}`}
     />
   );
 }
@@ -107,11 +107,11 @@ export const inputCls =
 
 /** 列表操作小按钮（文字按钮） */
 export const rowBtn =
-  "cursor-pointer rounded-[8px] px-2.5 py-1 text-xs font-medium transition duration-[var(--dur-quick)]";
+  "cursor-pointer rounded-[var(--tone-radius-sm)] px-2.5 py-1 text-xs font-medium transition duration-[var(--dur-quick)]";
 
 /** 列表操作带边框按钮 */
 export const rowBtnBorder =
-  "cursor-pointer rounded-[8px] border border-line bg-transparent px-2.5 py-1 text-xs text-fg-muted transition duration-[var(--dur-quick)] hover:bg-sunken hover:text-fg";
+  "cursor-pointer rounded-[var(--tone-radius-sm)] border border-line bg-transparent px-2.5 py-1 text-xs text-fg-muted transition duration-[var(--dur-quick)] hover:bg-sunken hover:text-fg";
 
 /** 卡片容器（surface + hairline，静置无阴影，hover 轻微提升） */
 export const cardCls = "rounded-card border border-line bg-surface";

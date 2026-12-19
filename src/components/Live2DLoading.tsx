@@ -2,6 +2,7 @@
 // 关键：仅「首次加载/无可用画面」时使用整块占位；切换角色时用 Live2DSwitching 轻提示，
 // 保留上一帧角色可见，避免加载态把画面盖住。
 import { TypeWriter } from "./Spinner";
+import { ToneButton } from "./tone";
 
 /**
  * 中性兜底：模型未渲染/加载失败/超时时使用。
@@ -44,7 +45,7 @@ export function Live2DFallback({
         <p className="truncate text-sm font-medium text-fg-muted">
           {name || "Live2D 角色"}
         </p>
-        <p className="mt-1 text-xs leading-relaxed text-fg-faint">
+        <p className="mt-1 text-sub leading-relaxed text-fg-faint">
           角色暂不可用，文字对话不受影响
         </p>
         {detail && (
@@ -63,20 +64,14 @@ export function Live2DFallback({
       </div>
       <div className="flex items-center gap-2">
         {onRetry && (
-          <button
-            onClick={onRetry}
-            className="h-8 rounded-control bg-brand px-3 text-sub font-medium text-on-brand transition hover:bg-[var(--tone-primary-hover)]"
-          >
+          <ToneButton variant="primary" size="sm" onClick={onRetry}>
             重试
-          </button>
+          </ToneButton>
         )}
         {onTextOnly && (
-          <button
-            onClick={onTextOnly}
-            className="h-8 rounded-control border border-line px-3 text-sub text-fg-muted transition hover:border-line-strong hover:bg-[var(--tone-bg-hover)] hover:text-fg"
-          >
+          <ToneButton variant="secondary" size="sm" onClick={onTextOnly}>
             仅文字对话
-          </button>
+          </ToneButton>
         )}
       </div>
     </div>
@@ -94,9 +89,6 @@ export function Live2DLoading({ text = "正在加载角色…" }: { text?: strin
         loop
         className="text-sm text-fg-muted"
       />
-      <p className="font-mono text-xs text-fg-faint">
-        $ loading ...
-      </p>
     </div>
   );
 }

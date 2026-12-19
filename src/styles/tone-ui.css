@@ -1,5 +1,15 @@
 /* ==========================================================================
  * Tone UI · 应用层补齐
+ *
+ * 圆角规范（唯一取值来源，按控件类型固定，不允许相近但不一致的值并存）：
+ *   pill 9999  → 头像、圆形图标键、分段/筛选胶囊
+ *   sm    6px  → xs 按钮、徽标、chip、代码片段、内联小控件
+ *   md   10px  → 常规按钮 / 输入框 / 下拉 / 菜单项 / 列表行 / 分段容器
+ *   lg   16px  → 卡片、弹窗、浮层面板、消息气泡
+ *   xl   22px  → 移动端 Sheet、全屏浮层
+ * 对应 token：--tone-radius-pill / -sm / -md / -lg / -xl，
+ * 组件里禁止再写 rounded-[Npx] 之类的像素圆角。
+ *
  * tone-components.css 是官方 tone.css 的抽取结果，只含「基础几何 + 状态钩子」；
  * 官方从 Tailwind 类注入的语义变体（按钮 6 变体、badge 底色、开关轨道、
  * 输入组边框）在这里按官方源码逐条落成 CSS，保持同一套 data-* DOM 契约，
@@ -280,9 +290,37 @@
 .tone-dialog-backdrop {
   position: fixed;
   inset: 0;
-  z-index: var(--tone-z-backdrop, 40);
+  z-index: var(--z-backdrop, 40);
   background-color: var(--tone-scrim);
   backdrop-filter: blur(1px);
+}
+
+/* ---------- 动效降级：减少动态 / 瞬时模式 ---------- */
+
+/* prefers-reduced-motion：直接去掉位移与缩放，不做 1ms 假动画 */
+@media (prefers-reduced-motion: reduce) {
+  [class*="animate-"],
+  .view-enter,
+  .chat-message-enter,
+  .scrim-in,
+  .modal-in {
+    animation: none !important;
+  }
+  .tone-dialog-motion,
+  .tone-nav-content {
+    transition: none !important;
+    transform: none !important;
+  }
+}
+
+/* Tone 瞬时模式：所有过渡与动画立即完成 */
+[data-tone-motion="instant"] *,
+[data-tone-motion="instant"] *::before,
+[data-tone-motion="instant"] *::after {
+  animation-duration: 0ms !important;
+  animation-delay: 0ms !important;
+  transition-duration: 0ms !important;
+  transition-delay: 0ms !important;
 }
 
 /* ---------- 页面结构：页头 / 分区 ---------- */
@@ -346,9 +384,10 @@
 /* 设置行：左说明右控件，窄屏自动堆叠 */
 .tone-setting-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: var(--tone-space-4);
+  gap: var(--tone-space-3) var(--tone-space-4);
   padding-block: var(--tone-space-3);
 }
 .tone-setting-row + .tone-setting-row {
@@ -380,8 +419,8 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: var(--tone-space-2);
-  padding: var(--tone-space-8) var(--tone-space-4);
+  gap: var(--tone-space-1-5);
+  padding: var(--tone-space-4) var(--tone-space-3);
   text-align: center;
 }
 .tone-empty-icon {

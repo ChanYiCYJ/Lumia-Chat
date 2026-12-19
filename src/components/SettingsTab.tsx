@@ -278,10 +278,7 @@ export function SettingsTab({
   return (
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 pb-safe sm:p-8">
       <div className="mx-auto w-full max-w-[46rem] space-y-6">
-        <TonePageHeader
-          title="设置"
-          description="模型接入、对话与朗读偏好、云端同步都在这里调整；密钥与偏好只保存在本机。"
-        />
+        <TonePageHeader title="设置" />
 
         {/* 模型服务：管理员代配时只做说明，否则内联接入表单 */}
         <ToneSection title={sectionTitle("api", "模型服务")}>
@@ -330,7 +327,7 @@ export function SettingsTab({
                   htmlFor="settings-search-key"
                   hint={
                     deepseekReady
-                      ? "留空则复用模型 Key。"
+                      ? undefined
                       : "可填专用 Key，或到「模型服务」选 DeepSeek 并填 Key。"
                   }
                 >

@@ -229,7 +229,7 @@ export function KbPageTree({
       {/* 顶部拖放条：拖到此处 = 移到顶层 */}
       <div
         className={cx(
-          "mx-1 mb-1 rounded-sm text-center text-meta transition-all duration-[var(--dur-quick)]",
+          "mx-1 mb-1 rounded-sm text-center text-meta transition-colors duration-[var(--dur-quick)]",
           dropTarget?.type === "root"
             ? "h-6 bg-accent-soft leading-6 text-accent outline-1 outline-dashed outline-accent"
             : dragId
@@ -477,7 +477,7 @@ export function KbPageTree({
                 <div
                   role="menu"
                   aria-label="页面操作"
-                  className="kimo-kb-row-menu absolute right-1 top-full z-[var(--z-dropdown)] mt-0.5 flex w-40 animate-[kpop_var(--dur-quick)_var(--ease-soft)] flex-col rounded-md border border-line bg-surface-raised p-1 shadow-float"
+                  className="kimo-kb-row-menu absolute right-1 top-full z-[var(--z-dropdown)] mt-0.5 flex w-40 animate-[kpop_var(--dur-quick)_var(--ease-soft)] flex-col rounded-[var(--tone-radius-sm)] border border-line bg-surface-raised p-1 shadow-float"
                   onClick={(e) => e.stopPropagation()}
                 >
                   <button

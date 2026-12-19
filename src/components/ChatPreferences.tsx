@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { cx, ToneCard, ToneSwitch } from "./tone";
+import { IconBook, IconChevronRight } from "./tone/icons";
 
 /** 输入区收缩菜单：Live2D / 知识库入口（P4 起不再提供三档模式选择，深度由编排层决定） */
 export function ChatPreferences({
@@ -92,20 +93,9 @@ export function ChatPreferences({
             )}
           >
             <span className="flex min-w-0 items-center gap-2 text-sub font-medium text-fg">
-              <svg
-                className="h-4 w-4 shrink-0 text-fg-muted"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                aria-hidden="true"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M4 19.5A2.5 2.5 0 016.5 17H20V4H6.5A2.5 2.5 0 004 6.5v13zM4 19.5A2.5 2.5 0 006.5 17H20"
-                />
-              </svg>
+              <span className="shrink-0 text-fg-muted">
+                <IconBook size={16} />
+              </span>
               <span className="truncate">知识库条目</span>
               {selectedKbCount > 0 && (
                 <span className="shrink-0 text-meta font-normal text-fg-faint">
@@ -113,16 +103,9 @@ export function ChatPreferences({
                 </span>
               )}
             </span>
-            <svg
-              className="h-4 w-4 shrink-0 text-fg-faint"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              aria-hidden="true"
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-            </svg>
+            <span className="shrink-0 text-fg-faint">
+              <IconChevronRight size={16} />
+            </span>
           </button>
         </ToneCard>
       </section>

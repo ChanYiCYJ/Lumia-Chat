@@ -14,7 +14,7 @@ export function Spinner({
   };
   return (
     <div
-      className={`inline-block animate-spin rounded-full border-line border-t-fg-muted ${sizes[size]} ${className}`}
+      className={`tone-spinner inline-block border-line border-t-fg-muted ${sizes[size]} ${className}`}
       role="status"
       aria-label="加载中"
     />
@@ -83,9 +83,6 @@ export function PageSpinner() {
         text="Think Different"
         className="text-xl font-medium tracking-[0.2em] text-fg-muted"
       />
-      <p className="font-mono text-xs text-fg-faint">
-        $ loading ...
-      </p>
     </div>
   );
 }

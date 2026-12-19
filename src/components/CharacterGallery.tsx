@@ -565,7 +565,7 @@ export function CharacterGallery({
         type="button"
         aria-label="关闭角色选择"
         onClick={onClose}
-        className="absolute inset-0 cursor-default bg-[var(--tone-scrim)] backdrop-blur-[2px]"
+        className="absolute inset-0 cursor-default bg-[var(--tone-scrim)]"
       />
       <div
         role="dialog"

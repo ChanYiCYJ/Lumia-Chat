@@ -44,7 +44,7 @@ export function PowerlineFooter({
         <>
           <span className="shrink-0 text-fg-faint">·</span>
           <span
-            className="shrink-0 tabular-nums"
+            className="tone-tabular shrink-0"
             title="本次提问累计 token（输入 / 输出）"
           >
             ↑{fmt(usage.input)} ↓{fmt(usage.output)}
@@ -55,7 +55,7 @@ export function PowerlineFooter({
         <>
           <span className="shrink-0 text-fg-faint">·</span>
           <span
- className="shrink-0 tabular-nums text-success-strong dark:text-success-strong"
+ className="tone-tabular shrink-0 text-success-strong dark:text-success-strong"
             title={`提示词缓存命中 ${fmt(usage!.cacheRead)} / ${fmt(usage!.cacheRead + usage!.input)}`}
           >
             缓存 {cachePct}%

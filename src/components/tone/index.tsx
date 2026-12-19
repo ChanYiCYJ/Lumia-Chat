@@ -267,11 +267,17 @@ export function ToneTextarea({
 
 export function ToneSelect({
   className,
+  wrapperClassName,
   children,
   ...rest
-}: SelectHTMLAttributes<HTMLSelectElement>) {
+}: SelectHTMLAttributes<HTMLSelectElement> & { wrapperClassName?: string }) {
   return (
-    <span className="relative flex w-full items-center">
+    <span
+      className={cx(
+        "relative flex w-full items-center",
+        wrapperClassName,
+      )}
+    >
       <select {...rest} className={cx("tone-input tone-select", className)}>
         {children}
       </select>
@@ -513,7 +519,7 @@ export function ToneEmptyState({
         {icon && <span className="tone-empty-icon">{icon}</span>}
         <p className="tone-empty-state-title">{title}</p>
         {description && (
-          <p className="m-0 text-[12px] leading-relaxed text-[var(--tone-ink-faint)]">
+          <p className="m-0 text-sub leading-relaxed text-[var(--tone-ink-faint)]">
             {description}
           </p>
         )}
@@ -601,11 +607,13 @@ export function ToneSettingRow({
 }) {
   return (
     <div className="tone-setting-row">
-      <div className="min-w-0 flex-1">
+      <div className="min-w-[14rem] flex-1">
         <p className="tone-setting-label">{label}</p>
         {description && <p className="tone-setting-desc">{description}</p>}
       </div>
-      <div className="flex shrink-0 items-center gap-2">{children}</div>
+      <div className="flex min-w-0 max-w-full shrink-0 flex-wrap items-center justify-end gap-2">
+        {children}
+      </div>
     </div>
   );
 }

@@ -37,7 +37,8 @@ import {
 } from "../lib/kbStore";
 import { hasNotionCfg } from "../lib/notion";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { ToneSegmented } from "./tone";
+import { ToneButton, ToneInput, ToneSegmented, ToneSelect } from "./tone";
+import { IconClose, IconPlus, IconSearch } from "./tone/icons";
 import { KbInsightPanel } from "./KbInsightPanel";
 import { NotionIcon } from "./ui";
 import { KbPageTree } from "./KbPageTree";
@@ -72,7 +73,7 @@ class KbEditorBoundary extends Component<
     if (this.state.hasError) {
       return (
         <textarea
-          className="min-h-0 w-full flex-1 resize-none bg-transparent px-2.5 py-2 text-sm leading-relaxed outline-none"
+          className="tone-textarea min-h-0 w-full flex-1 resize-none border-0 bg-transparent px-2.5 py-2 text-sm leading-relaxed"
           value={this.props.fallbackValue}
           onChange={(e) => this.props.onFallbackChange(e.target.value)}
           placeholder="编辑器异常，已降级为纯文本编辑"
@@ -1023,12 +1024,12 @@ export function AgentPanel({
       }
     >
       {dragOver && (
-        <div className="absolute inset-0 z-[var(--z-modal)] flex items-center justify-center bg-[var(--tone-scrim)] backdrop-blur-[1px] pointer-events-none">
+        <div className="absolute inset-0 z-[var(--z-modal)] flex items-center justify-center bg-[var(--tone-scrim)] pointer-events-none">
           <div className="rounded-card border border-line bg-surface p-6 text-center shadow-float">
             <p className="text-sm font-medium text-fg">
               释放文件到编辑器
             </p>
-            <p className="mt-1 text-xs text-fg-faint">.md / .txt</p>
+            <p className="mt-1 text-sub text-fg-faint">.md / .txt</p>
           </div>
         </div>
       )}
@@ -1173,44 +1174,29 @@ export function AgentPanel({
             {/* 头部：单行工具条（搜索 / Notion 状态 / ⋯ 操作），不再常驻大字提示 */}
             <div className="flex flex-none items-center gap-1.5 px-2.5 pt-2.5">
               {searchOpen ? (
-                <div className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-control border border-line bg-surface px-2">
-                  <svg
-                    className="h-3.5 w-3.5 shrink-0 text-fg-muted"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                  >
-                    <circle cx="11" cy="11" r="7" />
-                    <path strokeLinecap="round" d="M20 20l-3.5-3.5" />
-                  </svg>
-                  <input
-                    autoFocus
-                    value={entrySearch}
-                    onChange={(e) => setEntrySearch(e.target.value)}
-                    placeholder="搜索页面…"
-                    className="min-w-0 flex-1 bg-transparent text-sub text-fg outline-none placeholder:text-fg-muted"
-                  />
-                  <button
-                    onClick={() => {
-                      setEntrySearch("");
-                      setSearchOpen(false);
-                    }}
-                    title="关闭搜索"
-                    aria-label="关闭搜索"
-                    className="grid h-5 w-5 shrink-0 cursor-pointer place-items-center rounded-full text-fg-muted transition hover:bg-sunken hover:text-fg"
-                  >
-                    <svg
-                      className="h-3.5 w-3.5"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
+                <ToneInput
+                  autoFocus
+                  size="sm"
+                  wrapperClassName="min-w-0 flex-1"
+                  leadingIcon={<IconSearch className="h-3.5 w-3.5" />}
+                  value={entrySearch}
+                  onChange={(e) => setEntrySearch(e.target.value)}
+                  placeholder="搜索页面…"
+                  className="text-sub"
+                  trailing={
+                    <button
+                      onClick={() => {
+                        setEntrySearch("");
+                        setSearchOpen(false);
+                      }}
+                      title="关闭搜索"
+                      aria-label="关闭搜索"
+                      className="tone-focus grid h-5 w-5 shrink-0 cursor-pointer place-items-center rounded-full text-fg-muted transition hover:bg-sunken hover:text-fg"
                     >
-                      <path strokeLinecap="round" d="M6 18L18 6M6 6l12 12" />
-                    </svg>
-                  </button>
-                </div>
+                      <IconClose className="h-3.5 w-3.5" />
+                    </button>
+                  }
+                />
               ) : (
                 <>
                   {hasNotionCfg() && (
@@ -1365,16 +1351,17 @@ export function AgentPanel({
                           <p className="text-sub font-medium text-fg">
                             还没有页面
                           </p>
-                          <p className="max-w-[24ch] text-xs leading-relaxed text-fg-muted">
+                          <p className="max-w-[24ch] text-sub leading-relaxed text-fg-muted">
                             新建一页，或用 Markdown 导入既有笔记。
                           </p>
-                          <button
-                            type="button"
+                          <ToneButton
+                            variant="primary"
+                            size="sm"
+                            className="mt-1"
                             onClick={startNewPage}
-                            className="mt-1 h-8 cursor-pointer rounded-control bg-brand px-3 text-sub font-medium text-on-brand transition hover:bg-[var(--tone-primary-hover)]"
                           >
                             新建页面
-                          </button>
+                          </ToneButton>
                         </div>
                       )
                     }
@@ -1382,22 +1369,16 @@ export function AgentPanel({
                 </div>
                 {/* 底部：新建页面（单击直达编辑器；搜索/导入导出已上移到头部） */}
                 <div className="pointer-events-none absolute inset-x-0 bottom-4 z-[var(--z-content)] flex justify-center">
-                  <button
+                  <ToneButton
+                    variant="secondary"
+                    size="icon-lg"
+                    className="pointer-events-auto rounded-full"
                     onClick={startNewPage}
                     title="新建页面"
                     aria-label="新建页面"
-                    className="pointer-events-auto grid h-11 w-11 shrink-0 cursor-pointer place-items-center rounded-full border border-line bg-surface text-fg-muted transition hover:text-fg active:scale-95"
                   >
-                    <svg
-                      className="h-5 w-5"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.8"
-                    >
-                      <path strokeLinecap="round" d="M12 5v14M5 12h14" />
-                    </svg>
-                  </button>
+                    <IconPlus className="h-5 w-5" />
+                  </ToneButton>
                 </div>
               </div>
               <KbInsightPanel
@@ -1429,7 +1410,7 @@ export function AgentPanel({
  <div className="flex flex-none items-center gap-2 border-b border-line px-2 py-1.5 -strong">
                 <button
                   onClick={goBackToKb}
- className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-fg-faint transition hover:bg-sunken hover:text-fg-muted dark:hover:text-fg-faint"
+ className="grid h-7 w-7 shrink-0 place-items-center rounded-[var(--tone-radius-md)] text-fg-faint transition hover:bg-sunken hover:text-fg-muted dark:hover:text-fg-faint"
                   title="返回知识库"
                   aria-label="返回知识库"
                 >
@@ -1458,18 +1439,20 @@ export function AgentPanel({
                   <span className="shrink-0 text-xs text-fg-faint">
                     子页
                   </span>
-                  <select
-                    value={draftParentId}
-                    onChange={(e) => setDraftParentId(e.target.value)}
- className="min-w-0 flex-1 rounded-md border border-line bg-surface px-1.5 py-1 text-xs text-fg-muted outline-none -strong "
-                  >
-                    <option value="">无（顶层页面）</option>
-                    {entries.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
+                  <span className="min-w-0 flex-1">
+                    <ToneSelect
+                      className="text-sub"
+                      value={draftParentId}
+                      onChange={(e) => setDraftParentId(e.target.value)}
+                    >
+                      <option value="">无（顶层页面）</option>
+                      {entries.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </ToneSelect>
+                  </span>
                 </div>
               )}
               <KbEditorBoundary
@@ -1551,7 +1534,7 @@ export function AgentPanel({
                   {/* 清空 */}
                   <button
                     onClick={clearEditor}
- className="grid h-7 w-7 place-items-center rounded-lg text-fg-muted transition hover:bg-sunken "
+ className="grid h-7 w-7 place-items-center rounded-[var(--tone-radius-md)] text-fg-muted transition hover:bg-sunken "
                     title="清空"
                     aria-label="清空"
                   >

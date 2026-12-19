@@ -58,26 +58,10 @@ export function interactionStatusLabel(
 
 function Spinner() {
   return (
-    <svg
-      className="h-3 w-3 shrink-0 animate-spin"
-      viewBox="0 0 24 24"
-      fill="none"
+    <span
+      className="tone-spinner h-3 w-3 shrink-0"
       aria-hidden="true"
-    >
-      <circle
-        className="opacity-25"
-        cx="12"
-        cy="12"
-        r="10"
-        stroke="currentColor"
-        strokeWidth="4"
-      />
-      <path
-        className="opacity-90"
-        fill="currentColor"
-        d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"
-      />
-    </svg>
+    />
   );
 }
 
@@ -212,10 +196,10 @@ export const Live2DInteractionCapsules = memo(
               data-interaction-state={snapshot.state}
               title={tooltip}
               className={
-                "inline-flex max-w-full items-center gap-1.5 rounded-pill border px-3 py-1.5 text-xs shadow-soft backdrop-blur " +
+                "inline-flex max-w-full items-center gap-1.5 rounded-[var(--tone-radius-pill)] border px-3 py-1.5 text-meta shadow-[var(--tone-shadow-popover)] " +
                 (isError
-                  ? "border-warning/40 bg-surface/90 text-warning-strong"
-                  : "border-line bg-surface/85 text-fg-muted")
+                  ? "border-[var(--tone-warning-border)] bg-surface text-warning-strong"
+                  : "border-line bg-surface text-fg-muted")
               }
             >
               {isError ? <WarningIcon /> : <Spinner />}

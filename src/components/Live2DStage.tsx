@@ -31,6 +31,7 @@ import {
 } from "../lib/live2d";
 import { loadLore } from "../lib/live2dLore";
 import { CharacterGallery } from "./CharacterGallery";
+import { ToneButton } from "./tone";
 
 /**
  * 只接受渲染帧 poster（data:image/...）。
@@ -71,10 +72,10 @@ function LoreDetail() {
           </span>
         </div>
  <div className="rounded-card border border-dashed border-line p-4 text-center -strong">
-          <p className="text-xs font-medium text-fg-muted">
+          <p className="text-sub font-medium text-fg-muted">
             暂无「{name}」的角色设定档案
           </p>
-          <p className="mt-1 text-xs text-fg-faint">
+          <p className="mt-1 text-sub text-fg-faint">
             首次会结合网络搜索与深度思考，自动生成完整的世界观与人物资料
           </p>
         </div>
@@ -119,10 +120,10 @@ function LoreDetail() {
         {rows.map(([label, text]) => (
           <div
             key={label}
-            className="rounded-lg bg-sunken px-2.5 py-2"
+            className="rounded-[var(--tone-radius-md)] bg-sunken px-2.5 py-2"
           >
-            <p className="text-xs font-semibold text-fg-faint">{label}</p>
-            <p className="mt-0.5 whitespace-pre-wrap text-xs leading-relaxed text-fg">
+            <p className="text-sub font-semibold text-fg-faint">{label}</p>
+            <p className="mt-0.5 whitespace-pre-wrap text-sub leading-relaxed text-fg">
               {text}
             </p>
           </div>
@@ -253,7 +254,7 @@ export function Live2DStage({
         <p className="text-sm text-fg-faint">
           Live2D 未开启
         </p>
-        <p className="text-xs leading-relaxed text-fg-faint">
+        <p className="text-sub leading-relaxed text-fg-faint">
           在对话页按{" "}
  <span className="rounded bg-sunken px-1.5 py-0.5 font-mono text-fg-muted ">
             /
@@ -308,12 +309,14 @@ export function Live2DStage({
                     <span className="truncate" title={core.error}>
                       {core.error || "角色加载失败"}
                     </span>
-                    <button
+                    <ToneButton
+                      variant="primary"
+                      size="xs"
+                      className="shrink-0 rounded-full"
                       onClick={retry}
-                      className="shrink-0 rounded-[6px] bg-brand px-2 py-0.5 text-xs font-medium text-on-brand transition hover:bg-[var(--tone-primary-hover)]"
                     >
                       重试
-                    </button>
+                    </ToneButton>
                   </span>
                 </div>
               </>
@@ -337,9 +340,11 @@ export function Live2DStage({
             不再用全屏角色目录替换整个页面。 */}
         {!panelOpen && (
           <div className="absolute inset-x-0 bottom-6 z-[var(--z-dropdown)] flex flex-col items-center px-3">
-            <button
+            <ToneButton
+              variant="secondary"
+              size="sm"
+              className="group max-w-full gap-1.5 rounded-full"
               onClick={() => setPanelOpen(true)}
-              className="group flex max-w-full animate-[kfade_0.3s_ease-out] items-center gap-1.5 rounded-pill border border-line bg-surface px-3 py-2 text-sub text-fg-muted shadow-[var(--tone-shadow-xs)] transition hover:border-line-strong hover:bg-[var(--tone-bg-hover)] hover:text-fg active:scale-[0.98]"
               title="换角色 / 角色资料"
             >
               <svg
@@ -356,12 +361,12 @@ export function Live2DStage({
                 />
               </svg>
               {isAuto && (
-                <span className="shrink-0 rounded-[6px] bg-[var(--tone-bg-muted)] px-1.5 py-0.5 text-meta leading-none text-fg-muted">
+                <span className="shrink-0 rounded-[var(--tone-radius-sm)] bg-[var(--tone-bg-muted)] px-1.5 py-0.5 text-meta leading-none text-fg-muted">
                   自动
                 </span>
               )}
               <span>换角色</span>
-            </button>
+            </ToneButton>
           </div>
         )}
 
