@@ -185,11 +185,15 @@ import {
   characterNameOf,
   LIVE2D_CHARACTERS,
   LIVE2D_MODEL_AUTO,
+  loadCustomModels,
   loadLive2dModel,
   onAutoPickRequest,
   parseEmotionTag,
+  randomLive2dModel,
+  requestAutoPick,
   resolveLive2dModel,
   saveAutoPick,
+  saveLive2dModel,
   stripEmotionTag,
   type Emotion,
 } from "../lib/live2d";
@@ -209,6 +213,8 @@ import {
   subscribe,
 } from "../lib/live2dCore";
 import { subscribeAvatarEvents } from "../lib/avatarEvents";
+import { characterModelName } from "../lib/character/modelRef";
+import { loadCharacterCollection } from "../lib/character/store";
 /** 浏览器内置语音兼底：后端 TTS 不可用（如 502 / 网络被拦）时仍能出声。 */
 function stopBrowserSpeak() {
   try {
@@ -265,6 +271,8 @@ import { buildCrossSessionDigest } from "../lib/crossSession";
 import type { AgentSettingsProps } from "./SettingsTab";
 import { useToast } from "../lib/toast";
 import { Live2DBackground } from "./Live2DBackground";
+import { CharacterGallery } from "./CharacterGallery";
+import { Live2DCharacterCard } from "./Live2DCharacterCard";
 import { Live2DInteractionCapsules } from "./Live2DInteractionCapsules";
 import {
   createCharacterAgentInteractionSource,
@@ -1828,6 +1836,19 @@ export function AIChat({
   });
   /** Live2D 功能是否生效（用户开关 + 后台开关） */
   const l2dEnabled = live2dOn && settings.live2d_enable !== "0";
+  /** 角色相关本地数据：自定义模型 + 当前是否 AI 自动选角 + 选择面板开关 */
+  const [customModels, setCustomModels] = useState(() => loadCustomModels());
+  const [characterAuto, setCharacterAuto] = useState(
+    () => loadLive2dModel() === LIVE2D_MODEL_AUTO,
+  );
+  const [characterPanelOpen, setCharacterPanelOpen] = useState(false);
+  /** 打开面板时刷新自定义模型，避免 Agent 面板里刚导入/移除的模型在聊天页仍是旧列表 */
+  useEffect(() => {
+    if (characterPanelOpen) setCustomModels(loadCustomModels());
+  }, [characterPanelOpen]);
+  useEffect(() => {
+    if (!l2dEnabled) setCharacterPanelOpen(false);
+  }, [l2dEnabled]);
   /** 统一学习会话：聊天紧凑卡 / 专注层 / Live2D 对话框共享 */
   const learning = useLearningState(activeId);
   // 背诵状态按会话隔离：切换会话立即读取该会话自己的进度（旧会话完整保留）
@@ -1850,10 +1871,11 @@ export function AIChat({
     return () => window.removeEventListener("resize", onR);
   }, []);
   /**
-   * Live2D 对话页：角色作为对话主视觉，不再按窗口宽度关闭（手机/桌面/WebView 同一套）。
-   * 关闭 Live2D 或打开 Agent 面板时回到标准布局。
+   * 对话页不再用全屏 Live2D 舞台占据主视觉：角色收进消息区上方的紧凑卡片，
+   * 点击后打开紧凑选择面板。标准聊天布局（消息列表 / 输入框）保持不变。
+   * 动画舞台仍保留在 Agent 面板的 Live2D tab 中。
    */
-  const live2dImmersive = l2dEnabled && !agentOpen;
+  const live2dImmersive = false;
   /**
    * 沉浸态“看角色”模式：收起消息卡，把躯干/手部点按区还给角色。
    * 默认仍显示最新消息，用户可一键切换（避免消息卡永久压住角色下半身）。
@@ -2569,6 +2591,7 @@ export function AIChat({
   useEffect(() => {
     const run = async () => {
       if (!l2dEnabled || loadLive2dModel() !== LIVE2D_MODEL_AUTO) return;
+      setCharacterAuto(true);
       if (autoPickBusyRef.current) return;
       autoPickBusyRef.current = true;
       // 延迟等知识库异步加载完成后再选角
@@ -2607,6 +2630,8 @@ export function AIChat({
   const [currentModel, setCurrentModel] = useState<string>(
     () => getState().modelName || resolveLive2dModel(settings.live2d_model),
   );
+  /** live2dCore 状态镜像：卡片需要显示加载/失败/就绪，不再只关心模型名 */
+  const [live2dCore, setLive2dCore] = useState(() => getState());
   /** 切换角色后旧的说话胶囊立即丢弃，等新角色的新回复到达再显示 */
   const [speechDismissed, setSpeechDismissed] = useState(false);
   const prevSpeechModel = useRef(currentModel);
@@ -2625,7 +2650,9 @@ export function AIChat({
   useEffect(() => {
     const unsub = subscribe(() => {
       const st = getState();
+      setLive2dCore(st);
       if (st.modelName) setCurrentModel(st.modelName);
+      setCharacterAuto(loadLive2dModel() === LIVE2D_MODEL_AUTO);
     });
     return unsub;
   }, []);
@@ -2645,6 +2672,61 @@ export function AIChat({
       ? `你是「${name}」，是对话界面中显示的 Live2D 虚拟角色。请始终以「${name}」的身份与用户自然互动，保持角色感（详细的角色设定档案整理完成后会自动补充）。当用户问你是谁、你的名字或来历时，直接告诉用户你就是「${name}」，不要说自己是通用 AI 助手。`
       : "";
   }, [personaMode, lore, currentModel]);
+  /** 聊天页紧凑卡片的展示数据：名称 / 头像 / 状态都由真实角色数据推导 */
+  const currentCharacterName = useMemo(() => {
+    const custom = customModels.find((item) => item.model === currentModel);
+    return (
+      custom?.name?.trim() ||
+      characterNameOf(currentModel) ||
+      currentModel ||
+      "角色"
+    );
+  }, [customModels, currentModel]);
+  const currentCharacterAvatar = useMemo(() => {
+    try {
+      const collection = loadCharacterCollection();
+      const record = collection?.characters.find((item) =>
+        item.appearance.models.some(
+          (model) => characterModelName(model) === currentModel,
+        ),
+      );
+      return (
+        record?.profile.avatarUrl?.trim() ||
+        record?.profile.portraitUrl?.trim() ||
+        undefined
+      );
+    } catch {
+      return undefined;
+    }
+  }, [currentModel, characterPanelOpen]);
+  const characterCardStatus = (() => {
+    if (live2dCore.status === "loading") {
+      return {
+        label: characterAuto ? "AI 正在选角…" : "正在加载角色…",
+        tone: "warning" as const,
+      };
+    }
+    if (live2dCore.status === "error") {
+      // 选择已经提交，失败的是预览渲染；不要把「切换失败」误导给用户。
+      return { label: "角色预览不可用", tone: "warning" as const };
+    }
+    if (characterAuto) {
+      return { label: "AI 自动选角", tone: "accent" as const };
+    }
+    return { label: "使用中", tone: "accent" as const };
+  })();
+  const handleCharacterSwitched = useCallback((model: string) => {
+    setCharacterAuto(false);
+    setCurrentModel(model);
+  }, []);
+  const handleAutoCharacter = useCallback(() => {
+    setCharacterAuto(true);
+    saveLive2dModel(LIVE2D_MODEL_AUTO);
+    const picked = randomLive2dModel();
+    setCurrentModel(picked);
+    loadModel(picked).catch(() => {});
+    requestAutoPick();
+  }, []);
   /** 已尝试自动搜索过的模型（避免重复触发；角色切换并发时也不会被跳过） */
   const loreProcessedRef = useRef<Set<string>>(new Set());
   const effCfgRef = useRef(effCfg);
@@ -5423,6 +5505,27 @@ export function AIChat({
         )}
       </div>
 
+      {/* 角色卡片：紧凑入口，放在消息区上方的正常文档流中，不覆盖消息与输入框 */}
+      {l2dEnabled && (
+        <div className="relative z-[var(--z-sticky)] shrink-0 px-3 pt-1 sm:px-6">
+          <div className="mx-auto flex w-full max-w-3xl justify-end">
+            <Live2DCharacterCard
+              name={currentCharacterName}
+              model={currentModel}
+              avatarUrl={currentCharacterAvatar}
+              statusLabel={characterCardStatus.label}
+              statusTone={characterCardStatus.tone}
+              detail={
+                live2dCore.status === "error"
+                  ? live2dCore.error || "角色加载失败"
+                  : undefined
+              }
+              onOpen={() => setCharacterPanelOpen(true)}
+            />
+          </div>
+        </div>
+      )}
+
       {/* 手机沉浸：Live2D 已铺满背景；这里只留出可穿透的空白，让角色露出并接收点按/拖拽 */}
       {live2dImmersive && (
         <div className="pointer-events-none min-h-0 flex-1" aria-hidden />
@@ -6681,6 +6784,22 @@ export function AIChat({
         open={articleOpen}
         onClose={() => setArticleOpen(false)}
       />
+      {/* 角色选择面板：从聊天页紧凑卡片打开，桌面居中 / 窄屏底部 Sheet */}
+      {characterPanelOpen && (
+        <CharacterGallery
+          activeModel={currentModel}
+          isAuto={characterAuto}
+          loading={live2dCore.status === "loading"}
+          error={live2dCore.status === "error" ? live2dCore.error : undefined}
+          live2dStatus={live2dCore.status}
+          sessionId={activeId}
+          customs={customModels}
+          onClose={() => setCharacterPanelOpen(false)}
+          onStartChat={() => setCharacterPanelOpen(false)}
+          onSwitched={handleCharacterSwitched}
+          onAuto={handleAutoCharacter}
+        />
+      )}
       {/* 注意：沉浸态 Live2D 只在 chatBody 内挂载一次（见上方 live2dImmersive 分支）。
           这里曾再挂一个 Live2DBackground，两个容器会争用同一个 canvas（后者把 canvas 搬走，
           前者空白），已移除，保证同一时刻只有一个有效挂载点。 */}
