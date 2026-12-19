@@ -61,22 +61,22 @@ export function KnowledgeContractPanel() {
         {(Object.keys(KNOWLEDGE_SOURCES) as KnowledgeSourceId[]).map((id) => (
           <span
             key={id}
-            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] ${SOURCE_BADGE[id]}`}
+            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-meta ${SOURCE_BADGE[id]}`}
           >
             <span>{KNOWLEDGE_SOURCES[id].label}</span>
             <span className="font-semibold">{view.counts[id]}</span>
           </span>
         ))}
-        <span className="ml-auto text-[11px] text-fg-muted">
+        <span className="ml-auto text-meta text-fg-muted">
           共 {view.entries.length} 条
         </span>
-        <button type="button" onClick={refresh} className={`${btnSoft} min-h-7 px-2 text-[11px]`}>
+        <button type="button" onClick={refresh} className={`${btnSoft} min-h-7 px-2 text-meta`}>
           刷新
         </button>
       </div>
 
       {view.warnings.length > 0 && (
-        <div className="rounded-control bg-sunken p-2.5 text-[11px] leading-relaxed text-fg-muted">
+        <div className="rounded-control bg-sunken p-2.5 text-meta leading-relaxed text-fg-muted">
           <p className="font-medium text-warning">
             {view.warnings.length} 条数据存在缺失字段（已按默认值展示）
           </p>
@@ -107,7 +107,7 @@ export function KnowledgeContractPanel() {
               key={id}
               type="button"
               onClick={() => setSourceFilter(id)}
-              className={`rounded-full px-2 py-0.5 text-[10px] ${
+              className={`rounded-full px-2 py-0.5 text-meta ${
                 sourceFilter === id
                   ? "bg-accent-soft text-accent"
                   : "bg-sunken text-fg-muted"
@@ -119,33 +119,33 @@ export function KnowledgeContractPanel() {
         </div>
         {bundle && (
           <div className="space-y-1">
-            <p className="text-[10px] text-fg-muted">
+            <p className="text-meta text-fg-muted">
               命中 {bundle.items.length} 条 · {bundle.chars} 字符 ·{" "}
               {bundle.latencyMs}ms
               {bundle.truncated ? " · 已截断" : ""}
             </p>
             {bundle.items.length === 0 ? (
-              <p className="rounded-control bg-sunken p-2 text-[11px] text-fg-muted">
+              <p className="rounded-control bg-sunken p-2 text-meta text-fg-muted">
                 没有匹配结果。
               </p>
             ) : (
               <ul className="max-h-48 space-y-1 overflow-y-auto rounded-control border border-line/60 p-1.5">
                 {bundle.items.map((hit) => (
-                  <li key={hit.id} className="rounded-control px-2 py-1 hover:bg-sunken">
+                  <li key={hit.id} className="rounded-control px-2 py-1 hover:bg-[var(--tone-bg-hover)]">
                     <div className="flex items-center gap-1.5">
                       <span
-                        className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] ${SOURCE_BADGE[hit.sourceId]}`}
+                        className={`shrink-0 rounded-full px-1.5 py-0.5 text-meta ${SOURCE_BADGE[hit.sourceId]}`}
                       >
                         {KNOWLEDGE_SOURCES[hit.sourceId].label}
                       </span>
                       <span className="truncate text-xs font-medium text-fg">
                         {hit.title}
                       </span>
-                      <span className="ml-auto shrink-0 text-[10px] text-fg-muted">
+                      <span className="ml-auto shrink-0 text-meta text-fg-muted">
                         {hit.score.toFixed(2)}
                       </span>
                     </div>
-                    <p className="mt-0.5 line-clamp-2 text-[11px] leading-relaxed text-fg-muted">
+                    <p className="mt-0.5 line-clamp-2 text-meta leading-relaxed text-fg-muted">
                       {hit.snippet}
                     </p>
                   </li>
@@ -167,30 +167,30 @@ export function KnowledgeContractPanel() {
           className="max-h-80 space-y-1 overflow-y-auto overscroll-contain rounded-control border border-line/60 p-1.5"
         >
           {view.entries.slice(0, MAX_ROWS).map((entry) => (
-            <li key={entry.id} className="rounded-control px-2 py-1.5 hover:bg-sunken">
+            <li key={entry.id} className="rounded-control px-2 py-1.5 hover:bg-[var(--tone-bg-hover)]">
               <div className="flex items-center gap-1.5">
                 <span
-                  className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] ${SOURCE_BADGE[entry.sourceId]}`}
+                  className={`shrink-0 rounded-full px-1.5 py-0.5 text-meta ${SOURCE_BADGE[entry.sourceId]}`}
                 >
                   {KNOWLEDGE_SOURCES[entry.sourceId].label}
                 </span>
-                <span className="shrink-0 text-[10px] text-fg-muted">
+                <span className="shrink-0 text-meta text-fg-muted">
                   {KIND_LABEL[entry.kind]}
                 </span>
                 <span className="truncate text-xs font-medium text-fg">{entry.title}</span>
                 {entry.updatedAt > 0 && (
-                  <span className="ml-auto shrink-0 text-[10px] text-fg-muted">
+                  <span className="ml-auto shrink-0 text-meta text-fg-muted">
                     {new Date(entry.updatedAt).toLocaleDateString("zh-CN")}
                   </span>
                 )}
               </div>
               {entry.tags.length > 0 && (
-                <p className="mt-0.5 truncate text-[10px] text-fg-muted">
+                <p className="mt-0.5 truncate text-meta text-fg-muted">
                   {entry.tags.map((t) => `#${t}`).join(" ")}
                 </p>
               )}
               {entry.text && (
-                <p className="mt-0.5 line-clamp-2 text-[11px] leading-relaxed text-fg-muted">
+                <p className="mt-0.5 line-clamp-2 text-meta leading-relaxed text-fg-muted">
                   {entry.text}
                 </p>
               )}
@@ -200,7 +200,7 @@ export function KnowledgeContractPanel() {
       ))}
 
       {!query.trim() && view.entries.length > MAX_ROWS && (
-        <p className="text-[11px] text-fg-muted">
+        <p className="text-meta text-fg-muted">
           仅显示前 {MAX_ROWS} 条，共 {view.entries.length} 条。
         </p>
       )}

@@ -92,7 +92,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={value}>
       {children}
       {/* Toast 容器：放在顶部，避免遮挡输入框与发送按钮 */}
-      <div className="pointer-events-none fixed left-1/2 top-[calc(env(safe-area-inset-top)+3.5rem)] z-[100] flex w-full max-w-sm -translate-x-1/2 flex-col items-center gap-2 px-4">
+      <div className="pointer-events-none fixed left-1/2 top-[calc(env(safe-area-inset-top)+3.5rem)] z-[var(--z-toast)] flex w-full max-w-sm -translate-x-1/2 flex-col items-center gap-2 px-4">
         {toasts.map((t) => (
           <div
             key={t.id}

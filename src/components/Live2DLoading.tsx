@@ -21,11 +21,11 @@ export function Live2DFallback({
   return (
     <div
       data-live2d-fallback="1"
-      className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-gradient-to-b from-surface via-sunken to-sunken px-6 text-center"
+      className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-surface px-6 text-center"
     >
       <div
         aria-hidden
-        className="grid h-24 w-20 place-items-center rounded-[44%_44%_38%_38%/52%_52%_44%_44%] bg-line/45 text-fg-faint"
+        className="grid h-24 w-20 place-items-center rounded-[44%_44%_38%_38%/52%_52%_44%_44%] bg-[var(--tone-bg-muted)] text-fg-faint"
       >
         <svg
           viewBox="0 0 80 96"
@@ -48,19 +48,24 @@ export function Live2DFallback({
           角色暂不可用，文字对话不受影响
         </p>
         {detail && (
-          <p
-            className="mx-auto mt-1.5 max-w-[30ch] break-words text-[11px] leading-snug text-fg-faint/80"
-            title={detail}
-          >
-            {detail}
-          </p>
+          <details className="mx-auto mt-1.5 max-w-[30ch] text-left">
+            <summary className="cursor-pointer text-meta leading-snug text-fg-faint">
+              查看详情
+            </summary>
+            <p
+              className="mt-1 break-words font-mono text-meta leading-snug text-fg-faint"
+              title={detail}
+            >
+              {detail}
+            </p>
+          </details>
         )}
       </div>
       <div className="flex items-center gap-2">
         {onRetry && (
           <button
             onClick={onRetry}
-            className="rounded-full border border-border-control bg-surface px-3 py-1.5 text-xs text-fg transition hover:bg-sunken"
+            className="h-8 rounded-control bg-brand px-3 text-sub font-medium text-on-brand transition hover:bg-[var(--tone-primary-hover)]"
           >
             重试
           </button>
@@ -68,7 +73,7 @@ export function Live2DFallback({
         {onTextOnly && (
           <button
             onClick={onTextOnly}
-            className="rounded-full px-3 py-1.5 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg"
+            className="h-8 rounded-control border border-line px-3 text-sub text-fg-muted transition hover:border-line-strong hover:bg-[var(--tone-bg-hover)] hover:text-fg"
           >
             仅文字对话
           </button>
@@ -82,7 +87,7 @@ export function Live2DLoading({ text = "正在加载角色…" }: { text?: strin
   return (
     <div
       aria-live="polite"
-      className="pointer-events-none absolute inset-0 z-[var(--z-content)] flex animate-[kfade_0.2s_ease-out] flex-col items-center justify-center gap-2 bg-bg/95 backdrop-blur-[2px]"
+      className="pointer-events-none absolute inset-0 z-[var(--z-content)] flex animate-[kfade_0.2s_ease-out] flex-col items-center justify-center gap-2 bg-surface"
     >
       <TypeWriter
         text={text}
@@ -103,10 +108,10 @@ export function Live2DSwitching({ text = "正在切换角色…" }: { text?: str
       aria-live="polite"
       className="pointer-events-none absolute inset-x-0 top-2 z-[var(--z-content)] flex justify-center px-2 animate-[kfade_0.2s_ease-out]"
     >
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface/90 px-2.5 py-1 text-xs text-fg-muted shadow-soft backdrop-blur">
+      <span className="inline-flex items-center gap-1.5 rounded-pill border border-line bg-surface px-2.5 py-1 text-xs text-fg-muted shadow-[var(--tone-shadow-xs)]">
         <span
           aria-hidden
-          className="h-3 w-3 animate-spin rounded-full border-2 border-line-strong border-t-accent"
+          className="h-3 w-3 animate-spin rounded-full border-2 border-line-strong border-t-fg"
         />
         {text}
       </span>

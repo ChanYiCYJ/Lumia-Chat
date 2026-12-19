@@ -1022,12 +1022,12 @@ export function AgentPanel({
       }
     >
       {dragOver && (
-        <div className="absolute inset-0 z-[var(--z-modal)] flex items-center justify-center bg-black/25 backdrop-blur-[1px] pointer-events-none">
+        <div className="absolute inset-0 z-[var(--z-modal)] flex items-center justify-center bg-[var(--tone-scrim)] backdrop-blur-[1px] pointer-events-none">
           <div className="rounded-card border border-line bg-surface p-6 text-center shadow-float">
             <p className="text-sm font-medium text-fg">
               释放文件到编辑器
             </p>
-            <p className="mt-1 text-xs text-gray-400">.md / .txt</p>
+            <p className="mt-1 text-xs text-fg-faint">.md / .txt</p>
           </div>
         </div>
       )}
@@ -1039,15 +1039,15 @@ export function AgentPanel({
           (fullscreen ? "hidden" : "flex")
         }
       >
-        <div className="flex min-w-0 flex-1 gap-0.5 whitespace-nowrap rounded-control bg-sunken p-0.5">
+        <div className="flex min-w-0 flex-1 gap-0.5 whitespace-nowrap rounded-control bg-[var(--tone-control-track)] p-0.5">
           {/* 产物：本会话生成的文章/文档/搜索/网页/知识条/图片/笔记（原 View 已合并到这里） */}
           <button
             onClick={() => setTab("artifacts")}
             title="产物（文章 / 搜索 / 网页 / 文档 / 知识条 / 图片 / 笔记）"
             className={
-              "flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[9px] px-1.5 py-1.5 text-xs font-medium transition duration-[var(--dur-quick)] sm:px-2 " +
+              "flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[8px] px-1.5 py-1.5 text-xs font-medium transition duration-[var(--dur-quick)] sm:px-2 " +
               (tab === "artifacts"
-                ? "bg-surface text-fg shadow-soft animate-[kpop_0.18s_var(--ease-soft)]"
+                ? "bg-[var(--tone-control-thumb)] text-fg shadow-[var(--tone-control-thumb-shadow)]"
                 : "text-fg-muted hover:text-fg")
             }
           >
@@ -1071,9 +1071,9 @@ export function AgentPanel({
             onClick={() => setTab("live2d")}
             title="Live2D"
             className={
-              "flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[9px] px-1.5 py-1.5 text-xs font-medium transition duration-[var(--dur-quick)] sm:px-2 " +
+              "flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[8px] px-1.5 py-1.5 text-xs font-medium transition duration-[var(--dur-quick)] sm:px-2 " +
               (tab === "live2d"
-                ? "bg-surface text-fg shadow-soft animate-[kpop_0.18s_var(--ease-soft)]"
+                ? "bg-[var(--tone-control-thumb)] text-fg shadow-[var(--tone-control-thumb-shadow)]"
                 : "text-fg-muted hover:text-fg")
             }
           >
@@ -1174,7 +1174,7 @@ export function AgentPanel({
             {/* 头部：单行工具条（搜索 / Notion 状态 / ⋯ 操作），不再常驻大字提示 */}
             <div className="flex flex-none items-center gap-1.5 px-2.5 pt-2.5">
               {searchOpen ? (
-                <div className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-control border border-border-control bg-surface px-2">
+                <div className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-control border border-line bg-surface px-2">
                   <svg
                     className="h-3.5 w-3.5 shrink-0 text-fg-muted"
                     viewBox="0 0 24 24"
@@ -1359,11 +1359,25 @@ export function AgentPanel({
                     onMove={handleMove}
                     movingId={movingId}
                     empty={
-                      entrySearch.trim()
-                        ? "没有匹配的页面"
-                        : hasNotionCfg()
-                          ? "知识库还没有页面，点击下方 ＋ 新建"
-                          : "暂无条目，点击下方 ＋ 新建"
+                      entrySearch.trim() ? (
+                        "没有匹配的页面"
+                      ) : (
+                        <div className="flex flex-col items-center gap-2.5">
+                          <p className="text-sub font-medium text-fg">
+                            还没有页面
+                          </p>
+                          <p className="max-w-[24ch] text-xs leading-relaxed text-fg-muted">
+                            新建一页，或用 Markdown 导入既有笔记。
+                          </p>
+                          <button
+                            type="button"
+                            onClick={startNewPage}
+                            className="mt-1 h-8 cursor-pointer rounded-control bg-brand px-3 text-sub font-medium text-on-brand transition hover:bg-[var(--tone-primary-hover)]"
+                          >
+                            新建页面
+                          </button>
+                        </div>
+                      )
                     }
                   />
                 </div>
@@ -1413,10 +1427,10 @@ export function AgentPanel({
         {tab === "edit" && (
           <div className="flex min-h-0 flex-1">
             <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-              <div className="flex flex-none items-center gap-2 border-b border-gray-50 px-2 py-1.5 dark:border-gray-800">
+ <div className="flex flex-none items-center gap-2 border-b border-line px-2 py-1.5 -strong">
                 <button
                   onClick={goBackToKb}
-                  className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-gray-400 transition hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-800 dark:hover:text-gray-300"
+ className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-fg-faint transition hover:bg-sunken hover:text-fg-muted dark:hover:text-fg-faint"
                   title="返回知识库"
                   aria-label="返回知识库"
                 >
@@ -1430,25 +1444,25 @@ export function AgentPanel({
                     <path strokeLinecap="round" d="M19 12H5m7-7l-7 7 7 7" />
                   </svg>
                 </button>
-                <span className="min-w-0 truncate text-xs font-medium text-gray-600 dark:text-gray-300">
+                <span className="min-w-0 truncate text-xs font-medium text-fg-muted">
                   {activeEntry ? activeEntry.name : "新建条目"}
                 </span>
                 {!activeEntry && mdContent.trim() && (
-                  <span className="ml-auto shrink-0 rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-400 dark:bg-gray-800 dark:text-gray-500">
+ <span className="ml-auto shrink-0 rounded-full bg-sunken px-2 py-0.5 text-xs text-fg-faint ">
                     自动保存
                   </span>
                 )}
               </div>
               {/* 新建条目：可选父页面（子页面；仅已同步 Notion 的页面可作为父） */}
               {!activeEntry && (
-                <div className="flex flex-none items-center gap-1.5 border-b border-gray-50 px-2 py-1 dark:border-gray-800">
-                  <span className="shrink-0 text-xs text-gray-400">
+ <div className="flex flex-none items-center gap-1.5 border-b border-line px-2 py-1 -strong">
+                  <span className="shrink-0 text-xs text-fg-faint">
                     子页
                   </span>
                   <select
                     value={draftParentId}
                     onChange={(e) => setDraftParentId(e.target.value)}
-                    className="min-w-0 flex-1 rounded-md border border-gray-200 bg-white px-1.5 py-1 text-xs text-gray-600 outline-none dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"
+ className="min-w-0 flex-1 rounded-md border border-line bg-surface px-1.5 py-1 text-xs text-fg-muted outline-none -strong "
                   >
                     <option value="">无（顶层页面）</option>
                     {entries.map((p) => (
@@ -1465,7 +1479,7 @@ export function AgentPanel({
               >
                 <Suspense
                   fallback={
-                    <div className="grid flex-1 place-items-center text-xs text-gray-400">
+                    <div className="grid flex-1 place-items-center text-xs text-fg-faint">
                       编辑器加载中…
                     </div>
                   }
@@ -1487,12 +1501,12 @@ export function AgentPanel({
                   )}
                 </Suspense>
               </KbEditorBoundary>
-              <div className="flex flex-none items-center justify-between gap-2 border-t border-gray-100 px-3 py-1.5 dark:border-gray-800">
+ <div className="flex flex-none items-center justify-between gap-2 border-t border-line px-3 py-1.5 -strong">
                 <span className="min-w-0 truncate">
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-gray-200/80 bg-white px-2.5 py-1 text-xs text-gray-500 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-400">
+ <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 text-xs text-fg-muted -strong ">
                     {mdContent ? `${draftWordCount} 字` : "Markdown"}
                     {draftSaved ? (
-                      <span className="flex items-center gap-0.5 font-medium text-green-600 dark:text-green-400">
+ <span className="flex items-center gap-0.5 font-medium text-success-strong dark:text-success-strong">
                         <svg
                           className="h-3 w-3"
                           viewBox="0 0 24 24"
@@ -1509,7 +1523,7 @@ export function AgentPanel({
                         已保存
                       </span>
                     ) : (
-                      <span className="flex items-center gap-0.5 font-medium text-amber-500 dark:text-amber-400">
+ <span className="flex items-center gap-0.5 font-medium text-warning-strong dark:text-warning-strong">
                         <svg
                           className="h-3 w-3 animate-spin"
                           viewBox="0 0 24 24"
@@ -1538,7 +1552,7 @@ export function AgentPanel({
                   {/* 清空 */}
                   <button
                     onClick={clearEditor}
-                    className="grid h-7 w-7 place-items-center rounded-lg text-gray-500 transition hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800"
+ className="grid h-7 w-7 place-items-center rounded-lg text-fg-muted transition hover:bg-sunken "
                     title="清空"
                     aria-label="清空"
                   >
@@ -1590,7 +1604,7 @@ export function AgentPanel({
           (settings ? (
             <SettingsTab {...settings} />
           ) : (
-            <div className="flex min-h-0 flex-1 items-center justify-center p-8 text-center text-xs text-gray-400">
+            <div className="flex min-h-0 flex-1 items-center justify-center p-8 text-center text-xs text-fg-faint">
               设置暂不可用
             </div>
           ))}

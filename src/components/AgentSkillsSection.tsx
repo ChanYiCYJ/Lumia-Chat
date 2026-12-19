@@ -32,10 +32,10 @@ const SKILL_RISK_LABEL: Record<SkillRisk, string> = {
 };
 
 const SKILL_RISK_TONE: Record<SkillRisk, string> = {
-  low: "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300",
-  medium: "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300",
-  high: "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300",
-  unverified: "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300",
+ low: "bg-[var(--tone-success-soft)] text-success-strong dark:bg-[var(--tone-success-soft)] dark:text-success-strong",
+ medium: "bg-[var(--tone-warning-soft)] text-warning-strong dark:bg-[var(--tone-warning-soft)] dark:text-warning-strong",
+ high: "bg-[var(--tone-danger-soft)] text-danger-strong dark:bg-[var(--tone-danger-soft)] dark:text-danger-strong",
+  unverified: "bg-sunken text-fg-muted",
 };
 
 const SKILL_PHASE_LABEL: Record<string, string> = {
@@ -186,7 +186,7 @@ export function AgentSkillsSection({ compact = false }: { compact?: boolean }) {
         </div>
         {available && (
           <button
-            className="shrink-0 cursor-pointer rounded-control border border-line bg-surface px-2.5 py-1 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg"
+            className="shrink-0 cursor-pointer rounded-control border border-line bg-surface px-2.5 py-1 text-xs text-fg-muted transition hover:bg-[var(--tone-bg-hover)] hover:text-fg"
             onClick={() => void refresh()}
           >
             刷新
@@ -236,7 +236,7 @@ export function AgentSkillsSection({ compact = false }: { compact?: boolean }) {
                 key={skill.id}
                 className={`flex items-center gap-2.5 ${compact ? "py-1.5" : "py-2"}`}
               >
-                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-slate-100 text-sub font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-control bg-sunken text-sub font-semibold text-fg-muted">
                   {skill.name.slice(0, 1)}
                 </span>
                 <div className="min-w-0 flex-1">
@@ -262,14 +262,14 @@ export function AgentSkillsSection({ compact = false }: { compact?: boolean }) {
                   {SKILL_RISK_LABEL[skill.risk] ?? "未验证"}
                 </span>
                 <button
-                  className="shrink-0 cursor-pointer rounded-[8px] px-2 py-1 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg"
+                  className="shrink-0 cursor-pointer rounded-[8px] px-2 py-1 text-xs text-fg-muted transition hover:bg-[var(--tone-bg-hover)] hover:text-fg"
                   disabled={busy !== null}
                   onClick={() => void invoke(skill)}
                 >
                   调用
                 </button>
                 <button
-                  className="shrink-0 cursor-pointer rounded-[8px] px-2 py-1 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
+                  className="shrink-0 cursor-pointer rounded-[8px] px-2 py-1 text-xs text-fg-muted transition hover:bg-[var(--tone-bg-hover)] hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
                   disabled={busy !== null || !skill.installed}
                   onClick={() =>
                     setPending({
@@ -315,7 +315,7 @@ export function AgentSkillsSection({ compact = false }: { compact?: boolean }) {
               }}
             />
             <button
-              className="shrink-0 cursor-pointer rounded-control border border-line bg-surface px-2.5 py-1 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg"
+              className="shrink-0 cursor-pointer rounded-control border border-line bg-surface px-2.5 py-1 text-xs text-fg-muted transition hover:bg-[var(--tone-bg-hover)] hover:text-fg"
               disabled={searching}
               onClick={() => void runSearch()}
             >
@@ -342,7 +342,7 @@ export function AgentSkillsSection({ compact = false }: { compact?: boolean }) {
                     </p>
                   </div>
                   <button
-                    className="shrink-0 cursor-pointer rounded-[8px] border border-line px-2 py-1 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg"
+                    className="shrink-0 cursor-pointer rounded-[8px] border border-line px-2 py-1 text-xs text-fg-muted transition hover:bg-[var(--tone-bg-hover)] hover:text-fg"
                     disabled={busy !== null}
                     onClick={() =>
                       setPending({

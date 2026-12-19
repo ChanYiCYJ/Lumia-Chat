@@ -140,7 +140,7 @@ function Avatar({ character }: { character: CharacterRecord }) {
 
 function SourceBadge({ character }: { character: CharacterRecord }) {
   return (
-    <span className="inline-flex items-center rounded-full border border-line px-1.5 py-0.5 text-[11px] leading-4 text-fg-faint">
+    <span className="inline-flex items-center rounded-full border border-line px-1.5 py-0.5 text-meta leading-4 text-fg-faint">
       {characterSourceLabel(character.identity.source)}
     </span>
   );
@@ -445,7 +445,7 @@ export function CharacterStudio({
                 <span className="text-fg-muted">
                   {RESOURCE_KIND_LABELS[check.resource.kind] ?? check.resource.kind}
                 </span>
-                <span className="break-all font-mono text-[11px] text-fg-faint">
+                <span className="break-all font-mono text-meta text-fg-faint">
                   {check.resource.path}
                 </span>
                 <span className="ml-auto text-fg-faint">
@@ -486,7 +486,7 @@ export function CharacterStudio({
             type="button"
             onClick={onClose}
             title="返回角色页"
-            className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-meta text-fg-muted transition hover:bg-sunken hover:text-fg"
+            className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-meta text-fg-muted transition hover:bg-[var(--tone-bg-hover)] hover:text-fg"
           >
             <svg
               className="h-3.5 w-3.5"
@@ -634,7 +634,7 @@ export function CharacterStudio({
                       <span className="text-meta text-fg-faint">
                         {formatTime(version.changedAt)}
                       </span>
-                      <span className="ml-auto font-mono text-[11px] text-fg-faint">
+                      <span className="ml-auto font-mono text-meta text-fg-faint">
                         rev {version.revision} · 角色 {version.characterVersion} ·
                         人格 {version.personaVersion}
                       </span>
@@ -788,7 +788,7 @@ export function CharacterStudio({
                                   check.resource.kind}
                                 {check.resource.required ? "（必需）" : ""}
                               </span>
-                              <span className="break-all font-mono text-[11px] text-fg-faint">
+                              <span className="break-all font-mono text-meta text-fg-faint">
                                 {check.resource.path}
                               </span>
                               <span className="ml-auto text-fg-faint">
@@ -1113,7 +1113,7 @@ export function CharacterStudio({
                                 </button>
                                 <SourceBadge character={character} />
                                 {character.metadata.aiAssisted && (
-                                  <span className="rounded-full border border-line px-1.5 py-0.5 text-[11px] leading-4 text-fg-faint">
+                                  <span className="rounded-full border border-line px-1.5 py-0.5 text-meta leading-4 text-fg-faint">
                                     AI 草稿已确认
                                   </span>
                                 )}
@@ -1219,7 +1219,7 @@ export function CharacterStudio({
               <button
                 type="button"
                 onClick={() => setExportPkg(null)}
-                className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-meta text-fg-muted transition hover:bg-sunken hover:text-fg"
+                className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-meta text-fg-muted transition hover:bg-[var(--tone-bg-hover)] hover:text-fg"
               >
                 返回
               </button>
@@ -1275,7 +1275,7 @@ export function CharacterStudio({
                         {RESOURCE_KIND_LABELS[resource.kind] ?? resource.kind}
                         {resource.required ? "（必需）" : ""}
                       </span>
-                      <span className="break-all font-mono text-[11px] text-fg-faint">
+                      <span className="break-all font-mono text-meta text-fg-faint">
                         {resource.path}
                       </span>
                     </li>

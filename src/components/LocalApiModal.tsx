@@ -25,10 +25,10 @@ export function LocalApiModal({
   return createPortal(
     <div className="fixed inset-0 z-[var(--z-modal)] flex items-end justify-center sm:items-center sm:p-4">
       <div
-        className="absolute inset-0 bg-black/25 backdrop-blur-[1px] scrim-in"
+        className="absolute inset-0 bg-[var(--tone-scrim)] backdrop-blur-[1px] scrim-in"
         onClick={onClose}
       />
-      <div className="modal-in relative flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-sheet border border-line bg-bg sm:max-h-[85dvh] sm:rounded-sheet sm:shadow-float">
+      <div className="modal-in relative flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-sheet border border-line bg-surface sm:max-h-[85dvh] sm:rounded-sheet sm:shadow-float">
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-line px-5 pb-3 pt-[max(0.875rem,env(safe-area-inset-top))] sm:pt-4">
           <div className="min-w-0">
             <h3 className="text-body font-semibold tracking-tight text-fg">
@@ -40,7 +40,7 @@ export function LocalApiModal({
           </div>
           <button
             onClick={onClose}
-            className="-mr-1 grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-control text-fg-muted transition hover:bg-sunken hover:text-fg"
+            className="-mr-1 grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-control text-fg-muted transition hover:bg-[var(--tone-bg-hover)] hover:text-fg"
             aria-label="关闭"
           >
             <svg

@@ -4,13 +4,23 @@
 import { useEffect, useState } from "react";
 import { normalizeAvatar } from "../lib/avatar";
 
+// 占位统一走 Tone 中性色梯（三阶墨色透明度），明暗主题自适应，不再使用彩色粉盒。
 const TINTS = [
-  { bg: "var(--color-accent-soft)", ink: "var(--color-accent)" },
-  { bg: "var(--color-lavender)", ink: "var(--color-fg-muted)" },
-  { bg: "var(--color-sand)", ink: "var(--color-warning-strong)" },
+  {
+    bg: "color-mix(in oklab, var(--tone-ink) 6%, transparent)",
+    ink: "color-mix(in oklab, var(--tone-ink) 34%, transparent)",
+  },
+  {
+    bg: "color-mix(in oklab, var(--tone-ink) 9%, transparent)",
+    ink: "color-mix(in oklab, var(--tone-ink) 38%, transparent)",
+  },
+  {
+    bg: "color-mix(in oklab, var(--tone-ink) 12%, transparent)",
+    ink: "color-mix(in oklab, var(--tone-ink) 42%, transparent)",
+  },
 ] as const;
 
-/** 同一模型 / 名字始终得到同一套柔和色彩，避免每张卡片看起来完全一样。 */
+/** 同一模型 / 名字始终得到同一阶灰，避免每张卡片看起来完全一样。 */
 function tintOf(key: string): (typeof TINTS)[number] {
   let hash = 0;
   for (let i = 0; i < key.length; i += 1) {

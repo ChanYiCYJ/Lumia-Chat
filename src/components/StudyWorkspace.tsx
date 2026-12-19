@@ -158,7 +158,7 @@ function NodeCards({
                     </button>
                     <button
                       onClick={saveEdit}
-                      className="cursor-pointer rounded-control border border-line px-2 py-0.5 text-fg transition hover:bg-sunken"
+                      className="cursor-pointer rounded-control border border-line px-2 py-0.5 text-fg transition hover:bg-[var(--tone-bg-hover)]"
                     >
                       保存
                     </button>
@@ -299,13 +299,12 @@ export function StudyWorkspace({
       {/* 顶栏 */}
       <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line px-4 py-3 sm:px-6">
         <div className="min-w-0">
-          <h1 className="text-base font-semibold text-fg">学习库</h1>
-          <p className="mt-0.5 truncate text-xs text-fg-muted">
-            科目 · 知识点 · 卡片（课件与练习在对话里生成）
-          </p>
+          <h1 className="font-display text-title-sm font-semibold tracking-[-0.01em] text-fg">
+            学习库
+          </h1>
         </div>
         <div className="flex shrink-0 items-center gap-2 text-xs tabular-nums text-fg-muted">
-          <div className="flex rounded-control border border-line p-0.5">
+          <div className="flex rounded-control bg-[var(--tone-control-track)] p-0.5">
             {(
               [
                 { id: "data", label: "数据" },
@@ -319,9 +318,9 @@ export function StudyWorkspace({
                   if (m.id === "data") setReview(null);
                 }}
                 className={
-                  "cursor-pointer rounded-[5px] px-2 py-0.5 transition " +
+                  "h-7 cursor-pointer rounded-[8px] px-2.5 transition " +
                   (mode === m.id
-                    ? "bg-sunken text-fg"
+                    ? "bg-[var(--tone-control-thumb)] text-fg shadow-[var(--tone-control-thumb-shadow)]"
                     : "text-fg-muted hover:text-fg")
                 }
               >
@@ -330,10 +329,12 @@ export function StudyWorkspace({
             ))}
           </div>
           <span>{stats.total} 张卡</span>
-          {dueAll > 0 && <span className="text-accent">{dueAll} 待复习</span>}
+          {dueAll > 0 && (
+            <span className="font-medium text-fg">{dueAll} 待复习</span>
+          )}
           <button
             onClick={() => onAsk("今天要复习什么")}
-            className="cursor-pointer rounded-control border border-line px-2 py-1 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg"
+            className="h-8 cursor-pointer rounded-control border border-line px-2.5 text-fg-muted transition hover:border-line-strong hover:bg-[var(--tone-bg-hover)] hover:text-fg"
           >
             在对话里复习
           </button>
@@ -382,7 +383,7 @@ export function StudyWorkspace({
                   <li>
                     <button
                       onClick={() => startReview()}
-                      className="flex w-full cursor-pointer items-center gap-2 px-1 py-2.5 text-left transition hover:bg-sunken"
+                      className="flex w-full cursor-pointer items-center gap-2 px-1 py-2.5 text-left transition hover:bg-[var(--tone-bg-hover)]"
                     >
                       <span className="min-w-0 flex-1 truncate text-xs text-fg">
                         全部科目
@@ -399,7 +400,7 @@ export function StudyWorkspace({
                         <button
                           disabled={!due}
                           onClick={() => startReview(s.id, s.name)}
-                          className="flex w-full cursor-pointer items-center gap-2 px-1 py-2.5 text-left transition hover:bg-sunken disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent"
+                          className="flex w-full cursor-pointer items-center gap-2 px-1 py-2.5 text-left transition hover:bg-[var(--tone-bg-hover)] disabled:cursor-default disabled:opacity-50 disabled:hover:bg-transparent"
                         >
                           <span className="min-w-0 flex-1 truncate text-xs text-fg">
                             {s.name}
@@ -424,14 +425,9 @@ export function StudyWorkspace({
         </main>
       ) : (
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-        {/* 科目 */}
-        <aside className="shrink-0 overflow-y-auto border-b border-line p-2.5 lg:w-52 lg:border-b-0 lg:border-r">
-          {subjects.length === 0 ? (
-            <p className="px-1 py-3 text-xs leading-relaxed text-fg-muted">
-              还没有内容。回到对话说「我想学线性代数」，AI
-              会建科目、排路线并生成课件卡片。
-            </p>
-          ) : (
+        {/* 科目：仅在有科目时出现，空态直接给主区一个明确入口 */}
+        {subjects.length > 0 && (
+          <aside className="shrink-0 overflow-y-auto border-b border-line p-2.5 lg:w-56 lg:border-b-0 lg:border-r">
             <div className="space-y-0.5">
               {subjects.map((s) => {
                 const p = subjectProgress(s);
@@ -445,10 +441,10 @@ export function StudyWorkspace({
                         setOpenNodeId(undefined);
                       }}
                       className={
-                        "w-full cursor-pointer rounded-[7px] px-2 py-1.5 pr-8 text-left transition " +
+                        "w-full cursor-pointer rounded-[6px] px-2 py-1.5 pr-8 text-left transition " +
                         (on
-                          ? "bg-sunken text-fg"
-                          : "text-fg-muted hover:bg-sunken hover:text-fg")
+                          ? "bg-[var(--tone-bg-selected)] text-fg"
+                          : "text-fg-muted hover:bg-[var(--tone-bg-hover)] hover:text-fg")
                       }
                     >
                       <span className="flex items-center justify-between gap-2">
@@ -475,21 +471,21 @@ export function StudyWorkspace({
                 );
               })}
             </div>
-          )}
-        </aside>
+          </aside>
+        )}
 
         {/* 科目详情 */}
         <main className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6">
           {!subject ? (
             <div className="grid h-full place-items-center text-center">
               <div className="max-w-sm">
-                <p className="text-xs leading-relaxed text-fg-muted">
-                  学习库是 AI 的后台：它读取这里的大纲与进度，把课件、练习、复习
-                  做成对话卡片。先回对话里说一句「我想学…」。
+                <p className="text-sub font-medium text-fg">还没有科目</p>
+                <p className="mt-1.5 text-xs leading-relaxed text-fg-muted">
+                  课件、练习与复习卡都在对话里生成，这里只保留大纲与进度。
                 </p>
                 <button
                   onClick={() => onAsk("我想学线性代数")}
-                  className="mt-3 cursor-pointer rounded-control border border-line px-2.5 py-1 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg"
+                  className="mt-4 h-9 cursor-pointer rounded-control bg-brand px-3.5 text-sub font-medium text-on-brand transition hover:bg-[var(--tone-primary-hover)]"
                 >
                   让 AI 建一个科目
                 </button>
@@ -522,7 +518,7 @@ export function StudyWorkspace({
                           : `继续学：${subject.name}`,
                       )
                     }
-                    className="cursor-pointer rounded-control border border-line px-2 py-1 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg"
+                    className="cursor-pointer rounded-control border border-line px-2 py-1 text-xs text-fg-muted transition hover:bg-[var(--tone-bg-hover)] hover:text-fg"
                   >
                     {progress?.current
                       ? `学「${progress.current.title}」`
@@ -530,7 +526,7 @@ export function StudyWorkspace({
                   </button>
                   <button
                     onClick={() => exportDeck(subject)}
-                    className="cursor-pointer rounded-control border border-line px-2 py-1 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg"
+                    className="cursor-pointer rounded-control border border-line px-2 py-1 text-xs text-fg-muted transition hover:bg-[var(--tone-bg-hover)] hover:text-fg"
                   >
                     导出卡片
                   </button>
@@ -553,7 +549,7 @@ export function StudyWorkspace({
                       <div className="relative">
                         <button
                           onClick={() => setOpenNodeId(open ? undefined : n.id)}
-                          className="flex w-full cursor-pointer items-center gap-2 px-1 py-2 pr-20 text-left transition hover:bg-sunken"
+                          className="flex w-full cursor-pointer items-center gap-2 px-1 py-2 pr-20 text-left transition hover:bg-[var(--tone-bg-hover)]"
                         >
                           <span className="w-5 shrink-0 text-center text-xs text-fg-muted">
                             {n.status === "done" ? "✓" : i + 1}
@@ -574,7 +570,7 @@ export function StudyWorkspace({
                               onAsk(`讲课件：${subject.name} / ${n.title}`)
                             }
                             title="让 AI 讲这节"
-                            className="cursor-pointer rounded-[6px] px-1.5 py-1 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg"
+                            className="cursor-pointer rounded-[6px] px-1.5 py-1 text-xs text-fg-muted transition hover:bg-[var(--tone-bg-hover)] hover:text-fg"
                           >
                             学
                           </button>

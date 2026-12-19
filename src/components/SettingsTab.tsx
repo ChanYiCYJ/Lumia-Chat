@@ -281,7 +281,7 @@ export function SettingsTab({
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 pb-safe sm:p-8">
-      <div className="mx-auto w-full max-w-3xl space-y-6">
+      <div className="mx-auto w-full max-w-[46rem] space-y-6">
         {/* 模型 API：置顶，直接展示（不再折叠/不再叫「高级设置」） */}
         <Section title="模型 API" icon="api">
           <div className="space-y-2">
@@ -332,7 +332,7 @@ export function SettingsTab({
           {knowledgeContractOn && (
             <Suspense
               fallback={
-                <p className="text-[11px] text-fg-muted">正在加载统一知识视图…</p>
+                <p className="text-meta text-fg-muted">正在加载统一知识视图…</p>
               }
             >
               <KnowledgeContractPanel />
@@ -531,7 +531,7 @@ export function SettingsTab({
                   <select
                     value={ttsVoice}
                     onChange={(e) => onSetTtsVoice?.(e.target.value)}
-                    className="min-h-9 rounded-control border border-border-control bg-surface px-2 py-1.5 text-xs text-fg outline-none transition focus:border-accent"
+                    className="min-h-9 rounded-control border border-line-strong bg-surface px-2 py-1.5 text-xs text-fg outline-none transition focus:border-accent"
                   >
                     {TTS_VOICES.map((v) => (
                       <option key={v.id} value={v.id}>
@@ -543,7 +543,7 @@ export function SettingsTab({
                 {/* 试听 */}
                 <button
                   onClick={onTestTts}
-                  className="min-h-9 w-full rounded-control border border-border-control bg-surface py-2 text-sm text-fg-muted transition hover:border-fg-faint hover:text-fg active:scale-[0.99]"
+                  className="min-h-9 w-full rounded-control border border-line-strong bg-surface py-2 text-sm text-fg-muted transition hover:border-fg-faint hover:text-fg active:scale-[0.99]"
                 >
                   试听
                 </button>
@@ -555,10 +555,6 @@ export function SettingsTab({
             )}
           </div>
         </Section>
-
-        <p className="pt-1 text-center text-xs text-fg-faint">
-          AI 生成内容仅供参考
-        </p>
       </div>
     </div>
   );

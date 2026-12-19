@@ -14,7 +14,7 @@ export function Spinner({
   };
   return (
     <div
-      className={`inline-block animate-spin rounded-full border-gray-200 border-t-gray-700 ${sizes[size]} ${className}`}
+      className={`inline-block animate-spin rounded-full border-line border-t-fg-muted ${sizes[size]} ${className}`}
       role="status"
       aria-label="加载中"
     />
@@ -81,9 +81,9 @@ export function PageSpinner() {
     <div className="flex min-h-[40vh] flex-col items-center justify-center gap-4">
       <TypeWriter
         text="Think Different"
-        className="text-xl font-medium tracking-[0.2em] text-gray-500 dark:text-gray-400"
+        className="text-xl font-medium tracking-[0.2em] text-fg-muted"
       />
-      <p className="font-mono text-xs text-gray-300 dark:text-gray-600">
+      <p className="font-mono text-xs text-fg-faint">
         $ loading ...
       </p>
     </div>

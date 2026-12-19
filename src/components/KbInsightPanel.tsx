@@ -18,7 +18,7 @@ function Section({
   return (
     <section>
       <div className="mb-1.5 flex items-center justify-between">
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-fg-muted">
+        <h3 className="text-meta font-medium text-fg-muted">
           {title}
         </h3>
         {count != null && (
@@ -46,7 +46,7 @@ function LinkRow({
       className={
         "flex w-full items-center gap-1.5 rounded-[6px] px-1.5 py-1 text-left text-xs transition " +
         (exists
-          ? "cursor-pointer text-fg hover:bg-sunken"
+          ? "cursor-pointer text-fg hover:bg-[var(--tone-bg-hover)]"
           : "cursor-default text-fg-faint line-through")
       }
       title={exists ? "打开页面" : "页面不存在"}
@@ -93,7 +93,7 @@ export function KbInsightPanel({
 
   return (
     <aside className="hidden w-64 shrink-0 flex-col overflow-y-auto border-l border-line bg-surface p-3 lg:flex">
-      <div className="flex items-center gap-1.5 rounded-control border border-border-control bg-sunken px-2 py-1">
+      <div className="flex items-center gap-1.5 rounded-control border border-line bg-surface px-2 py-1">
         <svg
           className="h-3.5 w-3.5 shrink-0 text-fg-muted"
           viewBox="0 0 24 24"
@@ -120,7 +120,7 @@ export function KbInsightPanel({
             <button
               key={h.entry.id}
               onClick={() => onOpen(h.entry.id)}
-              className="w-full cursor-pointer rounded-[8px] border border-line bg-surface px-2 py-1.5 text-left transition hover:bg-sunken"
+              className="w-full cursor-pointer rounded-[8px] border border-line bg-surface px-2 py-1.5 text-left transition hover:bg-[var(--tone-bg-hover)]"
             >
               <div className="truncate text-xs font-medium text-fg">
                 {h.entry.name}
@@ -206,7 +206,7 @@ export function KbInsightPanel({
                 <button
                   key={t.tag}
                   onClick={() => onTag?.(t.tag)}
-                  className="cursor-pointer rounded-full border border-line bg-sunken px-2 py-0.5 text-xs text-fg-muted transition hover:text-fg"
+                  className="cursor-pointer rounded-[6px] border border-line bg-surface px-2 py-0.5 text-xs text-fg-muted transition hover:border-line-strong hover:text-fg"
                 >
                   #{t.tag} {t.count > 1 ? `·${t.count}` : ""}
                 </button>
@@ -216,16 +216,16 @@ export function KbInsightPanel({
         </Section>
       </div>
 
-      <div className="mt-4 rounded-control border border-line bg-sunken p-2">
+      <div className="mt-4 rounded-card border border-line bg-surface p-2.5">
         <div className="flex items-center justify-between">
-          <span className="text-xs font-semibold text-fg-muted">
+          <span className="text-xs font-medium text-fg">
             Notion 同步
           </span>
           <span
             className={
               "text-xs " +
               (notionReady
-                ? "text-emerald-600 dark:text-emerald-400"
+ ? "text-success-strong dark:text-success-strong"
                 : "text-fg-muted")
             }
           >

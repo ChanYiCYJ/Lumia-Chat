@@ -170,7 +170,7 @@ function DraftBody({
                   className="min-w-0 flex-1 bg-transparent text-meta font-medium text-fg outline-none placeholder:text-fg-faint"
                 />
                 {saved ? (
-                  <span className="shrink-0 text-xs text-emerald-600">
+                  <span className="shrink-0 text-xs text-success-strong">
                     已存在
                   </span>
                 ) : (
@@ -213,7 +213,7 @@ function DraftBody({
           <button
             disabled={busy || !unsaved.length}
             onClick={save}
-            className="cursor-pointer rounded-control border border-line px-2.5 py-1 text-xs text-fg transition hover:bg-sunken disabled:cursor-not-allowed disabled:opacity-40"
+            className="cursor-pointer rounded-control border border-line px-2.5 py-1 text-xs text-fg transition hover:bg-[var(--tone-bg-hover)] disabled:cursor-not-allowed disabled:opacity-40"
           >
             保存到复习队列
           </button>
@@ -285,7 +285,7 @@ function PlanBody({
           onClick={() =>
             onAsk(`讲课件：${subject.name} / ${progress.current!.title}`)
           }
-          className="mt-2 w-full cursor-pointer rounded-control border border-line py-1.5 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
+          className="mt-2 w-full cursor-pointer rounded-control border border-line py-1.5 text-xs text-fg-muted transition hover:bg-[var(--tone-bg-hover)] hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
         >
           开始学「{progress.current.title}」
         </button>
@@ -312,7 +312,7 @@ function LessonBody({
         <button
           disabled={busy}
           onClick={() => onAsk(`讲课件：${subject.name} / ${node.title}`)}
-          className="shrink-0 cursor-pointer rounded-control border border-line px-2 py-1 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
+          className="shrink-0 cursor-pointer rounded-control border border-line px-2 py-1 text-xs text-fg-muted transition hover:bg-[var(--tone-bg-hover)] hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
         >
           生成课件
         </button>
@@ -327,7 +327,7 @@ function LessonBody({
       <button
         disabled={busy}
         onClick={() => onAsk(`练习：${subject.name} / ${node.title}`)}
-        className="mt-2.5 cursor-pointer rounded-control border border-line px-2.5 py-1 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
+        className="mt-2.5 cursor-pointer rounded-control border border-line px-2.5 py-1 text-xs text-fg-muted transition hover:bg-[var(--tone-bg-hover)] hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
       >
         出题练习
       </button>
@@ -357,7 +357,7 @@ function PracticeBody({
         <button
           disabled={busy}
           onClick={() => onAsk(`练习：${subject.name} / ${node.title}`)}
-          className="shrink-0 cursor-pointer rounded-control border border-line px-2 py-1 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
+          className="shrink-0 cursor-pointer rounded-control border border-line px-2 py-1 text-xs text-fg-muted transition hover:bg-[var(--tone-bg-hover)] hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
         >
           出 3 道题
         </button>
@@ -404,7 +404,7 @@ function ReviewBody({
           onClick={() =>
             onAsk(`讲课件：${subject!.name} / ${progress.current!.title}`)
           }
-          className="shrink-0 cursor-pointer rounded-control border border-line px-2 py-1 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
+          className="shrink-0 cursor-pointer rounded-control border border-line px-2 py-1 text-xs text-fg-muted transition hover:bg-[var(--tone-bg-hover)] hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
         >
           继续学
         </button>

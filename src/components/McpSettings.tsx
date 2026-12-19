@@ -22,7 +22,7 @@ import { buildStartCommand, mcpPreset } from "../lib/mcp/presets";
 import type { McpServerConfig } from "../lib/mcp/types";
 
 const inputCls =
-  "w-full rounded-control border border-border-control bg-surface px-2.5 py-1.5 text-xs text-fg outline-none transition placeholder:text-fg-faint focus:border-accent";
+  "w-full rounded-control border border-line-strong bg-surface px-2.5 py-1.5 text-xs text-fg outline-none transition placeholder:text-fg-faint focus:border-accent";
 
 function parseHeaders(text: string): Record<string, string> {
   const out: Record<string, string> = {};
@@ -48,7 +48,7 @@ function StatusDot({ tone }: { tone: "ok" | "err" | "idle" }) {
       className={
         "h-1.5 w-1.5 shrink-0 rounded-full " +
         (tone === "ok"
-          ? "bg-emerald-500"
+          ? "bg-[var(--tone-success-soft)]"
           : tone === "err"
             ? "bg-danger"
             : "bg-line-strong")
@@ -172,7 +172,7 @@ export function McpSettings() {
                   if (!open) setHeadersDraft(headersText(server.headers));
                 }}
                 aria-expanded={open}
-                className="flex w-full cursor-pointer items-center gap-2 px-2.5 py-2 text-left transition hover:bg-sunken/60"
+                className="flex w-full cursor-pointer items-center gap-2 px-2.5 py-2 text-left transition hover:bg-[var(--tone-bg-hover)]/60"
               >
                 <StatusDot tone={tone} />
                 <span className="min-w-0 flex-1 truncate text-xs font-medium text-fg">
@@ -288,7 +288,7 @@ export function McpSettings() {
                         })
                       }
                       aria-label="传输方式"
-                      className="shrink-0 rounded-control border border-border-control bg-surface px-1.5 py-1.5 text-xs text-fg-muted outline-none"
+                      className="shrink-0 rounded-control border border-line-strong bg-surface px-1.5 py-1.5 text-xs text-fg-muted outline-none"
                     >
                       <option value="sse">SSE</option>
                       <option value="http">HTTP</option>

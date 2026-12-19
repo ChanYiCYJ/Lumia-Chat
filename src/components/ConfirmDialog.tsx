@@ -29,12 +29,12 @@ export function ConfirmDialog({
   if (!open) return null;
   return createPortal(
     <div className="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/25 backdrop-blur-[1px] scrim-in" onClick={onCancel} />
+      <div className="absolute inset-0 bg-[var(--tone-scrim)] backdrop-blur-[1px] scrim-in" onClick={onCancel} />
       <div className="modal-in relative w-full max-w-sm overflow-hidden rounded-sheet border border-line bg-surface shadow-float">
         <div className="p-5">
-          <h3 className="text-base font-semibold text-fg">{title}</h3>
+          <h3 className="text-sm font-semibold text-fg">{title}</h3>
           {message && (
-            <p className="mt-1.5 text-xs leading-relaxed text-fg-muted">
+            <p className="mt-1.5 text-sub leading-relaxed text-fg-muted">
               {message}
             </p>
           )}
@@ -43,16 +43,16 @@ export function ConfirmDialog({
         <div className="flex items-center gap-2 border-t border-line px-4 py-3">
           <button
             onClick={onCancel}
-            className="flex-1 cursor-pointer rounded-control border border-line px-3 py-2 text-sm text-fg-muted transition hover:bg-sunken hover:text-fg"
+            className="flex-1 cursor-pointer rounded-control border border-line px-3 py-2 text-sub text-fg-muted transition hover:border-line-strong hover:bg-[var(--tone-bg-hover)] hover:text-fg"
           >
             {cancelText}
           </button>
           <button
             onClick={onConfirm}
-            className={`flex-1 cursor-pointer rounded-control px-3 py-2 text-sm font-medium transition ${
+            className={`flex-1 cursor-pointer rounded-control px-3 py-2 text-sub font-medium transition ${
               danger
-                ? "bg-danger text-white hover:opacity-90"
-                : "border border-line-strong bg-surface text-fg hover:bg-sunken"
+                ? "bg-[var(--tone-danger-solid)] text-white hover:bg-[var(--tone-danger-solid-hover)]"
+                : "bg-brand text-on-brand hover:bg-[var(--tone-primary-hover)]"
             }`}
           >
             {confirmText}

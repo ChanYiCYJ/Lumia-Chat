@@ -47,7 +47,7 @@ export function Live2DCharacterCard({
       aria-label={`当前角色 ${name}，${statusLabel}，打开角色选择`}
       className="group flex w-full min-w-0 items-center gap-2.5 rounded-card border border-line bg-surface px-2.5 py-2 text-left shadow-soft transition duration-[var(--dur-quick)] ease-out hover:border-line-strong hover:shadow-card active:scale-[0.995] sm:w-[268px]"
     >
-      <span className="relative h-9 w-9 shrink-0 overflow-hidden rounded-[11px] border border-line/70 bg-sunken">
+      <span className="relative h-9 w-9 shrink-0 overflow-hidden rounded-control border border-line/70 bg-sunken">
         <CharacterAvatar name={name} model={model} src={avatarUrl} />
       </span>
       <span className="min-w-0 flex-1">

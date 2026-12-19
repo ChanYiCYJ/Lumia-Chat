@@ -57,13 +57,13 @@ const KbRow = memo(function KbRow({
       onClick={() => onPick(note)}
       style={{ paddingLeft: 12 + depth * 16 }}
       className={
-        "flex min-h-11 w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors duration-[var(--dur-quick)] md:min-h-9 md:py-2 " +
-        (checked ? "bg-accent/8" : "hover:bg-sunken/70")
+        "flex min-h-11 w-full items-center gap-3 rounded-control px-3 py-2.5 text-left transition-colors duration-[var(--dur-quick)] md:min-h-9 md:py-2 " +
+        (checked ? "bg-accent/8" : "hover:bg-[var(--tone-bg-hover)]/70")
       }
     >
       <span
         className={
-          "grid h-[18px] w-[18px] shrink-0 place-items-center rounded-[5px] border transition " +
+          "grid h-[18px] w-[18px] shrink-0 place-items-center rounded-[6px] border transition " +
           (checked
             ? "border-accent bg-accent text-on-brand"
             : "border-line-strong bg-transparent text-transparent")
@@ -316,7 +316,7 @@ export function KbPicker({
         className={
           "fixed inset-0 z-[var(--z-popover)] " +
           (isMobile
-            ? "bg-black/20 backdrop-blur-[2px] " +
+            ? "bg-[var(--tone-scrim)] backdrop-blur-[2px] " +
               (closing
                 ? "animate-[kbOverlayOut_0.19s_ease-in_forwards]"
                 : "animate-[kbOverlayIn_0.22s_ease-out]")
@@ -334,7 +334,7 @@ export function KbPicker({
               (closing
                 ? "animate-[kbSheetOut_0.19s_ease-in_forwards]"
                 : "animate-[kbSheetIn_0.28s_var(--ease-soft)]")
-            : "rounded-[18px] border border-line/70 bg-surface shadow-float " +
+            : "rounded-card border border-line bg-surface shadow-float " +
               (closing
                 ? "animate-[kbOverlayOut_0.19s_ease-in_forwards]"
                 : "animate-[kpop_0.2s_var(--ease-soft)]"))
@@ -364,7 +364,7 @@ export function KbPicker({
 
         {/* 搜索固定在列表外，列表滚动时不会消失 */}
         <div className="shrink-0 px-4 pb-2 md:px-3">
-          <div className="flex h-10 items-center gap-2 rounded-xl bg-sunken px-3 transition focus-within:ring-1 focus-within:ring-line-strong md:h-9">
+          <div className="flex h-10 items-center gap-2 rounded-control border border-line bg-surface px-3 transition focus-within:ring-1 focus-within:ring-line-strong md:h-9">
             <svg
               className="h-4 w-4 shrink-0 text-fg-muted"
               viewBox="0 0 24 24"
@@ -433,7 +433,7 @@ export function KbPicker({
             <button
               type="button"
               onClick={() => setShowAll(true)}
-              className="mt-1 w-full cursor-pointer rounded-xl py-2.5 text-meta text-fg-muted transition hover:bg-sunken hover:text-fg"
+              className="mt-1 w-full cursor-pointer rounded-control py-2.5 text-meta text-fg-muted transition hover:bg-[var(--tone-bg-hover)] hover:text-fg"
             >
               展开全部 {displayRows.length} 条
             </button>
@@ -455,7 +455,7 @@ export function KbPicker({
           <button
             type="button"
             onClick={requestClose}
-            className="h-9 shrink-0 cursor-pointer rounded-xl bg-brand px-5 text-sub font-medium text-on-brand transition hover:opacity-90 active:scale-[0.98]"
+            className="h-9 shrink-0 cursor-pointer rounded-control bg-brand px-5 text-sub font-medium text-on-brand transition hover:opacity-90 active:scale-[0.98]"
           >
             完成
           </button>

@@ -63,7 +63,7 @@ export function ChatPreferences({
         className="fixed z-[var(--z-popover)] animate-[kpop_0.2s_var(--ease-soft)] rounded-card border border-line bg-surface p-3 shadow-float"
         style={pos ?? { display: "none" }}
       >
-        <div className="mt-1.5 flex items-center justify-between rounded-xl px-2 py-1.5">
+        <div className="mt-1.5 flex items-center justify-between rounded-control px-2 py-1.5">
           <span className="text-sm font-medium text-fg-muted">Live2D</span>
           <button
             type="button"
@@ -78,7 +78,7 @@ export function ChatPreferences({
           >
             <span
               className={
-                "absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all duration-[var(--dur-quick)] " +
+                "absolute top-0.5 h-4 w-4 rounded-full bg-surface shadow transition-[left,background-color] duration-[var(--dur-quick)] " +
                 (live2dOn ? "left-[18px]" : "left-0.5")
               }
             />
@@ -87,7 +87,7 @@ export function ChatPreferences({
         <button
           type="button"
           onClick={onOpenKb}
-          className="mt-1.5 flex w-full cursor-pointer items-center justify-between rounded-xl px-2 py-2 text-left transition hover:bg-sunken"
+          className="mt-1.5 flex w-full cursor-pointer items-center justify-between rounded-control px-2 py-2 text-left transition hover:bg-[var(--tone-bg-hover)]"
         >
           <span className="flex items-center gap-2 text-sm font-medium text-fg-muted">
             <svg

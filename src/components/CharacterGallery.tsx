@@ -141,10 +141,10 @@ function CharacterCard({
   return (
     <article
       className={
-        "relative overflow-hidden rounded-[14px] border bg-surface transition duration-[var(--dur-quick)] ease-out " +
+        "relative overflow-hidden rounded-card border bg-surface transition duration-[var(--dur-quick)] ease-out " +
         (selected
-          ? "border-accent/60 ring-2 ring-accent/20"
-          : "border-line hover:border-line-strong hover:shadow-soft")
+          ? "border-fg ring-1 ring-[var(--tone-ring-neutral)]"
+          : "border-line hover:border-line-strong hover:shadow-[var(--tone-shadow-xs)]")
       }
     >
       <button
@@ -162,8 +162,8 @@ function CharacterCard({
             src={entry.avatarUrl}
           />
           {active && (
-            <span className="absolute left-1.5 top-1.5 inline-flex items-center gap-1 rounded-full border border-line bg-surface/95 px-1.5 py-0.5 text-[10px] font-medium leading-4 text-accent shadow-soft backdrop-blur">
-              <span className="h-1.5 w-1.5 rounded-full bg-accent" />
+            <span className="absolute left-1.5 top-1.5 inline-flex items-center gap-1 rounded-[6px] border border-line bg-surface px-1.5 py-0.5 text-meta font-medium leading-4 text-fg shadow-[var(--tone-shadow-xs)]">
+              <span className="h-1.5 w-1.5 rounded-full bg-fg" />
               使用中
             </span>
           )}
@@ -188,9 +188,9 @@ function CharacterCard({
         aria-label={favorite ? `取消收藏 ${entry.name}` : `收藏 ${entry.name}`}
         title={favorite ? "取消收藏" : "收藏"}
         className={
-          "absolute right-1.5 top-1.5 grid h-7 w-7 place-items-center rounded-full border bg-surface/95 shadow-soft backdrop-blur transition duration-[var(--dur-quick)] active:scale-95 " +
+          "absolute right-1.5 top-1.5 grid h-7 w-7 place-items-center rounded-[8px] border bg-surface shadow-[var(--tone-shadow-xs)] transition duration-[var(--dur-quick)] active:scale-95 " +
           (favorite
-            ? "border-accent/30 text-accent"
+            ? "border-line-strong text-fg"
             : "border-line text-fg-faint hover:text-fg")
         }
       >
@@ -215,7 +215,7 @@ function CharacterCard({
           onClick={onRemoveCustom}
           aria-label={`移除自定义模型 ${entry.name}`}
           title="移除自定义模型"
-          className="absolute bottom-[42px] right-1.5 grid h-6 w-6 place-items-center rounded-full border border-line bg-surface/95 text-fg-faint shadow-soft backdrop-blur transition hover:text-danger-strong"
+          className="absolute bottom-[42px] right-1.5 grid h-6 w-6 place-items-center rounded-[6px] border border-line bg-surface text-fg-faint shadow-[var(--tone-shadow-xs)] transition hover:text-danger-strong"
         >
           <svg
             className="h-3 w-3"
@@ -505,7 +505,7 @@ export function CharacterGallery({
         type="button"
         aria-label="关闭角色选择"
         onClick={onClose}
-        className="absolute inset-0 cursor-default bg-black/25 backdrop-blur-[2px]"
+        className="absolute inset-0 cursor-default bg-[var(--tone-scrim)] backdrop-blur-[2px]"
       />
       <div
         role="dialog"
@@ -608,9 +608,21 @@ export function CharacterGallery({
 
         <div className="shrink-0 space-y-2 px-4 pb-2 pt-1 sm:px-5">
           {isCurrentError && (
-            <p className="rounded-control border border-danger/25 bg-danger/10 px-3 py-2 text-meta leading-relaxed text-danger-strong">
-              角色加载失败：{error || "模型暂不可用"}
-            </p>
+            <div className="rounded-control border border-line bg-surface px-3 py-2">
+              <p className="text-meta leading-relaxed text-fg">
+                角色暂不可用，文字对话不受影响。
+              </p>
+              {error && (
+                <details className="mt-1">
+                  <summary className="cursor-pointer text-meta text-fg-muted">
+                    查看详情
+                  </summary>
+                  <p className="mt-1 break-words font-mono text-meta leading-snug text-fg-muted">
+                    {error}
+                  </p>
+                </details>
+              )}
+            </div>
           )}
 
           <label className="relative block">
@@ -657,7 +669,7 @@ export function CharacterGallery({
           </label>
 
           {importOpen && onImport && (
-            <div className="space-y-1.5 rounded-control border border-line bg-surface-raised p-2">
+            <div className="space-y-1.5 rounded-control border border-line bg-surface p-2">
               <div className="flex gap-2">
                 <input
                   value={importVal}

@@ -21,17 +21,17 @@ const GRADES: { grade: Grade; label: string; cls: string }[] = [
   {
     grade: "hard",
     label: "模糊",
-    cls: "text-amber-600 border-amber-500/25 hover:bg-amber-500/10 dark:text-amber-400",
+ cls: "text-warning-strong border-[var(--tone-warning-border)] hover:bg-[var(--tone-warning-soft)] dark:text-warning-strong",
   },
   {
     grade: "good",
     label: "认识",
-    cls: "text-emerald-600 border-emerald-500/25 hover:bg-emerald-500/10 dark:text-emerald-400",
+ cls: "text-success-strong border-[var(--tone-success-border)] hover:bg-[var(--tone-success-soft)] dark:text-success-strong",
   },
   {
     grade: "easy",
     label: "熟练",
-    cls: "text-sky-600 border-sky-500/25 hover:bg-sky-500/10 dark:text-sky-400",
+ cls: "text-fg-muted border-line hover:bg-[var(--tone-bg-hover)] ",
   },
 ];
 
@@ -64,7 +64,7 @@ export function LearningCard({
       </span>
       <button
         onClick={() => endLearning(conversationId)}
-        className="shrink-0 rounded-md px-1 py-0.5 text-xs text-fg-faint transition hover:bg-sunken hover:text-fg"
+        className="shrink-0 rounded-md px-1 py-0.5 text-xs text-fg-faint transition hover:bg-[var(--tone-bg-hover)] hover:text-fg"
         title="结束本轮学习"
       >
         结束
@@ -123,7 +123,7 @@ export function LearningCard({
       {!s.revealed ? (
         <button
           onClick={() => revealAnswer(conversationId)}
-          className="mt-2 w-full cursor-pointer rounded-control border border-line bg-sunken/50 py-2 text-xs font-medium text-fg transition duration-[var(--dur-quick)] hover:bg-sunken hover:text-fg"
+          className="mt-2 w-full cursor-pointer rounded-control border border-line bg-sunken/50 py-2 text-xs font-medium text-fg transition duration-[var(--dur-quick)] hover:bg-[var(--tone-bg-hover)] hover:text-fg"
         >
           显示答案
         </button>

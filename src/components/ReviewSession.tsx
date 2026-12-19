@@ -11,13 +11,13 @@ import type { Grade, StudyCard } from "../lib/srs";
 
 const GRADES: { grade: Grade; label: string; cls: string }[] = [
   { grade: "again", label: "忘记", cls: "text-danger hover:bg-danger/10" },
-  { grade: "hard", label: "模糊", cls: "text-amber-600 hover:bg-amber-500/10" },
+  { grade: "hard", label: "模糊", cls: "text-warning-strong hover:bg-[var(--tone-warning-soft)]" },
   {
     grade: "good",
     label: "记住",
-    cls: "text-emerald-600 hover:bg-emerald-500/10",
+    cls: "text-success-strong hover:bg-[var(--tone-success-soft)]",
   },
-  { grade: "easy", label: "简单", cls: "text-sky-600 hover:bg-sky-500/10" },
+  { grade: "easy", label: "简单", cls: "text-fg-muted hover:bg-[var(--tone-bg-hover)]" },
 ];
 
 export function ReviewSession({

@@ -92,7 +92,7 @@ export function Live2DBackground() {
                 </span>
                 <button
                   onClick={retry}
-                  className="shrink-0 rounded-full border border-border-control px-2 py-0.5 text-xs text-fg transition hover:bg-sunken"
+                  className="shrink-0 rounded-full border border-line-strong px-2 py-0.5 text-xs text-fg transition hover:bg-sunken"
                 >
                   重试
                 </button>

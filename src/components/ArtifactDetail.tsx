@@ -162,7 +162,7 @@ function ToolButton({
       disabled={disabled}
       title={label}
       aria-label={label}
-      className="grid h-8 w-8 cursor-pointer place-content-center rounded-md text-fg-muted transition hover:bg-sunken hover:text-fg active:scale-95 disabled:cursor-default disabled:opacity-40"
+      className="grid h-8 w-8 cursor-pointer place-content-center rounded-md text-fg-muted transition hover:bg-[var(--tone-bg-hover)] hover:text-fg active:scale-95 disabled:cursor-default disabled:opacity-40"
     >
       <svg
         className="h-4 w-4"
@@ -351,7 +351,7 @@ export const ArtifactDetail = memo(function ArtifactDetail({
                   "grid h-8 w-8 cursor-pointer place-content-center rounded-md transition " +
                   (menuOpen
                     ? "bg-sunken text-fg"
-                    : "text-fg-muted hover:bg-sunken hover:text-fg")
+                    : "text-fg-muted hover:bg-[var(--tone-bg-hover)] hover:text-fg")
                 }
               >
                 <svg
@@ -370,7 +370,7 @@ export const ArtifactDetail = memo(function ArtifactDetail({
               {menuOpen && (
                 <div
                   role="menu"
-                  className="absolute right-0 top-[calc(100%+4px)] z-[var(--z-dropdown)] w-40 overflow-hidden rounded-lg border border-line bg-surface p-1 shadow-[0_10px_28px_-10px_rgba(0,0,0,0.22)]"
+                  className="absolute right-0 top-[calc(100%+4px)] z-[var(--z-dropdown)] w-40 overflow-hidden rounded-card border border-line bg-surface p-1 shadow-[var(--tone-shadow-popover)]"
                 >
                   {menuItems.map((item, i) => (
                     <button
@@ -386,7 +386,7 @@ export const ArtifactDetail = memo(function ArtifactDetail({
                         "flex w-full cursor-pointer items-center rounded-control px-2.5 py-1.5 text-left text-meta transition disabled:cursor-default disabled:opacity-40 " +
                         (item.danger
                           ? "text-danger hover:bg-danger/10"
-                          : "text-fg hover:bg-sunken")
+                          : "text-fg hover:bg-[var(--tone-bg-hover)]")
                       }
                     >
                       {item.label}
@@ -462,7 +462,7 @@ export const ArtifactDetail = memo(function ArtifactDetail({
               allow="camera 'none'; microphone 'none'; geolocation 'none'; payment 'none'; usb 'none'; display-capture 'none'; serial 'none'; midi 'none'; hid 'none'; bluetooth 'none'"
               referrerPolicy="no-referrer"
               loading="lazy"
-              className="h-[62vh] min-h-[360px] w-full rounded-control border border-line bg-white"
+              className="h-[62vh] min-h-[360px] w-full rounded-control border border-line bg-surface"
             />
             <p className="px-0.5 text-xs leading-relaxed text-fg-muted">
               预览在独立沙箱中运行：不共享本站登录态与存储，站点若禁止被嵌入会显示空白。

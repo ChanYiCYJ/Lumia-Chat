@@ -201,7 +201,7 @@ export function CharacterProfile({
           type="button"
           onClick={onBack}
           title="返回角色列表"
-          className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-meta text-fg-muted transition hover:bg-sunken hover:text-fg"
+          className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-meta text-fg-muted transition hover:bg-[var(--tone-bg-hover)] hover:text-fg"
         >
           <svg
             className="h-3.5 w-3.5"

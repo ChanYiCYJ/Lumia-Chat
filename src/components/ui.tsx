@@ -7,13 +7,14 @@ type BadgeTone = "violet" | "gray" | "blue" | "green" | "amber" | "red";
  * `violet` 是为了兼容旧调用保留的 key，视觉上已收敛为中性墨色（去掉 AI 紫）。
  */
 const TONES: Record<BadgeTone, string> = {
-  violet: "bg-lavender/60 text-fg border-line",
-  gray: "bg-sunken text-fg-muted border-line",
-  blue: "bg-accent-soft text-accent border-accent/20",
-  green: "bg-accent-soft text-accent border-accent/20",
+  violet: "bg-[var(--tone-bg-muted)] text-fg-muted border-line",
+  gray: "bg-[var(--tone-bg-muted)] text-fg-muted border-line",
+  blue: "bg-[var(--tone-bg-muted)] text-fg-muted border-line",
+  green:
+    "bg-[var(--tone-success-soft)] text-success-strong border-[var(--tone-success-border)]",
   amber:
-    "bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-400/10 dark:text-amber-300 dark:border-amber-400/25",
-  red: "bg-danger/10 text-danger border-danger/25",
+    "bg-[var(--tone-warning-soft)] text-warning-strong border-[var(--tone-warning-border)]",
+  red: "bg-[var(--tone-danger-soft)] text-danger-strong border-[var(--tone-danger-border)]",
 };
 
 export function Badge({
@@ -27,7 +28,7 @@ export function Badge({
 }) {
   return (
     <span
-      className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium ${TONES[tone]} ${className}`}
+      className={`inline-flex items-center rounded-[6px] border px-1.5 py-0.5 text-meta font-medium ${TONES[tone]} ${className}`}
     >
       {children}
     </span>
@@ -64,7 +65,7 @@ export function EmptyState({
 export function Skeleton({ className = "" }: { className?: string }) {
   return (
     <div
-      className={`animate-pulse rounded-xl bg-gray-200/70 dark:bg-gray-800 ${className}`}
+      className={`animate-pulse rounded-[6px] bg-[var(--tone-bg-muted)] ${className}`}
     />
   );
 }
@@ -76,11 +77,11 @@ export function Skeleton({ className = "" }: { className?: string }) {
  * 只在真正的主要操作上使用（新建/发送/保存），普通操作请用 btnSoft。
  */
 export const btnPrimary =
-  "flex cursor-pointer items-center justify-center gap-1.5 rounded-control bg-brand px-4 py-2 text-sm font-medium text-on-brand shadow-soft transition duration-[var(--dur-quick)] ease-out hover:opacity-90 active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-40";
+  "flex cursor-pointer items-center justify-center gap-1.5 rounded-control bg-brand px-3.5 py-2 text-sub font-medium text-on-brand transition duration-[var(--dur-quick)] ease-out hover:bg-[var(--tone-primary-hover)] active:scale-[0.985] disabled:cursor-not-allowed disabled:opacity-40";
 
 /** 幽灵按钮（hairline 描边 + 中性文字，hover 只做很轻的底色变化） */
 export const ghostBtn =
-  "flex cursor-pointer items-center justify-center gap-1.5 rounded-control border border-line bg-transparent px-3 py-2 text-sm text-fg-muted transition duration-[var(--dur-quick)] ease-out hover:border-line-strong hover:bg-sunken hover:text-fg disabled:cursor-not-allowed disabled:opacity-40";
+  "flex cursor-pointer items-center justify-center gap-1.5 rounded-control border border-line bg-transparent px-3 py-2 text-sub text-fg-muted transition duration-[var(--dur-quick)] ease-out hover:border-line-strong hover:bg-[var(--tone-bg-hover)] hover:text-fg disabled:cursor-not-allowed disabled:opacity-40";
 
 /** 次要按钮（ghostBtn 的语义别名，供表单/弹窗底栏使用） */
 export const btnSoft = ghostBtn;
@@ -91,14 +92,15 @@ export const chipCls =
 
 /** 胶囊未选中态 */
 export const chipOff =
-  "border-line bg-transparent text-fg-muted hover:border-line-strong hover:bg-sunken hover:text-fg";
+  "border-line bg-transparent text-fg-muted hover:border-line-strong hover:bg-[var(--tone-bg-hover)] hover:text-fg";
 
-/** 胶囊选中态（柔和灰绿底，不用实心黑） */
-export const chipOn = "border-transparent bg-accent-soft text-accent";
+/** 胶囊选中态（Tone 单色选中面，不用彩色实心） */
+export const chipOn =
+  "border-line bg-[var(--tone-bg-selected)] text-fg font-medium";
 
-/** 输入框统一样式 */
+/** 输入框统一��式 */
 export const inputCls =
-  "w-full rounded-control border border-border-control bg-surface px-3 py-2 text-sm text-fg outline-none transition duration-[var(--dur-quick)] placeholder:text-fg-faint hover:border-fg-faint focus:border-accent focus:ring-2 focus:ring-accent/15";
+  "w-full rounded-control border border-line-strong bg-surface px-3 py-2 text-sub text-fg outline-none transition duration-[var(--dur-quick)] placeholder:text-fg-faint hover:border-[var(--tone-border-hover)] focus:border-fg";
 
 /** 列表操作小按钮（文字按钮） */
 export const rowBtn =
@@ -139,7 +141,7 @@ export function Field({
   );
 }
 
-/** 分段单选（等价于原生 radio，键盘可用；无灰槽，选中态是浮起的浅色胶囊） */
+/** 分段单选（等价于原生 radio，键盘可用；Tone 控制轨 + 浮起拇指） */
 export function SegmentedControl<T extends string>({
   value,
   options,
@@ -155,7 +157,7 @@ export function SegmentedControl<T extends string>({
     <div
       role="radiogroup"
       aria-label={label}
-      className="flex w-full max-w-[420px] gap-1 rounded-control p-0.5"
+      className="flex w-full max-w-[420px] gap-0.5 rounded-control bg-[var(--tone-control-track)] p-0.5"
     >
       {options.map((o) => {
         const active = o.value === value;
@@ -166,10 +168,10 @@ export function SegmentedControl<T extends string>({
             role="radio"
             aria-checked={active}
             onClick={() => onChange(o.value)}
-            className={`flex h-9 flex-1 cursor-pointer items-center justify-center rounded-[10px] border px-3 text-sub font-medium transition-colors duration-[var(--dur-quick)] ${
+            className={`flex h-8 flex-1 cursor-pointer items-center justify-center rounded-[8px] border px-3 text-sub font-medium transition-colors duration-[var(--dur-quick)] ${
               active
-                ? "border-line bg-surface text-fg shadow-soft"
-                : "border-transparent text-fg-muted hover:bg-sunken hover:text-fg"
+                ? "border-line bg-[var(--tone-control-thumb)] text-fg shadow-[var(--tone-control-thumb-shadow)]"
+                : "border-transparent text-fg-muted hover:text-fg"
             }`}
           >
             {o.label}
@@ -180,7 +182,7 @@ export function SegmentedControl<T extends string>({
   );
 }
 
-/** 图标按钮（36px 命中区，选中态用 sunken） */
+/** 图标按钮（32px 命中区，选中态用 selected 面） */
 export function IconButton({
   label,
   onClick,
@@ -204,10 +206,10 @@ export function IconButton({
       aria-label={label}
       title={label}
       aria-pressed={active || undefined}
-      className={`grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-control border transition duration-[var(--dur-quick)] ease-out active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40 ${
+      className={`grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-control border transition duration-[var(--dur-quick)] ease-out active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-40 ${
         active
-          ? "border-transparent bg-accent-soft text-accent"
-          : "border-transparent text-fg-muted hover:bg-sunken hover:text-fg"
+          ? "border-line bg-[var(--tone-bg-selected)] text-fg"
+          : "border-transparent text-fg-muted hover:bg-[var(--tone-bg-hover)] hover:text-fg"
       } ${className}`}
     >
       {children}
@@ -215,7 +217,7 @@ export function IconButton({
   );
 }
 
-/** 分区标题（14px 常规字重，不再用 11px 大写 eyebrow） */
+/** 分区标题（14px，Tone 三级字重里只用 600） */
 export function SectionTitle({
   children,
   right,
@@ -225,15 +227,13 @@ export function SectionTitle({
 }) {
   return (
     <div className="flex items-center justify-between gap-2">
-      <h3 className="text-sm font-semibold tracking-[0.01em] text-fg">
-        {children}
-      </h3>
+      <h3 className="text-sm font-semibold text-fg">{children}</h3>
       {right}
     </div>
   );
 }
 
-/** 后台页头：标题 + 副标题 + 右侧主操作按钮 */
+/** 后台页头：标题 + 可选说明 + 右侧主操作按钮 */
 export function PageHeader({
   title,
   desc,
@@ -246,7 +246,7 @@ export function PageHeader({
   return (
     <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div>
-        <h2 className="text-lg font-semibold tracking-[-0.01em] text-fg">
+        <h2 className="font-display text-title-sm font-semibold tracking-[-0.01em] text-fg">
           {title}
         </h2>
         {desc && (
@@ -323,13 +323,15 @@ export function Switch({
         </span>
       )}
       <span
-        className={`relative h-[22px] w-[38px] shrink-0 rounded-full transition-colors duration-[var(--dur-quick)] ${
-          on ? "bg-accent" : "bg-border-control"
+        className={`relative h-5 w-9 shrink-0 rounded-full transition-colors duration-[var(--dur-quick)] ${
+          on ? "bg-brand" : "bg-[var(--tone-switch-track)]"
         }`}
       >
         <span
-          className={`absolute top-0.5 h-[18px] w-[18px] rounded-full bg-white shadow-sm transition-[left] duration-[var(--dur-press-out)] ease-[var(--ease-soft)] ${
-            on ? "left-[18px]" : "left-0.5"
+          className={`absolute top-0.5 h-4 w-4 rounded-full shadow-[var(--tone-control-thumb-shadow)] transition-[left] duration-[var(--dur-press-out)] ease-[var(--ease-soft)] ${
+            on
+              ? "left-[18px] bg-[var(--tone-switch-thumb-checked)]"
+              : "left-0.5 bg-[var(--tone-control-thumb)]"
           }`}
         />
       </span>
