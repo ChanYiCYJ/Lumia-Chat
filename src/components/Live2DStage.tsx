@@ -29,8 +29,6 @@ import {
   resolveLive2dModel,
   saveLive2dModel,
 } from "../lib/live2d";
-import { loadLore } from "../lib/live2dLore";
-import { CharacterGallery } from "./CharacterGallery";
 import { Live2DCharacterPanelLegacy } from "./Live2DCharacterPanelLegacy";
 
 /**
@@ -50,127 +48,18 @@ function requestTextOnly(): void {
   }
 }
 
-/** Live2D 角色设定详情：分项展示世界观/性格/人物资料/朋友关系（深度思考 + 网络搜索生成） */
-function LoreDetail() {
-  const { settings } = useSite();
-  const [core, setCore] = useState<Live2dCoreState>(() => getState());
-  useEffect(() => {
-    // 用新对象引用触发重渲染：即使 live2dCore state 对象没变（如档案生成完成后的
-    // emitLive2dState 通知），也强制 LoreDetail 重渲染重新读 loadLore 显示新档案
-    const unsub = subscribe(() => setCore({ ...getState() }));
-    return unsub;
-  }, []);
-  const model = core.modelName || resolveLive2dModel(settings.live2d_model);
-  const lore = loadLore(model);
-  const name = characterNameOf(model);
-  if (!lore) {
-    return (
-      <div className="px-3 py-3">
-        <div className="flex items-center gap-1.5 pb-1.5">
-          <span className="text-xs font-semibold text-gray-400">
-            角色设定
-          </span>
-        </div>
-        <div className="rounded-xl border border-dashed border-gray-200 p-4 text-center dark:border-gray-700">
-          <p className="text-xs font-medium text-gray-500 dark:text-gray-300">
-            暂无「{name}」的角色设定档案
-          </p>
-          <p className="mt-1 text-xs text-gray-400">
-            首次会结合网络搜索与深度思考，自动生成完整的世界观与人物资料
-          </p>
-        </div>
-      </div>
-    );
-  }
-  const rows = (
-    [
-      ["世界观", lore.world],
-      ["性格", lore.personality],
-      ["语气", lore.tone],
-      ["背景故事", lore.background],
-      ["喜好与擅长", lore.likes],
-      ["朋友与关系", lore.relations],
-      ["资料要点", lore.notes],
-    ] as [string, string][]
-  ).filter(([, v]) => v && v.trim());
-  return (
-    <div className="px-3 py-3">
-      <div className="flex items-center gap-1.5 pb-1.5">
-        <svg
-          className="h-3.5 w-3.5 text-gray-400"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.8"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
-          />
-        </svg>
-        <span className="text-xs font-semibold text-gray-400">
-          角色设定
-        </span>
-        <span className="ml-auto truncate text-xs text-gray-400">
-          {name}
-        </span>
-      </div>
-      <div className="space-y-1.5">
-        {rows.map(([label, text]) => (
-          <div
-            key={label}
-            className="rounded-lg bg-gray-50/60 px-2.5 py-2 dark:bg-gray-800/40"
-          >
-            <p className="text-xs font-semibold text-gray-400">{label}</p>
-            <p className="mt-0.5 whitespace-pre-wrap text-xs leading-relaxed text-gray-700 dark:text-gray-300">
-              {text}
-            </p>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-export function Live2DStage({
-  enabled = true,
-  sessionId = "",
-  onStartChat,
-}: {
-  enabled?: boolean;
-  /** 当前聊天会话 id；Character Profile 的 switch_character 事务需要。 */
-  sessionId?: string;
-  /** 事务成功后关闭角色面板、回到聊天。 */
-  onStartChat?: () => void;
-}) {
+export function Live2DStage({ enabled = true }: { enabled?: boolean }) {
   const { settings } = useSite();
   const containerRef = useRef<HTMLDivElement>(null);
   const [core, setCore] = useState<Live2dCoreState>(() => getState());
   /** 是否已经有可显示的模型帧：区分「首次加载」与「切换角色」，切换时不再用整块加载态盖住角色 */
   const [hasFrame, setHasFrame] = useState(() => hasRenderedModel());
-  /** 角色/资料下拉面板开关 */
-  const [panelOpen, setPanelOpen] = useState(false);
-  /** 面板内容：gallery=角色探索页 / lore=角色资料 */
-  const [panelView, setPanelView] = useState<"gallery" | "lore">("gallery");
   /** 自定义导入模型（localStorage 持久化） */
   const [customs, setCustoms] = useState(() => loadCustomModels());
   /** auto 模式：每次加载/切换都随机一个角色 */
   const [isAuto, setIsAuto] = useState(
     () => loadLive2dModel() === LIVE2D_MODEL_AUTO,
   );
-  /**
-   * 手机断点（≤768px）：恢复最早的页面切换实现（底部「换角色」胶囊 + 下拉面板）。
-   * 桌面继续走当前「换角色 → CharacterGallery」实现，不受影响。
-   */
-  const [isMobilePane, setIsMobilePane] = useState(() =>
-    typeof window === "undefined" ? false : window.innerWidth <= 768,
-  );
-  useEffect(() => {
-    const onR = () => setIsMobilePane(window.innerWidth <= 768);
-    window.addEventListener("resize", onR);
-    return () => window.removeEventListener("resize", onR);
-  }, []);
 
   // 订阅核心状态（加载/错误，与 AIChat 共享）
   useEffect(() => {
@@ -368,137 +257,17 @@ export function Live2DStage({
             detail="正在恢复角色画面…"
           />
         )}
-        {/* 手机（≤768px）：恢复最早的页面切换 —— 底部「换角色」胶囊 + 下拉面板 */}
-        {isMobilePane && (
-          <Live2DCharacterPanelLegacy
-            activeModel={
-              core.modelName || resolveLive2dModel(settings.live2d_model)
-            }
-            isAuto={isAuto}
-            customs={customs}
-            onPick={pickCharacter}
-            onImport={importLegacy}
-            onRemoveCustom={removeCustom}
-          />
-        )}
-        {/* 换角色：舞台内只保留一个入口胶囊；点击打开紧凑选择面板（桌面对话框 / 窄屏 Sheet），
-            不再用全屏角色目录替换整个页面。 */}
-        {!isMobilePane && !panelOpen && (
-          <div className="absolute inset-x-0 bottom-6 z-[var(--z-dropdown)] flex flex-col items-center px-3">
-            <button
-              onClick={() => setPanelOpen(true)}
-              className="group flex max-w-full animate-[kfade_0.3s_ease-out] items-center gap-1.5 rounded-full border border-line bg-surface/95 px-3 py-2 text-sub text-fg-muted shadow-soft backdrop-blur transition hover:border-line-strong hover:text-fg active:scale-[0.98]"
-              title="换角色 / 角色资料"
-            >
-              <svg
-                className="h-4 w-4 shrink-0 text-fg-faint transition group-hover:text-fg-muted"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M15 19.128a9.38 9.38 0 002.625.372 9.337 9.337 0 004.121-.952 4.125 4.125 0 00-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 018.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0111.964-3.07M12 6.375a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zm8.25 2.25a2.625 2.625 0 11-5.25 0 2.625 2.625 0 015.25 0z"
-                />
-              </svg>
-              {isAuto && (
-                <span className="shrink-0 rounded-full bg-accent-soft px-1.5 py-0.5 text-meta leading-none text-accent">
-                  自动
-                </span>
-              )}
-              <span>换角色</span>
-            </button>
-          </div>
-        )}
-
-        {!isMobilePane && panelOpen && panelView === "gallery" && (
-          <CharacterGallery
-            activeModel={
-              core.modelName || resolveLive2dModel(settings.live2d_model)
-            }
-            isAuto={isAuto}
-            loading={core.status === "loading"}
-            error={core.status === "error" ? core.error : undefined}
-            live2dStatus={core.status}
-            sessionId={sessionId}
-            customs={customs}
-            onAuto={pickAuto}
-            onClose={() => {
-              setPanelOpen(false);
-              setPanelView("gallery");
-            }}
-            onOpenLore={() => setPanelView("lore")}
-            onStartChat={() => {
-              setIsAuto(false);
-              setPanelView("gallery");
-              if (onStartChat) onStartChat();
-              else setPanelOpen(false);
-            }}
-            showManage
-            onImport={importCustom}
-            onRemoveCustom={removeCustom}
-          />
-        )}
-
-        {!isMobilePane && panelOpen && panelView === "lore" && (
-          <div className="fixed inset-0 z-[var(--z-modal)] flex flex-col bg-surface">
-            <div className="flex shrink-0 items-center gap-2 border-b border-line/70 px-4 py-3 sm:px-6">
-              <div className="mx-auto flex w-full max-w-[1080px] items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setPanelView("gallery")}
-                  title="返回角色列表"
-                  className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-meta text-fg-muted transition hover:bg-sunken hover:text-fg"
-                >
-                  <svg
-                    className="h-3.5 w-3.5"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M15.75 19.5L8.25 12l7.5-7.5"
-                    />
-                  </svg>
-                  返回
-                </button>
-                <h2 className="min-w-0 flex-1 truncate text-title-sm font-semibold tracking-[-0.01em] text-fg">
-                  角色资料
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPanelOpen(false);
-                    setPanelView("gallery");
-                  }}
-                  title="关闭角色资料"
-                  aria-label="关闭角色资料"
-                  className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-fg-muted transition hover:bg-sunken hover:text-fg"
-                >
-                  <svg
-                    className="h-4 w-4"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                  >
-                    <path strokeLinecap="round" d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                </button>
-              </div>
-            </div>
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-              <div className="mx-auto w-full max-w-[760px]">
-                <LoreDetail />
-              </div>
-            </div>
-          </div>
-        )}
+        {/* 换角色：最早版入口 —— 底部「换角色」胶囊 + 下拉面板（选择角色 / 角色资料） */}
+        <Live2DCharacterPanelLegacy
+          activeModel={
+            core.modelName || resolveLive2dModel(settings.live2d_model)
+          }
+          isAuto={isAuto}
+          customs={customs}
+          onPick={pickCharacter}
+          onImport={importLegacy}
+          onRemoveCustom={removeCustom}
+        />
       </div>
     </div>
   );
