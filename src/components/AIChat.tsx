@@ -261,7 +261,6 @@ import {
 import { pickLive2dCharacter } from "../lib/ai";
 import { parseDelta, resolveMaxTokens } from "../lib/providerPresets";
 import { completeText } from "../lib/complete";
-import { buildCrossSessionDigest } from "../lib/crossSession";
 import type { AgentSettingsProps } from "./SettingsTab";
 import { useToast } from "../lib/toast";
 import { Live2DBackground } from "./Live2DBackground";
@@ -271,7 +270,11 @@ import {
   createCharacterInteractionMachine,
 } from "../lib/character/interaction";
 import { ConsentPage } from "./ConsentPage";
-import { buildRecentMessages } from "../lib/context/messages";
+import {
+  buildChatContext,
+  CHAT_CONTEXT_BUDGET,
+} from "../lib/context/messages";
+import { logContextDiagnostic } from "../lib/context/diagnostics";
 import {
   buildChoiceInstruction,
   clearPendingChoice,
