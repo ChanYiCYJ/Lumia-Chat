@@ -1,13 +1,17 @@
-// Character Gallery：Agent 面板 Live2D tab 的角色探索页。
-// 数据来自真实角色库（精选名册 / 自定义模型 / Character Engine 集合），
-// 只负责展示与选择；切换仍由 Live2DStage 走原有的 save + loadModel 路径。
-import { useEffect, useMemo, useState } from "react";
+// Character Gallery：紧凑的 Live2D 角色选择面板（聊天页角色卡片 / Agent 面板共用）。
+// ------------------------------------------------------------------
+// 设计目标：
+// - 卡片网格 + 搜索 + 分类 + 收藏/最近，代替原先「全屏角色目录」；
+// - 选中与切换分离：点卡片只选中，底部「切换角色」才真正提交事务；
+// - 当前使用中 / 已收藏 / 加载状态分别有明确标识；
+// - 桌面居中对话框，窄屏底部 Sheet；Escape / 背景 / 关闭按钮均可退出。
+import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   LIVE2D_CHARACTERS,
   THIRD_PARTY_DEMO_MODEL,
   type CustomLive2dModel,
 } from "../lib/live2d";
-import { normalizeAvatar } from "../lib/avatar";
 import {
   buildCharacterGallery,
   filterCharacterGallery,
@@ -26,190 +30,145 @@ import {
 import type { CharacterRecord } from "../lib/character/types";
 import type { Live2dStatus } from "../lib/live2dCore";
 import { switchCharacterForUi } from "../lib/live2dCharacterSwitch";
-import { CharacterProfile } from "./CharacterProfile";
+import { CharacterAvatar } from "./CharacterAvatar";
 import { CharacterStudio } from "./CharacterStudio";
-import { chipCls, chipOff, chipOn, inputCls } from "./ui";
+import { SegmentedControl, chipCls, chipOff, chipOn, inputCls } from "./ui";
 
 export interface CharacterGalleryProps {
-  /** 当前正在显示/准备显示的模型名（来自 live2dCore 或已保存选择）。 */
+  /** 当前正在使用 / 准备使用的模型名。 */
   activeModel: string;
-  /** 自动选角模式。 */
+  /** AI 自动选角模式。 */
   isAuto: boolean;
   /** live2dCore 是否处于真实加载中。 */
   loading: boolean;
-  /** 真实加载错误（来自 live2dCore）。 */
+  /** 真实加载错误。 */
   error?: string;
   live2dStatus: Live2dStatus;
   /** 当前会话 id：switch_character 事务的必需参数。 */
   sessionId: string;
   /** 自定义模型（由 Live2DStage 持久化并传入）。 */
   customs: readonly CustomLive2dModel[];
-  onAuto: () => void;
+  /** 关闭面板。 */
   onClose: () => void;
-  onOpenLore: () => void;
-  /** 事务成功后关闭角色页、回到聊天。 */
+  /** 切换成功后关闭面板、回到聊天。 */
   onStartChat: () => void;
-  /** 返回错误文案，null 表示成功。 */
-  onImport: (value: string) => Promise<string | null>;
-  onRemoveCustom: (model: string) => void;
+  /** 切换成功后的模型回调（聊天页卡片即时更新）。 */
+  onSwitched?: (model: string) => void;
+  /** 让 AI 按记忆与知识库自动选角。 */
+  onAuto?: () => void;
+  /** 打开角色资料（仅 Agent 面板提供）。 */
+  onOpenLore?: () => void;
+  /** 显示「管理」（Character Studio）入口。 */
+  showManage?: boolean;
+  /** 导入自定义模型（仅 Agent 面板提供）。 */
+  onImport?: (value: string) => Promise<string | null>;
+  onRemoveCustom?: (model: string) => void;
 }
 
-/** 中性头像占位：只显示真实名字的首字，不伪造角色立绘。 */
-function CharacterAvatar({
-  entry,
-  textClass = "text-xl",
+type Tab = "all" | "favorites" | "recent";
+
+function SectionEmpty({
+  onClear,
 }: {
-  entry: CharacterGalleryEntry;
-  textClass?: string;
+  onClear: () => void;
 }) {
-  const src = normalizeAvatar(entry.avatarUrl);
-  const [broken, setBroken] = useState(false);
-
-  useEffect(() => {
-    setBroken(false);
-  }, [src]);
-
-  if (src && !broken) {
-    return (
-      <img
-        src={src}
-        alt=""
-        loading="lazy"
-        draggable={false}
-        onError={() => setBroken(true)}
-        className="h-full w-full object-cover"
-      />
-    );
-  }
-
-  const initial = entry.name.replace(/\s+/g, "").slice(0, 1) || "?";
   return (
-    <div
-      aria-hidden
-      className="flex h-full w-full items-center justify-center bg-sunken"
-    >
-      <span className={`font-medium text-fg-faint ${textClass}`}>{initial}</span>
+    <div className="flex flex-col items-center justify-center gap-2 py-12 text-center">
+      <svg
+        viewBox="0 0 64 64"
+        className="h-12 w-12 text-fg-faint"
+        fill="none"
+        aria-hidden="true"
+      >
+        <rect
+          x="7"
+          y="13"
+          width="38"
+          height="30"
+          rx="8"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeDasharray="3 3"
+          opacity="0.55"
+        />
+        <circle
+          cx="42"
+          cy="40"
+          r="10"
+          stroke="currentColor"
+          strokeWidth="1.8"
+        />
+        <path
+          d="M49.5 47.5L57 55"
+          stroke="currentColor"
+          strokeWidth="1.8"
+          strokeLinecap="round"
+        />
+        <path
+          d="M18 23h16M18 30h10"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          opacity="0.5"
+        />
+      </svg>
+      <p className="text-sub font-medium text-fg-muted">没有匹配的角色</p>
+      <p className="text-meta text-fg-faint">换个关键词，或清除当前筛选</p>
+      <button type="button" onClick={onClear} className={chipCls + " mt-1 " + chipOff}>
+        清除筛选
+      </button>
     </div>
-  );
-}
-
-function SectionHeading({
-  title,
-  count,
-}: {
-  title: string;
-  count?: number;
-}) {
-  return (
-    <div className="mb-2 flex items-center justify-between gap-2">
-      <h3 className="text-sub font-semibold tracking-[0.01em] text-fg">
-        {title}
-      </h3>
-      {count !== undefined && (
-        <span className="text-meta text-fg-faint">{count}</span>
-      )}
-    </div>
-  );
-}
-
-function CharacterStrip({
-  title,
-  entries,
-  activeModel,
-  emptyHint,
-  onOpen,
-}: {
-  title: string;
-  entries: readonly CharacterGalleryEntry[];
-  activeModel: string;
-  emptyHint: string;
-  onOpen: (entry: CharacterGalleryEntry) => void;
-}) {
-  return (
-    <section aria-label={title}>
-      <div className="mb-2 flex items-baseline gap-2">
-        <h3 className="text-sub font-semibold tracking-[0.01em] text-fg">
-          {title}
-        </h3>
-        <span className="text-meta text-fg-faint">{entries.length}</span>
-      </div>
-      {entries.length === 0 ? (
-        <p className="text-meta text-fg-faint">{emptyHint}</p>
-      ) : (
-        <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
-          {entries.map((entry) => {
-            const active = entry.model === activeModel;
-            return (
-              <button
-                key={entry.model}
-                type="button"
-                onClick={() => onOpen(entry)}
-                title={`查看 ${entry.name}`}
-                className="group w-[72px] shrink-0 text-center"
-              >
-                <span
-                  className={
-                    "relative block aspect-square w-full overflow-hidden rounded-full border transition duration-[var(--dur-quick)] " +
-                    (active
-                      ? "border-accent/60 ring-2 ring-accent/20"
-                      : "border-line group-hover:border-line-strong")
-                  }
-                >
-                  <CharacterAvatar entry={entry} textClass="text-base" />
-                </span>
-                <span className="mt-1 block truncate text-meta text-fg-muted group-hover:text-fg">
-                  {entry.name}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </section>
   );
 }
 
 function CharacterCard({
   entry,
   active,
+  selected,
   favorite,
-  onOpen,
+  onSelect,
   onToggleFavorite,
   onRemoveCustom,
 }: {
   entry: CharacterGalleryEntry;
   active: boolean;
+  selected: boolean;
   favorite: boolean;
-  onOpen: () => void;
+  onSelect: () => void;
   onToggleFavorite: () => void;
   onRemoveCustom?: () => void;
 }) {
   return (
     <article
       className={
-        "relative overflow-hidden rounded-card border bg-surface transition duration-[var(--dur-quick)] " +
-        (active
-          ? "border-accent/50 shadow-soft"
-          : "border-line hover:border-line-strong")
+        "relative overflow-hidden rounded-[14px] border bg-surface transition duration-[var(--dur-quick)] ease-out " +
+        (selected
+          ? "border-accent/60 ring-2 ring-accent/20"
+          : "border-line hover:border-line-strong hover:shadow-soft")
       }
     >
       <button
         type="button"
-        onClick={onOpen}
-        aria-label={`查看 ${entry.name} 详情`}
-        title={`查看 ${entry.name}`}
+        onClick={onSelect}
+        aria-pressed={selected}
+        aria-label={`选择 ${entry.name}${active ? "（当前使用中）" : ""}`}
+        title={`${entry.name} · ${entry.band}`}
         className="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30"
       >
         <div className="relative aspect-square w-full overflow-hidden bg-sunken">
-          <CharacterAvatar entry={entry} />
+          <CharacterAvatar
+            name={entry.name}
+            model={entry.model}
+            src={entry.avatarUrl}
+          />
           {active && (
-            <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2 py-0.5 text-meta font-medium text-accent shadow-soft">
+            <span className="absolute left-1.5 top-1.5 inline-flex items-center gap-1 rounded-full border border-line bg-surface/95 px-1.5 py-0.5 text-[10px] font-medium leading-4 text-accent shadow-soft backdrop-blur">
               <span className="h-1.5 w-1.5 rounded-full bg-accent" />
               使用中
             </span>
           )}
         </div>
-        <div className="px-2.5 pb-2.5 pt-2">
+        <div className="px-2 pb-2 pt-1.5">
           <p className="truncate text-sub font-medium text-fg" title={entry.name}>
             {entry.name}
           </p>
@@ -229,14 +188,14 @@ function CharacterCard({
         aria-label={favorite ? `取消收藏 ${entry.name}` : `收藏 ${entry.name}`}
         title={favorite ? "取消收藏" : "收藏"}
         className={
-          "absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-full border bg-surface shadow-soft transition duration-[var(--dur-quick)] active:scale-95 " +
+          "absolute right-1.5 top-1.5 grid h-7 w-7 place-items-center rounded-full border bg-surface/95 shadow-soft backdrop-blur transition duration-[var(--dur-quick)] active:scale-95 " +
           (favorite
             ? "border-accent/30 text-accent"
             : "border-line text-fg-faint hover:text-fg")
         }
       >
         <svg
-          className="h-4 w-4"
+          className="h-3.5 w-3.5"
           viewBox="0 0 24 24"
           fill={favorite ? "currentColor" : "none"}
           stroke="currentColor"
@@ -256,10 +215,10 @@ function CharacterCard({
           onClick={onRemoveCustom}
           aria-label={`移除自定义模型 ${entry.name}`}
           title="移除自定义模型"
-          className="absolute bottom-2 left-2 grid h-7 w-7 place-items-center rounded-full border border-line bg-surface text-fg-faint shadow-soft transition hover:text-danger-strong"
+          className="absolute bottom-[42px] right-1.5 grid h-6 w-6 place-items-center rounded-full border border-line bg-surface/95 text-fg-faint shadow-soft backdrop-blur transition hover:text-danger-strong"
         >
           <svg
-            className="h-3.5 w-3.5"
+            className="h-3 w-3"
             viewBox="0 0 24 24"
             fill="none"
             stroke="currentColor"
@@ -281,10 +240,12 @@ export function CharacterGallery({
   live2dStatus,
   sessionId,
   customs,
-  onAuto,
   onClose,
-  onOpenLore,
   onStartChat,
+  onSwitched,
+  onAuto,
+  onOpenLore,
+  showManage = false,
   onImport,
   onRemoveCustom,
 }: CharacterGalleryProps) {
@@ -293,33 +254,63 @@ export function CharacterGallery({
   );
   const [query, setQuery] = useState("");
   const [band, setBand] = useState("all");
+  const [tab, setTab] = useState<Tab>("all");
   const [favorites, setFavorites] = useState<string[]>(() =>
     loadFavoriteCharacters(),
   );
   const [recent, setRecent] = useState<RecentCharacterEntry[]>(() =>
     loadRecentCharacters(),
   );
+  const [selectedModel, setSelectedModel] = useState(activeModel);
+  const [starting, setStarting] = useState(false);
+  const [switchError, setSwitchError] = useState("");
+  const [studioOpen, setStudioOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [importVal, setImportVal] = useState("");
   const [importErr, setImportErr] = useState("");
   const [importing, setImporting] = useState(false);
-  const [detail, setDetail] = useState<CharacterGalleryEntry | null>(null);
-  const [starting, setStarting] = useState(false);
-  const [startError, setStartError] = useState("");
-  const [pendingDetailModel, setPendingDetailModel] = useState<string | null>(
+  const [pendingSelectModel, setPendingSelectModel] = useState<string | null>(
     null,
   );
-  /** Character Studio 管理面板 */
-  const [studioOpen, setStudioOpen] = useState(false);
 
-  // 打开角色页时把官方名册 / 自定义模型补进 CharacterStore；
-  // 详情页与 switch_character 事务都只认这里的真实 CharacterRecord。
+  const searchRef = useRef<HTMLInputElement>(null);
+  const restoreFocusRef = useRef<Element | null>(null);
+
+  // 打开面板时补一次角色库（官方名册 / 自定义模型），详情与切换事务都只认这里的真实记录。
   useEffect(() => {
     const collection = ensureCharacterGalleryStore();
     if (collection) setCharacters([...collection.characters]);
   }, [customs]);
 
-  const entries = useMemo(
+  // 焦点：打开时聚焦搜索，关闭后还给触发元素。
+  useEffect(() => {
+    restoreFocusRef.current = document.activeElement;
+    const timer = window.setTimeout(() => {
+      searchRef.current?.focus({ preventScroll: true });
+    }, 20);
+    return () => {
+      window.clearTimeout(timer);
+      const previous = restoreFocusRef.current;
+      if (previous instanceof HTMLElement) {
+        previous.focus({ preventScroll: true });
+      }
+    };
+  }, []);
+
+  // Escape 关闭；Studio 打开时让 Studio 自己处理。
+  useEffect(() => {
+    if (studioOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose, studioOpen]);
+
+  // 官方名册 + 自定义模型 + Character Engine 集合合并成一份可切换条目。
+  const allEntries = useMemo(
     () =>
       buildCharacterGallery({
         roster: LIVE2D_CHARACTERS,
@@ -330,46 +321,42 @@ export function CharacterGallery({
   );
 
   const byModel = useMemo(
-    () => new Map(entries.map((entry) => [entry.model, entry])),
-    [entries],
+    () => new Map(allEntries.map((entry) => [entry.model, entry])),
+    [allEntries],
   );
 
   const bands = useMemo(() => {
     const list: string[] = [];
-    for (const entry of entries) {
+    for (const entry of allEntries) {
       if (!list.includes(entry.band)) list.push(entry.band);
     }
     return list;
-  }, [entries]);
+  }, [allEntries]);
+
+  const scopedEntries = useMemo(() => {
+    if (tab === "favorites") {
+      return favorites
+        .map((model) => byModel.get(model))
+        .filter((entry): entry is CharacterGalleryEntry => entry !== undefined);
+    }
+    if (tab === "recent") {
+      return recent
+        .map((item) => byModel.get(item.model))
+        .filter((entry): entry is CharacterGalleryEntry => entry !== undefined);
+    }
+    return allEntries;
+  }, [tab, favorites, recent, byModel, allEntries]);
 
   const filtered = useMemo(
-    () => filterCharacterGallery(entries, { query, band }),
-    [entries, query, band],
+    () => filterCharacterGallery(scopedEntries, { query, band }),
+    [scopedEntries, query, band],
   );
 
-  const favoriteEntries = useMemo(
-    () =>
-      favorites
-        .map((model) => byModel.get(model))
-        .filter((entry): entry is CharacterGalleryEntry => entry !== undefined),
-    [favorites, byModel],
-  );
-
-  const recentEntries = useMemo(
-    () =>
-      recent
-        .map((item) => byModel.get(item.model))
-        .filter((entry): entry is CharacterGalleryEntry => entry !== undefined),
-    [recent, byModel],
-  );
-
-  const activeEntry = byModel.get(activeModel);
-  const activeName = activeEntry?.name || activeModel;
-  const quickVisible = query.trim() === "" && band === "all";
-
-  const findCharacterForEntry = (
+  // 官方名册中的角色可能还没有 CharacterRecord（首次打开时 ensure 已补入）。
+  // 查找时同时按 characterId 与模型名匹配，保证切换事务能拿到真实角色。
+  function findCharacterForEntry(
     entry: CharacterGalleryEntry | null,
-  ): CharacterRecord | null => {
+  ): CharacterRecord | null {
     if (!entry) return null;
     if (entry.characterId) {
       const byId = characters.find(
@@ -384,45 +371,64 @@ export function CharacterGallery({
         ),
       ) ?? null
     );
-  };
-  const detailCharacter = findCharacterForEntry(detail);
+  }
 
-  // 导入成功后，等真实自定义条目进入 entries，再打开详情（不直接切换模型）。
+  const activeEntry = byModel.get(activeModel);
+  const activeName = activeEntry?.name || activeModel || "未选择";
+  const selectedEntry = byModel.get(selectedModel) ?? null;
+  const selectedCharacter = findCharacterForEntry(selectedEntry);
+  const selectedIsActive = selectedEntry?.model === activeModel;
+  const canSwitch =
+    !!selectedEntry &&
+    !!selectedCharacter &&
+    sessionId.trim() !== "" &&
+    !starting &&
+    !selectedIsActive;
+
+  // 导入成功后，等新条目进入列表再选中它（不自动切换模型）。
   useEffect(() => {
-    if (!pendingDetailModel) return;
-    const entry = entries.find((item) => item.model === pendingDetailModel);
+    if (!pendingSelectModel) return;
+    const entry = byModel.get(pendingSelectModel);
     if (!entry) return;
-    setPendingDetailModel(null);
-    setStartError("");
-    setStarting(false);
-    setDetail(entry);
-  }, [pendingDetailModel, entries]);
+    setPendingSelectModel(null);
+    setSelectedModel(entry.model);
+    setTab("all");
+  }, [pendingSelectModel, byModel]);
 
-  const openDetail = (entry: CharacterGalleryEntry) => {
-    setStartError("");
-    setStarting(false);
-    setDetail(entry);
+  // 记录真实使用：当前模型变化时写入最近使用。
+  useEffect(() => {
+    if (!activeModel) return;
+    setRecent(recordRecentCharacter(activeModel));
+  }, [activeModel]);
+
+  // 外部切换（例如舞台自动选角）后，如果当前没有选中项，跟随当前角色。
+  useEffect(() => {
+    if (!selectedModel) setSelectedModel(activeModel);
+  }, [activeModel, selectedModel]);
+
+  const refreshCharacters = () => {
+    const collection = loadCharacterCollection();
+    if (collection) setCharacters([...collection.characters]);
   };
 
-  const closeDetail = () => {
-    setStartError("");
-    setStarting(false);
-    setDetail(null);
+  const toggleFavorite = (model: string) => {
+    setFavorites(toggleFavoriteCharacter(model));
   };
 
   const startSelected = async () => {
-    if (!detail || !detailCharacter || !sessionId.trim() || starting) return;
+    if (!selectedEntry || !selectedCharacter || !canSwitch) return;
     setStarting(true);
-    setStartError("");
+    setSwitchError("");
     try {
       const result = await switchCharacterForUi({
         sessionId,
-        characterId: detailCharacter.identity.characterId,
-        modelId: detail.model,
+        characterId: selectedCharacter.identity.characterId,
+        modelId: selectedEntry.model,
       });
       if (result.ok) {
-        recordRecentCharacter(detail.model);
+        setRecent(recordRecentCharacter(selectedEntry.model));
         setStarting(false);
+        onSwitched?.(selectedEntry.model);
         onStartChat();
         return;
       }
@@ -430,12 +436,12 @@ export function CharacterGallery({
         result.rollback.modelRolledBack === false
           ? " Live2D 回滚未完成，请重试。"
           : "";
-      setStartError(
+      setSwitchError(
         (result.message || "角色切换失败，请稍后重试。") + rollbackNote,
       );
       setStarting(false);
     } catch (cause) {
-      setStartError(
+      setSwitchError(
         cause instanceof Error && cause.message
           ? cause.message
           : "角色切换失败，请稍后重试。",
@@ -444,29 +450,23 @@ export function CharacterGallery({
     }
   };
 
-  // 记录真实使用：当前模型变化时写入最近使用（自动选角的实际结果同样算一次使用）。
-  useEffect(() => {
-    if (!activeModel) return;
-    setRecent(recordRecentCharacter(activeModel));
-  }, [activeModel]);
-
-  const toggleFavorite = (model: string) => {
-    setFavorites(toggleFavoriteCharacter(model));
-  };
-
   const submitImport = async (value: string) => {
-    if (importing) return;
+    if (importing || !onImport) return;
+    const model = value.trim();
+    if (!model) {
+      setImportErr("请输入模型名或 model.json 网址");
+      return;
+    }
     setImportErr("");
     setImporting(true);
     try {
-      const message = await onImport(value);
+      const message = await onImport(model);
       if (message) {
         setImportErr(message);
       } else {
         setImportVal("");
         setImportOpen(false);
-        // 等父级 customs 与 CharacterStore 同步后自动打开新角色详情。
-        setPendingDetailModel(value.trim());
+        setPendingSelectModel(model);
       }
     } catch {
       setImportErr("导入失败，请稍后重试");
@@ -475,67 +475,123 @@ export function CharacterGallery({
     }
   };
 
+  const isCurrentLoading = loading || live2dStatus === "loading";
+  const isCurrentError = live2dStatus === "error" || Boolean(error);
   const statusText = isAuto
-    ? loading
-      ? "正在自动选角…"
-      : activeName
-        ? `自动选角 · 当前 ${activeName}`
-        : "自动选角"
-    : activeName
-      ? `当前 ${activeName}`
-      : "选择一个角色";
+    ? isCurrentLoading
+      ? "AI 正在选角…"
+      : `AI 自动选角 · ${activeName}`
+    : isCurrentError
+      ? "角色加载失败"
+      : activeModel
+        ? `当前 ${activeName}`
+        : "尚未选择角色";
 
-  return (
-    <div className="relative flex h-full min-h-0 w-full flex-col bg-surface">
-      <header className="flex shrink-0 items-start gap-2 border-b border-line/70 px-4 pb-3 pt-[max(0.75rem,calc(env(safe-area-inset-top)+0.5rem))] sm:px-6">
-        <div className="mx-auto flex w-full max-w-[1080px] items-start gap-2">
+  const clearFilters = () => {
+    setQuery("");
+    setBand("all");
+    setTab("all");
+  };
+
+  const tabOptions: { value: Tab; label: string }[] = [
+    { value: "all", label: `全部 ${allEntries.length}` },
+    { value: "favorites", label: `收藏 ${favorites.length}` },
+    { value: "recent", label: `最近 ${recent.length}` },
+  ];
+
+  const modal = createPortal(
+    <div className="fixed inset-0 z-[var(--z-modal)] flex items-end justify-center sm:items-center sm:p-6">
+      <button
+        type="button"
+        aria-label="关闭角色选择"
+        onClick={onClose}
+        className="absolute inset-0 cursor-default bg-black/25 backdrop-blur-[2px]"
+      />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="选择 Live2D 角色"
+        className="relative flex max-h-[88dvh] w-full flex-col overflow-hidden rounded-t-sheet border border-line bg-surface shadow-float animate-[kslideUp_0.24s_var(--ease-soft)] sm:max-h-[min(86dvh,720px)] sm:max-w-[760px] sm:rounded-card sm:animate-[kpop_0.2s_var(--ease-soft)]"
+      >
+        <div className="mx-auto mt-2 h-1 w-9 shrink-0 rounded-full bg-line-strong sm:hidden" />
+
+        <header className="flex shrink-0 items-center gap-2 px-4 pb-2 pt-2 sm:px-5">
           <div className="min-w-0 flex-1">
             <h2 className="text-title-sm font-semibold tracking-[-0.01em] text-fg">
-              Characters
+              选择角色
             </h2>
-            <p
-              className="mt-0.5 truncate text-meta text-fg-faint"
-              title={statusText}
-            >
-              {entries.length} 位角色 · {statusText}
+            <p className="mt-0.5 truncate text-meta text-fg-faint" title={statusText}>
+              {statusText}
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-1">
-            <button
-              type="button"
-              onClick={() => setStudioOpen(true)}
-              title="管理角色：创建、编辑、导入导出与版本"
-              className={chipCls + " shrink-0 " + chipOff}
-            >
-              管理
-            </button>
-            <button
-              type="button"
-              onClick={onOpenLore}
-              title="角色资料"
-              aria-label="角色资料"
-              className="grid h-9 w-9 place-items-center rounded-full text-fg-muted transition hover:bg-sunken hover:text-fg"
-            >
-              <svg
-                className="h-4 w-4"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
+            {onAuto && (
+              <button
+                type="button"
+                onClick={onAuto}
+                aria-pressed={isAuto}
+                title="让 AI 按记忆与知识库选角"
+                className={
+                  chipCls + " h-8 px-2.5 " + (isAuto ? chipOn : chipOff)
+                }
               >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z"
-                />
-              </svg>
-            </button>
+                自动选角
+              </button>
+            )}
+            {onImport && (
+              <button
+                type="button"
+                onClick={() => {
+                  setImportErr("");
+                  setImportOpen((value) => !value);
+                }}
+                aria-expanded={importOpen}
+                className={
+                  chipCls + " h-8 px-2.5 " + (importOpen ? chipOn : chipOff)
+                }
+              >
+                导入
+              </button>
+            )}
+            {showManage && (
+              <button
+                type="button"
+                onClick={() => setStudioOpen(true)}
+                title="管理角色：创建、编辑、导入导出与版本"
+                className={chipCls + " h-8 px-2.5 " + chipOff}
+              >
+                管理
+              </button>
+            )}
+            {onOpenLore && (
+              <button
+                type="button"
+                onClick={onOpenLore}
+                title="角色资料"
+                aria-label="角色资料"
+                className="grid h-8 w-8 place-items-center rounded-full text-fg-muted transition hover:bg-sunken hover:text-fg"
+              >
+                <svg
+                  className="h-4 w-4"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z"
+                  />
+                </svg>
+              </button>
+            )}
             <button
               type="button"
               onClick={onClose}
               title="关闭角色选择"
               aria-label="关闭角色选择"
-              className="grid h-9 w-9 place-items-center rounded-full text-fg-muted transition hover:bg-sunken hover:text-fg"
+              className="grid h-8 w-8 place-items-center rounded-full text-fg-muted transition hover:bg-sunken hover:text-fg"
             >
               <svg
                 className="h-4 w-4"
@@ -548,107 +604,104 @@ export function CharacterGallery({
               </svg>
             </button>
           </div>
-        </div>
-      </header>
+        </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <div className="mx-auto w-full max-w-[1080px] space-y-5 px-4 pb-8 pt-3 sm:px-6">
-          <div className="flex max-w-[560px] items-center gap-2">
-            <label className="relative min-w-0 flex-1">
-              <span className="sr-only">搜索角色</span>
-              <svg
-                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-faint"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M21 21l-4.35-4.35m1.6-5.4a7 7 0 11-14 0 7 7 0 0114 0z"
-                />
-              </svg>
-              <input
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="搜索角色、作品或模型"
-                aria-label="搜索角色"
-                className={inputCls + " pl-9 pr-9"}
-              />
-              {query && (
-                <button
-                  type="button"
-                  onClick={() => setQuery("")}
-                  aria-label="清空搜索"
-                  className="absolute right-2 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-full text-fg-faint transition hover:bg-sunken hover:text-fg"
-                >
-                  <svg
-                    className="h-3.5 w-3.5"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                  >
-                    <path strokeLinecap="round" d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                </button>
-              )}
-            </label>
-            <button
-              type="button"
-              onClick={onAuto}
-              aria-pressed={isAuto}
-              title="让 AI 按记忆与知识库选角"
-              className={
-                chipCls +
-                " shrink-0 gap-1.5 " +
-                (isAuto ? chipOn : chipOff)
-              }
-            >
-              <svg
-                className="h-3.5 w-3.5"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09zM18.259 8.715L18 9.75l-.259-1.035a3.375 3.375 0 00-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 002.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 002.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 00-2.456 2.456z"
-                />
-              </svg>
-              自动
-            </button>
-          </div>
-
-          {error && (
+        <div className="shrink-0 space-y-2 px-4 pb-2 pt-1 sm:px-5">
+          {isCurrentError && (
             <p className="rounded-control border border-danger/25 bg-danger/10 px-3 py-2 text-meta leading-relaxed text-danger-strong">
-              角色加载失败：{error}
+              角色加载失败：{error || "模型暂不可用"}
             </p>
           )}
 
-          {quickVisible && (
-            <div className="grid gap-5 sm:grid-cols-2">
-              <CharacterStrip
-                title="最近使用"
-                entries={recentEntries}
-                activeModel={activeModel}
-                emptyHint="切换过的角色会出现在这里"
-                onOpen={openDetail}
+          <label className="relative block">
+            <span className="sr-only">搜索角色</span>
+            <svg
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-faint"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M21 21l-4.35-4.35m1.6-5.4a7 7 0 11-14 0 7 7 0 0114 0z"
               />
-              <CharacterStrip
-                title="收藏"
-                entries={favoriteEntries}
-                activeModel={activeModel}
-                emptyHint="点击卡片右上角的星标即可收藏"
-                onOpen={openDetail}
-              />
+            </svg>
+            <input
+              ref={searchRef}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="搜索角色、乐队或模型"
+              aria-label="搜索角色"
+              className={inputCls + " pl-9 pr-9"}
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery("")}
+                aria-label="清空搜索"
+                className="absolute right-2 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-full text-fg-faint transition hover:bg-sunken hover:text-fg"
+              >
+                <svg
+                  className="h-3.5 w-3.5"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                >
+                  <path strokeLinecap="round" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            )}
+          </label>
+
+          {importOpen && onImport && (
+            <div className="space-y-1.5 rounded-control border border-line bg-surface-raised p-2">
+              <div className="flex gap-2">
+                <input
+                  value={importVal}
+                  onChange={(event) => setImportVal(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") void submitImport(importVal);
+                  }}
+                  placeholder="模型名 或 model.json 网址"
+                  aria-label="自定义模型名或网址"
+                  className={inputCls}
+                />
+                <button
+                  type="button"
+                  onClick={() => void submitImport(importVal)}
+                  disabled={importing || importVal.trim() === ""}
+                  className="shrink-0 rounded-control bg-brand px-3 py-2 text-xs font-medium text-on-brand transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  {importing ? "导入中…" : "导入"}
+                </button>
+              </div>
+              {importErr && (
+                <p className="text-meta leading-relaxed text-danger-strong">
+                  {importErr}
+                </p>
+              )}
+              <button
+                type="button"
+                disabled={importing}
+                onClick={() => void submitImport(THIRD_PARTY_DEMO_MODEL)}
+                className="text-meta text-fg-muted underline-offset-2 transition hover:text-fg hover:underline disabled:opacity-40"
+              >
+                导入第三方示例模型（shizuku 白无垢）
+              </button>
             </div>
           )}
 
-          <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1">
+          <SegmentedControl
+            value={tab}
+            options={tabOptions}
+            onChange={setTab}
+            label="角色分类"
+          />
+
+          <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
             <button
               type="button"
               onClick={() => setBand("all")}
@@ -673,197 +726,115 @@ export function CharacterGallery({
               </button>
             ))}
           </div>
+        </div>
 
-          <section aria-label="角色列表">
-            <SectionHeading
-              title={quickVisible ? "全部角色" : "搜索结果"}
-              count={filtered.length}
-            />
-            {filtered.length === 0 ? (
-              <div className="rounded-card border border-dashed border-line px-4 py-10 text-center">
-                <p className="text-sub font-medium text-fg-muted">
-                  没有匹配的角色
-                </p>
-                <p className="mt-1 text-meta text-fg-faint">
-                  试试其他关键词，或切回全部作品
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setQuery("");
-                    setBand("all");
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4 sm:px-5">
+          {filtered.length === 0 ? (
+            <SectionEmpty onClear={clearFilters} />
+          ) : (
+            <div
+              aria-label="角色列表"
+              className="grid grid-cols-[repeat(auto-fill,minmax(104px,1fr))] gap-2 sm:gap-2.5"
+            >
+              {filtered.map((entry) => (
+                <CharacterCard
+                  key={entry.model}
+                  entry={entry}
+                  active={entry.model === activeModel}
+                  selected={entry.model === selectedModel}
+                  favorite={favorites.includes(entry.model)}
+                  onSelect={() => {
+                    setSwitchError("");
+                    setSelectedModel(entry.model);
                   }}
-                  className={chipCls + " mt-3 " + chipOff}
-                >
-                  清除筛选
-                </button>
-              </div>
-            ) : (
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-2.5">
-                {filtered.map((entry) => {
-                  const active = entry.model === activeModel;
-                  return (
-                    <CharacterCard
-                      key={entry.model}
-                      entry={entry}
-                      active={active}
-                      favorite={favorites.includes(entry.model)}
-                      onOpen={() => openDetail(entry)}
-                      onToggleFavorite={() => toggleFavorite(entry.model)}
-                      onRemoveCustom={
-                        entry.source === "custom"
-                          ? () => onRemoveCustom(entry.model)
-                          : undefined
-                      }
-                    />
-                  );
-                })}
-              </div>
-            )}
-          </section>
+                  onToggleFavorite={() => toggleFavorite(entry.model)}
+                  onRemoveCustom={
+                    onRemoveCustom && entry.source === "custom"
+                      ? () => {
+                          onRemoveCustom(entry.model);
+                          if (selectedModel === entry.model) {
+                            setSelectedModel(activeModel);
+                          }
+                        }
+                      : undefined
+                  }
+                />
+              ))}
+            </div>
+          )}
+        </div>
 
-          <section
-            aria-label="自定义角色"
-            className="border-t border-line/70 pt-4"
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h3 className="text-sub font-semibold text-fg">自定义角色</h3>
-                <p className="mt-0.5 text-meta leading-relaxed text-fg-faint">
-                  支持 bestdori 模型名或第三方 model.json 网址
+        <footer className="shrink-0 border-t border-line/70 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 sm:px-5">
+          {switchError && (
+            <p className="mb-2 rounded-control border border-danger/25 bg-danger/10 px-3 py-2 text-meta leading-relaxed text-danger-strong">
+              {switchError}
+            </p>
+          )}
+          {selectedEntry ? (
+            <div className="flex items-center gap-2.5">
+              <span className="relative h-9 w-9 shrink-0 overflow-hidden rounded-[10px] border border-line/70 bg-sunken">
+                <CharacterAvatar
+                  name={selectedEntry.name}
+                  model={selectedEntry.model}
+                  src={selectedEntry.avatarUrl}
+                />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sub font-medium text-fg">
+                  {selectedEntry.name}
+                </p>
+                <p className="truncate text-meta text-fg-faint">
+                  {selectedIsActive
+                    ? "当前使用中"
+                    : sessionId.trim() === ""
+                      ? "当前会话尚未建立，暂不能切换"
+                      : selectedCharacter
+                        ? `${selectedEntry.band} · 点击右侧切换`
+                        : "该角色尚未建立档案，暂不能切换"}
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => {
-                  setImportErr("");
-                  setImportOpen((value) => !value);
-                }}
-                aria-expanded={importOpen}
-                className={
-                  chipCls + " shrink-0 " + (importOpen ? chipOn : chipOff)
-                }
+                onClick={() => void startSelected()}
+                disabled={!canSwitch}
+                className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-control bg-brand px-3.5 py-2 text-sm font-medium text-on-brand transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                {importOpen ? "收起" : "+ 导入"}
+                {starting && (
+                  <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-on-brand/30 border-t-on-brand" />
+                )}
+                {starting
+                  ? "切换中…"
+                  : selectedIsActive
+                    ? "当前使用中"
+                    : "切换角色"}
               </button>
             </div>
-
-            {importOpen && (
-              <div className="mt-3 space-y-2">
-                <div className="flex gap-2">
-                  <input
-                    value={importVal}
-                    onChange={(event) => setImportVal(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") void submitImport(importVal);
-                    }}
-                    placeholder="模型名 或 model.json 网址"
-                    aria-label="自定义模型名或网址"
-                    className={inputCls}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => void submitImport(importVal)}
-                    disabled={importing || importVal.trim() === ""}
-                    className="shrink-0 rounded-control bg-brand px-3 py-2 text-xs font-medium text-on-brand transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    {importing ? "导入中…" : "导入"}
-                  </button>
-                </div>
-                {importErr && (
-                  <p className="text-meta leading-relaxed text-danger-strong">
-                    {importErr}
-                  </p>
-                )}
-                <button
-                  type="button"
-                  disabled={importing}
-                  onClick={() => void submitImport(THIRD_PARTY_DEMO_MODEL)}
-                  className="text-meta text-fg-muted underline-offset-2 transition hover:text-fg hover:underline disabled:opacity-40"
-                >
-                  一键导入第三方示例模型（shizuku 白无垢）
-                </button>
-              </div>
-            )}
-
-            <p className="mt-3 text-meta leading-relaxed text-fg-faint">
-              模型来自{" "}
-              <a
-                href="https://bestdori.com/"
-                target="_blank"
-                rel="noreferrer"
-                className="underline-offset-2 hover:text-fg hover:underline"
-              >
-                Bestdori
-              </a>
-              ；渲染使用{" "}
-              <a
-                href="https://github.com/guansss/pixi-live2d-display"
-                target="_blank"
-                rel="noreferrer"
-                className="underline-offset-2 hover:text-fg hover:underline"
-              >
-                pixi-live2d-display
-              </a>
-              、{" "}
-              <a
-                href="https://www.live2d.com/"
-                target="_blank"
-                rel="noreferrer"
-                className="underline-offset-2 hover:text-fg hover:underline"
-              >
-                Live2D Cubism
-              </a>
-              。
-            </p>
-          </section>
-        </div>
+          ) : (
+            <p className="py-1 text-meta text-fg-faint">在上方选择一个角色</p>
+          )}
+        </footer>
       </div>
+    </div>,
+    document.body,
+  );
 
-      {detail && (
-        <>
-          <button
-            type="button"
-            onClick={closeDetail}
-            aria-label="返回角色列表"
-            className="absolute inset-0 z-[var(--z-backdrop)] hidden bg-black/20 lg:block"
-          />
-          <CharacterProfile
-            entry={detail}
-            character={detailCharacter}
-            characters={characters}
-            sessionId={sessionId}
-            activeModel={activeModel}
-            live2dStatus={live2dStatus}
-            live2dError={error}
-            starting={starting}
-            startError={startError}
-            onBack={closeDetail}
-            onStartChat={() => {
-              void startSelected();
-            }}
-          />
-        </>
-      )}
-
-      {studioOpen && (
-        <>
-          <button
-            type="button"
-            onClick={() => setStudioOpen(false)}
-            aria-label="关闭角色管理"
-            className="absolute inset-0 z-[var(--z-backdrop)] hidden bg-black/20 lg:block"
-          />
-          <CharacterStudio
-            sessionId={sessionId}
-            onClose={() => setStudioOpen(false)}
-            onChanged={() => {
-              const collection = loadCharacterCollection();
-              if (collection) setCharacters([...collection.characters]);
-            }}
-          />
-        </>
-      )}
-    </div>
+  return (
+    <>
+      {modal}
+      {studioOpen &&
+        createPortal(
+          <div className="fixed inset-0 z-[var(--z-modal)]">
+            <CharacterStudio
+              sessionId={sessionId}
+              onClose={() => {
+                setStudioOpen(false);
+                refreshCharacters();
+              }}
+              onChanged={refreshCharacters}
+            />
+          </div>,
+          document.body,
+        )}
+    </>
   );
 }
