@@ -229,18 +229,20 @@ export function MindMapCanvas({
                     <path d="M4 20h4l10-10-4-4L4 16v4z" />
                   </svg>
                 </IconButton>
-                <IconButton
-                  label="添加子节点"
-                  className="h-6 w-6"
-                  onClick={() => {
-                    setAddingTo(node.id);
-                    setNewTitle("");
-                  }}
-                >
-                  <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-                    <path d="M12 5v14M5 12h14" strokeLinecap="round" />
-                  </svg>
-                </IconButton>
+                {!compact ? (
+                  <IconButton
+                    label="添加子节点"
+                    className="h-6 w-6"
+                    onClick={() => {
+                      setAddingTo(node.id);
+                      setNewTitle("");
+                    }}
+                  >
+                    <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                      <path d="M12 5v14M5 12h14" strokeLinecap="round" />
+                    </svg>
+                  </IconButton>
+                ) : null}
                 <IconButton
                   label="删除节点"
                   className="h-6 w-6"
