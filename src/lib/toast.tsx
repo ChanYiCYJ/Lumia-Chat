@@ -92,12 +92,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={value}>
       {children}
       {/* Toast 容器：放在顶部，避免遮挡输入框与发送按钮 */}
-      <div className="pointer-events-none fixed left-1/2 top-[calc(env(safe-area-inset-top)+3.5rem)] z-[100] flex w-full max-w-sm -translate-x-1/2 flex-col items-center gap-2 px-4">
+      <div className="pointer-events-none fixed left-1/2 top-[calc(env(safe-area-inset-top)+3.5rem)] z-[var(--z-toast)] flex w-full max-w-sm -translate-x-1/2 flex-col items-center gap-2 px-4">
         {toasts.map((t) => (
           <div
             key={t.id}
             role="status"
-            className={`toast-in pointer-events-auto flex w-full items-center gap-2.5 rounded-card border px-4 py-3 text-sm font-medium backdrop-blur-sm shadow-float ${KIND_STYLES[t.kind]}`}
+            className={`toast-in pointer-events-auto flex w-full items-center gap-2.5 rounded-card border px-4 py-3 text-sm font-medium backdrop-blur-sm shadow-[var(--tone-shadow-popover)] ${KIND_STYLES[t.kind]}`}
           >
             {KIND_ICON[t.kind]}
             <span className="flex-1">{t.message}</span>

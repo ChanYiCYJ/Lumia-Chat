@@ -46,7 +46,7 @@ export const MCP_PRESETS: McpPreset[] = [
       "需要安装 Go，并先执行一次 go install",
       "提供 get_vocabulary / list_notepads / list_notes 等 18 个工具",
     ],
-    accent: "text-amber-600 dark:text-amber-400",
+    accent: "text-warning-strong",
   },
   {
     id: "weread",
@@ -68,7 +68,7 @@ export const MCP_PRESETS: McpPreset[] = [
       "提供 get_bookshelf / search_books / get_book_notes_and_highlights / get_book_best_reviews",
       "Cookie 过期后需要重新获取",
     ],
-    accent: "text-sky-600 dark:text-sky-400",
+    accent: "text-fg-muted",
   },
   {
     id: "todo",
@@ -94,7 +94,7 @@ export const MCP_PRESETS: McpPreset[] = [
       "首次使用先跑 login 完成微软设备码授权",
       "提供 list_tasks / add_task / complete_task / get_today_tasks 等工具",
     ],
-    accent: "text-indigo-600 dark:text-indigo-400",
+    accent: "text-fg-muted",
   },
 ];
 

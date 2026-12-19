@@ -20,9 +20,15 @@ import {
 import { mcpListTools } from "../lib/mcp/client";
 import { buildStartCommand, mcpPreset } from "../lib/mcp/presets";
 import type { McpServerConfig } from "../lib/mcp/types";
-
-const inputCls =
-  "w-full rounded-control border border-border-control bg-surface px-2.5 py-1.5 text-xs text-fg outline-none transition placeholder:text-fg-faint focus:border-accent";
+import {
+  ToneBadge,
+  ToneButton,
+  ToneEmptyState,
+  ToneField,
+  ToneInput,
+  ToneSelect,
+  ToneTextarea,
+} from "./tone";
 
 function parseHeaders(text: string): Record<string, string> {
   const out: Record<string, string> = {};
@@ -40,21 +46,6 @@ function headersText(headers?: Record<string, string>): string {
   return Object.entries(headers || {})
     .map(([k, v]) => `${k}: ${v}`)
     .join("\n");
-}
-
-function StatusDot({ tone }: { tone: "ok" | "err" | "idle" }) {
-  return (
-    <span
-      className={
-        "h-1.5 w-1.5 shrink-0 rounded-full " +
-        (tone === "ok"
-          ? "bg-emerald-500"
-          : tone === "err"
-            ? "bg-danger"
-            : "bg-line-strong")
-      }
-    />
-  );
 }
 
 export function McpSettings() {
@@ -131,74 +122,78 @@ export function McpSettings() {
   };
 
   return (
-    <div className="space-y-2">
-      <p className="text-xs leading-relaxed text-fg-muted">
-        把墨墨背单词、微信读书、Microsoft To Do 等 MCP 服务的工具接给{" "}
-        Agent。三者都是本地 stdio 服务，展开后会生成一行{" "}
-        <span className="rounded bg-sunken px-1 py-px font-mono text-xs">
+    <div className="space-y-4">
+      <p className="m-0 text-meta leading-relaxed text-fg-muted">
+        把墨墨背单词、微信读书、Microsoft To Do 等 MCP 服务的工具接给 Agent。三者都是本地
+        stdio 服务，展开后会生成一行{" "}
+        <span className="rounded-[var(--tone-radius-sm)] bg-[var(--tone-bg-subtle)] px-1 py-px font-mono text-meta text-fg">
           supergateway
         </span>{" "}
         启动命令，跑起来再点「测试连接」。
       </p>
 
       {servers.length === 0 && (
-        <p className="rounded-control border border-dashed border-line px-3 py-3 text-center text-xs text-fg-muted">
-          还没有 MCP 服务，从下面选一个预设开始
-        </p>
+        <ToneEmptyState
+          compact
+          title="还没有 MCP 服务"
+          description="从下方选择一个预设开始接入。"
+        />
       )}
 
-      <div className="space-y-1.5">
+      <div className="space-y-2">
         {servers.map((server) => {
           const preset = mcpPreset(server.preset);
           const state = catalog[server.id];
           const tools = state?.tools || [];
           const open = openId === server.id;
           const busy = busyId === server.id;
-          const tone: "ok" | "err" | "idle" = state?.error
-            ? "err"
-            : tools.length
-              ? "ok"
-              : "idle";
           const cmd = preset ? buildStartCommand(preset, server.env || {}) : "";
           return (
             <div
               key={server.id}
-              className="overflow-hidden rounded-control border border-line bg-surface"
+              className="overflow-hidden rounded-[var(--tone-radius-md)] border border-line bg-surface"
             >
               <button
+                type="button"
                 onClick={() => {
                   setOpenId(open ? null : server.id);
                   setConfirmId(null);
                   if (!open) setHeadersDraft(headersText(server.headers));
                 }}
                 aria-expanded={open}
-                className="flex w-full cursor-pointer items-center gap-2 px-2.5 py-2 text-left transition hover:bg-sunken/60"
+                className="flex w-full cursor-pointer items-center gap-2 px-3 py-2.5 text-left transition-colors hover:bg-[var(--tone-bg-hover)]"
               >
-                <StatusDot tone={tone} />
-                <span className="min-w-0 flex-1 truncate text-xs font-medium text-fg">
+                <span className="min-w-0 flex-1 truncate text-sub font-medium text-fg">
                   {server.name}
                 </span>
-                <span className="shrink-0 text-xs text-fg-muted">
-                  {state?.error
-                    ? "连接失败"
-                    : tools.length
-                      ? `${tools.length} 工具`
-                      : "未连接"}
-                </span>
+                {state?.error ? (
+                  <ToneBadge tone="destructive" className="shrink-0">
+                    连接失败
+                  </ToneBadge>
+                ) : tools.length ? (
+                  <ToneBadge tone="success" className="shrink-0">
+                    {tools.length} 工具
+                  </ToneBadge>
+                ) : (
+                  <ToneBadge tone="neutral" className="shrink-0">
+                    未连接
+                  </ToneBadge>
+                )}
                 {!server.enabled && (
-                  <span className="shrink-0 rounded-full bg-sunken px-1.5 py-px text-xs text-fg-muted">
+                  <ToneBadge tone="neutral" className="shrink-0">
                     已停用
-                  </span>
+                  </ToneBadge>
                 )}
                 <svg
                   className={
-                    "h-3 w-3 shrink-0 text-fg-muted transition " +
+                    "h-3 w-3 shrink-0 text-fg-faint transition-transform " +
                     (open ? "rotate-90" : "")
                   }
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
                   strokeWidth="2"
+                  aria-hidden="true"
                 >
                   <path
                     strokeLinecap="round"
@@ -209,67 +204,67 @@ export function McpSettings() {
               </button>
 
               {open && (
-                <div className="space-y-2.5 border-t border-line px-2.5 py-2.5">
+                <div className="space-y-4 border-t border-line px-3 py-4">
                   {preset && (
                     <>
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs text-fg-muted">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="min-w-0 text-meta text-fg-muted">
                           {preset.desc} · 端口 {preset.port}
                         </span>
                         <a
                           href={`https://github.com/${preset.repo}`}
                           target="_blank"
                           rel="noreferrer"
-                          className="text-xs text-fg-muted underline-offset-2 hover:text-fg hover:underline"
+                          className="shrink-0 text-meta text-fg-muted underline-offset-2 transition-colors hover:text-fg hover:underline"
                         >
                           文档 ↗
                         </a>
                       </div>
 
                       {preset.fields.map((f) => (
-                        <label key={f.key} className="block">
-                          <span className="mb-1 block text-xs text-fg-muted">
-                            {f.label}
-                          </span>
-                          <input
+                        <ToneField
+                          key={f.key}
+                          label={f.label}
+                          hint={f.hint}
+                          htmlFor={`${server.id}-env-${f.key}`}
+                        >
+                          <ToneInput
+                            id={`${server.id}-env-${f.key}`}
                             type={f.secret ? "password" : "text"}
+                            autoComplete="off"
+                            spellCheck={false}
                             value={server.env?.[f.key] || ""}
+                            placeholder={f.placeholder}
                             onChange={(e) =>
                               patch(server.id, {
                                 env: { ...server.env, [f.key]: e.target.value },
                               })
                             }
-                            placeholder={f.placeholder}
-                            className={inputCls}
                           />
-                          {f.hint && (
-                            <span className="mt-0.5 block text-xs leading-relaxed text-fg-muted">
-                              {f.hint}
-                            </span>
-                          )}
-                        </label>
+                        </ToneField>
                       ))}
 
-                      <div>
-                        <div className="mb-1 flex items-center justify-between">
-                          <span className="text-xs text-fg-muted">
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-meta font-medium text-fg-muted">
                             本地启动命令
                           </span>
-                          <button
+                          <ToneButton
+                            variant="ghost"
+                            size="xs"
                             onClick={() => void copy(server.id, cmd)}
-                            className="cursor-pointer rounded-full border border-line px-2 py-0.5 text-xs text-fg-muted transition hover:text-fg"
                           >
                             {copied === server.id ? "已复制" : "复制"}
-                          </button>
+                          </ToneButton>
                         </div>
-                        <pre className="max-h-36 overflow-auto rounded-[8px] bg-sunken p-2 text-xs leading-relaxed text-fg-muted [white-space:pre-wrap] [overflow-wrap:anywhere]">
+                        <pre className="m-0 max-h-36 overflow-auto rounded-[var(--tone-radius-md)] border border-line bg-[var(--tone-bg-subtle)] p-2.5 font-mono text-meta leading-relaxed text-fg-muted [overflow-wrap:anywhere] [white-space:pre-wrap]">
                           {cmd}
                         </pre>
-                        <ul className="mt-1 space-y-0.5">
+                        <ul className="m-0 list-none space-y-1 p-0">
                           {preset.notes.map((n) => (
                             <li
                               key={n}
-                              className="text-xs leading-relaxed text-fg-muted"
+                              className="text-meta leading-relaxed text-fg-muted"
                             >
                               · {n}
                             </li>
@@ -279,56 +274,65 @@ export function McpSettings() {
                     </>
                   )}
 
-                  <div className="flex gap-1.5">
-                    <select
-                      value={server.transport}
-                      onChange={(e) =>
-                        patch(server.id, {
-                          transport: e.target.value as "http" | "sse",
-                        })
-                      }
-                      aria-label="传输方式"
-                      className="shrink-0 rounded-control border border-border-control bg-surface px-1.5 py-1.5 text-xs text-fg-muted outline-none"
-                    >
-                      <option value="sse">SSE</option>
-                      <option value="http">HTTP</option>
-                    </select>
-                    <input
-                      value={server.url}
-                      onChange={(e) =>
-                        patch(server.id, { url: e.target.value })
-                      }
-                      placeholder={
-                        server.transport === "sse"
-                          ? `http://localhost:${preset?.port ?? 8792}/sse`
-                          : "https://example.com/mcp"
-                      }
-                      className={inputCls}
-                    />
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-[7rem_1fr]">
+                    <ToneField label="传输方式" htmlFor={`${server.id}-transport`}>
+                      <ToneSelect
+                        id={`${server.id}-transport`}
+                        value={server.transport}
+                        onChange={(e) =>
+                          patch(server.id, {
+                            transport: e.target.value as "http" | "sse",
+                          })
+                        }
+                      >
+                        <option value="sse">SSE</option>
+                        <option value="http">HTTP</option>
+                      </ToneSelect>
+                    </ToneField>
+                    <ToneField label="服务地址" htmlFor={`${server.id}-url`}>
+                      <ToneInput
+                        id={`${server.id}-url`}
+                        value={server.url}
+                        autoComplete="off"
+                        spellCheck={false}
+                        placeholder={
+                          server.transport === "sse"
+                            ? `http://localhost:${preset?.port ?? 8792}/sse`
+                            : "https://example.com/mcp"
+                        }
+                        onChange={(e) =>
+                          patch(server.id, { url: e.target.value })
+                        }
+                      />
+                    </ToneField>
                   </div>
 
-                  <label className="block">
-                    <span className="mb-1 block text-xs text-fg-muted">
-                      请求头（可选，每行 Key: Value；SSE 不支持自定义头）
-                    </span>
-                    <textarea
+                  <ToneField
+                    label="请求头"
+                    htmlFor={`${server.id}-headers`}
+                    hint="可选，每行 Key: Value；SSE 不支持自定义头。"
+                  >
+                    <ToneTextarea
+                      id={`${server.id}-headers`}
                       value={headersDraft}
+                      rows={2}
+                      placeholder="Authorization: Bearer …"
                       onChange={(e) => {
                         setHeadersDraft(e.target.value);
                         patch(server.id, {
                           headers: parseHeaders(e.target.value),
                         });
                       }}
-                      rows={2}
-                      placeholder="Authorization: Bearer …"
-                      className={inputCls}
                     />
-                  </label>
+                  </ToneField>
 
                   {(tools.length > 0 || state?.error) && (
-                    <div className="space-y-1">
+                    <div className="space-y-2">
                       {state?.error && (
-                        <p className="text-xs leading-relaxed text-danger">
+                        <p
+                          role="alert"
+                          className="m-0 text-meta leading-relaxed text-danger"
+                        >
                           {state.error}
                         </p>
                       )}
@@ -338,13 +342,13 @@ export function McpSettings() {
                             <span
                               key={t.name}
                               title={t.description || t.name}
-                              className="rounded-full bg-sunken px-1.5 py-px text-xs text-fg-muted"
+                              className="max-w-full truncate rounded-full border border-line bg-[var(--tone-bg-subtle)] px-2 py-0.5 text-meta text-fg-muted"
                             >
                               {t.name}
                             </span>
                           ))}
                           {tools.length > 12 && (
-                            <span className="rounded-full bg-sunken px-1.5 py-px text-xs text-fg-muted">
+                            <span className="rounded-full border border-line bg-[var(--tone-bg-subtle)] px-2 py-0.5 text-meta text-fg-muted">
                               +{tools.length - 12}
                             </span>
                           )}
@@ -353,46 +357,53 @@ export function McpSettings() {
                     </div>
                   )}
 
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      disabled={busy}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <ToneButton
+                      variant="primary"
+                      size="sm"
+                      loading={busy}
                       onClick={() => void test(server)}
-                      className="cursor-pointer rounded-control bg-fg px-2.5 py-1.5 text-xs font-medium text-surface transition hover:opacity-90 disabled:opacity-50"
                     >
-                      {busy ? "连接中…" : "测试连接"}
-                    </button>
-                    <button
+                      测试连接
+                    </ToneButton>
+                    <ToneButton
+                      variant="secondary"
+                      size="sm"
                       onClick={() =>
                         patch(server.id, { enabled: !server.enabled })
                       }
-                      className="cursor-pointer rounded-control border border-line px-2.5 py-1.5 text-xs text-fg-muted transition hover:text-fg"
                     >
                       {server.enabled ? "停用" : "启用"}
-                    </button>
-                    <span className="flex-1" />
-                    {confirmId === server.id ? (
-                      <>
-                        <button
-                          onClick={() => del(server.id)}
-                          className="cursor-pointer rounded-control bg-danger px-2.5 py-1.5 text-xs font-medium text-white transition hover:opacity-90"
+                    </ToneButton>
+                    <span className="ml-auto flex items-center gap-2">
+                      {confirmId === server.id ? (
+                        <>
+                          <ToneButton
+                            variant="destructive"
+                            size="sm"
+                            onClick={() => del(server.id)}
+                          >
+                            确认删除
+                          </ToneButton>
+                          <ToneButton
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setConfirmId(null)}
+                          >
+                            取消
+                          </ToneButton>
+                        </>
+                      ) : (
+                        <ToneButton
+                          variant="ghost"
+                          size="sm"
+                          className="text-danger"
+                          onClick={() => setConfirmId(server.id)}
                         >
-                          确认删除
-                        </button>
-                        <button
-                          onClick={() => setConfirmId(null)}
-                          className="cursor-pointer rounded-control px-2 py-1.5 text-xs text-fg-muted hover:text-fg"
-                        >
-                          取消
-                        </button>
-                      </>
-                    ) : (
-                      <button
-                        onClick={() => setConfirmId(server.id)}
-                        className="cursor-pointer rounded-control px-2.5 py-1.5 text-xs text-danger transition hover:bg-danger/10"
-                      >
-                        删除
-                      </button>
-                    )}
+                          删除
+                        </ToneButton>
+                      )}
+                    </span>
                   </div>
                 </div>
               )}
@@ -401,23 +412,21 @@ export function McpSettings() {
         })}
       </div>
 
-      <div className="flex flex-wrap gap-1.5">
+      <div className="flex flex-wrap gap-2">
         {remaining.map((p) => (
-          <button
+          <ToneButton
             key={p.id}
-            onClick={() => add(p.id)}
+            variant="secondary"
+            size="xs"
             title={p.desc}
-            className="cursor-pointer rounded-full border border-line bg-surface px-2.5 py-1 text-xs text-fg-muted transition hover:border-line-strong hover:text-fg"
+            onClick={() => add(p.id)}
           >
             + {p.name}
-          </button>
+          </ToneButton>
         ))}
-        <button
-          onClick={() => add()}
-          className="cursor-pointer rounded-full border border-dashed border-line px-2.5 py-1 text-xs text-fg-muted transition hover:text-fg"
-        >
+        <ToneButton variant="ghost" size="xs" onClick={() => add()}>
           + 自定义
-        </button>
+        </ToneButton>
       </div>
     </div>
   );

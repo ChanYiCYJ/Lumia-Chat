@@ -18,7 +18,21 @@ import {
   isKnowledgeContractEnabled,
   setKnowledgeContractEnabled,
 } from "../lib/knowledge/flag";
-import { NotionIcon, SegmentedControl, Switch, btnSoft, inputCls } from "./ui";
+import { NotionIcon } from "./ui";
+import {
+  ToneBadge,
+  ToneButton,
+  ToneCard,
+  ToneCardBody,
+  ToneField,
+  ToneInput,
+  TonePageHeader,
+  ToneSection,
+  ToneSegmented,
+  ToneSelect,
+  ToneSettingRow,
+  ToneSwitch,
+} from "./tone";
 import type { KnowledgeStoreMode } from "../lib/kbStore";
 
 /** 实验视图按需加载：默认关闭时不进入设置页 chunk */
@@ -187,30 +201,13 @@ const SECTION_ICON: Record<string, ReactNode> = {
   ),
 };
 
-/** 设置分区：标题 + 内容；扁平无卡片，用发丝线分隔 */
-function Section({
-  title,
-  icon,
-  children,
-}: {
-  title: string;
-  icon?: keyof typeof SECTION_ICON;
-  children: ReactNode;
-}) {
-  return (
-    <section className="border-b border-line/60 pb-5 last:border-0 last:pb-0">
-      <div className="mb-2.5 flex items-center gap-1.5">
-        {icon && <span className="shrink-0 text-fg-faint">{SECTION_ICON[icon]}</span>}
-        <h3 className="text-sm font-semibold tracking-[0.01em] text-fg">
-          {title}
-        </h3>
-      </div>
-      <div className="space-y-2.5">{children}</div>
-    </section>
-  );
-}
-
-/** 简洁行式开关（复用 ui.tsx 的 Switch，避免两套开关形态） */
+/** 分区标题：图标 + 文案（图标只做定位，不抢标题层级） */
+const sectionTitle = (icon: keyof typeof SECTION_ICON, title: string) => (
+  <span className="flex items-center gap-2 text-fg">
+    <span className="shrink-0 text-fg-faint">{SECTION_ICON[icon]}</span>
+    {title}
+  </span>
+);
 
 export function SettingsTab({
   pageId,
@@ -269,7 +266,7 @@ export function SettingsTab({
     onSetAvatar?.(v);
     setAvatarUrl("");
   };
-  // 音频 TTS（独立卡片，默认收起表单）：内置后端 / 第三方地址 / 音色 / 试听 / 音量
+  // 音频 TTS（默认收起配置）：内置后端 / 第三方地址 / 音色 / 试听 / 音量
   const [ttsAudioUrl, setTtsAudioUrl] = useState(() => loadTtsAudioUrl());
   /** 搜索专用 Key（与模型 Key 分离；留空复用模型 Key） */
   const [searchApiKey, setSearchApiKey] = useState(() => loadSearchApiKey());
@@ -277,288 +274,342 @@ export function SettingsTab({
   const [knowledgeContractOn, setKnowledgeContractOn] = useState(() =>
     isKnowledgeContractEnabled(),
   );
-  // Notion 接入卡：单输入，无折叠
 
   return (
     <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 pb-safe sm:p-8">
-      <div className="mx-auto w-full max-w-3xl space-y-6">
-        {/* 模型 API：置顶，直接展示（不再折叠/不再叫「高级设置」） */}
-        <Section title="模型 API" icon="api">
-          <div className="space-y-2">
-            {canManage ? (
-              <p className="rounded-control bg-sunken p-3 text-xs leading-relaxed text-fg-muted">
-                当前使用管理员在「AI 管理」中为「{botName}
-                」配置的默认模型，无需在本机填写。
-              </p>
-            ) : !allowCustomApi ? (
-              <p className="rounded-control bg-sunken p-3 text-xs leading-relaxed text-fg-muted">
-                管理员已关闭访客自定义模型。
-              </p>
-            ) : (
-              <LocalApiForm
-                pageId={pageId}
-                variant="inline"
-                showEnabledHint={hasCustom}
-                onSaved={onCustomSaved}
-              />
-            )}
-          </div>
-        </Section>
+      <div className="mx-auto w-full max-w-[46rem] space-y-6">
+        <TonePageHeader title="设置" />
 
-        {/* Notion：单个 Token 输入；连接后知识库/会话自动双向同步 */}
-        <Section title="Notion" icon="notion">
-          <NotionForm />
-          <p className="flex items-start gap-1.5 text-xs leading-relaxed text-fg-muted">
-            <NotionIcon className="mt-0.5 h-3 w-3 shrink-0" />
-            <span>
-              在 Notion 新建 Integration 并授权页面，把 Token
-              粘贴到上方即可。数据自动同步，密钥只保存在本机。
-            </span>
-          </p>
-        </Section>
-
-        {/* 统一知识视图：只读聚合知识库/学习/复习卡/长期记忆；默认关闭 */}
-        <Section title="统一知识视图（实验）" icon="source">
-          <Switch
-            on={knowledgeContractOn}
-            onChange={() => {
-              const next = !knowledgeContractOn;
-              setKnowledgeContractOn(next);
-              setKnowledgeContractEnabled(next);
-            }}
-            label="启用统一知识视图"
-            sub="只读聚合知识库、学习节点、复习卡与长期记忆；不改现有存储，关闭后完全回退"
-          />
-          {knowledgeContractOn && (
-            <Suspense
-              fallback={
-                <p className="text-[11px] text-fg-muted">正在加载统一知识视图…</p>
-              }
-            >
-              <KnowledgeContractPanel />
-            </Suspense>
-          )}
-        </Section>
-
-        {/* 头像：默认不展示；可上传图片或粘贴图片地址，仅保存在本机 */}
-        <Section title="头像" icon="avatar">
-          <div className="flex items-center gap-3">
-            <span className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-full border border-line bg-sunken">
-              {avatar ? (
-                <img
-                  src={avatar}
-                  alt="当前头像"
-                  className="h-full w-full object-cover"
-                />
+        {/* 模型服务：管理员代配时只做说明，否则内联接入表单 */}
+        <ToneSection title={sectionTitle("api", "模型服务")}>
+          <ToneCard>
+            <ToneCardBody>
+              {canManage ? (
+                <p className="m-0 rounded-[var(--tone-radius-md)] border border-line bg-[var(--tone-bg-subtle)] px-3 py-2.5 text-meta leading-relaxed text-fg-muted">
+                  当前使用管理员在「AI 管理」中为「{botName}
+                  」配置的默认模型，无需在本机填写。
+                </p>
+              ) : !allowCustomApi ? (
+                <p className="m-0 rounded-[var(--tone-radius-md)] border border-line bg-[var(--tone-bg-subtle)] px-3 py-2.5 text-meta leading-relaxed text-fg-muted">
+                  管理员已关闭访客自定义模型。
+                </p>
               ) : (
-                <svg
-                  className="h-5 w-5 text-fg-muted"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  aria-hidden="true"
-                >
-                  <circle cx="12" cy="8.5" r="3.5" />
-                  <path strokeLinecap="round" d="M4.5 20a7.5 7.5 0 0115 0" />
-                </svg>
+                <LocalApiForm
+                  pageId={pageId}
+                  variant="inline"
+                  showEnabledHint={hasCustom}
+                  onSaved={onCustomSaved}
+                />
               )}
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-medium text-fg">
-                {avatar ? "已设置自定义头像" : "未设置（默认不显示）"}
-              </p>
-              <p className="mt-0.5 text-xs leading-relaxed text-fg-muted">
-                图片仅保存在本机，会自动压缩为 128×128。
-              </p>
-            </div>
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            <button
-              type="button"
-              onClick={() => avatarInputRef.current?.click()}
-              disabled={avatarBusy}
-              className={`${btnSoft} min-h-9 px-3`}
-            >
-              {avatarBusy ? "处理中…" : "上传图片"}
-            </button>
-            {avatar && (
-              <button
-                type="button"
-                onClick={() => onClearAvatar?.()}
-                className={`${btnSoft} min-h-9 px-3`}
-              >
-                移除头像
-              </button>
-            )}
-            <input
-              ref={avatarInputRef}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={onAvatarFile}
-            />
-          </div>
-          <div className="flex flex-col gap-1.5 sm:flex-row">
-            <input
-              value={avatarUrl}
-              onChange={(e) => {
-                setAvatarUrl(e.target.value);
-                setAvatarErr("");
-              }}
-              placeholder="或粘贴图片地址 https://…"
-              className={inputCls}
-            />
-            <button
-              type="button"
-              onClick={applyAvatarUrl}
-              disabled={!avatarUrl.trim()}
-              className={`${btnSoft} min-h-9 shrink-0 px-3`}
-            >
-              使用
-            </button>
-          </div>
-          {avatarErr && (
-            <p className="text-xs leading-relaxed text-danger">
-              {avatarErr}
-            </p>
-          )}
-        </Section>
+            </ToneCardBody>
+          </ToneCard>
+        </ToneSection>
 
-        {/* 通用 */}
-        <Section title="通用" icon="general">
-          <div className="flex items-center justify-between gap-3 py-1">
-            <span className="text-sm font-medium text-fg">对话字体</span>
-            <div className="w-44 shrink-0">
-              <SegmentedControl
-                value={chatFontSize}
-                label="对话字体"
-                onChange={(v) => onSetFontSize?.(v)}
-                options={[
-                  { value: "sm", label: "小" },
-                  { value: "base", label: "中" },
-                  { value: "lg", label: "大" },
-                ]}
-              />
-            </div>
-          </div>
-        </Section>
-
-        {/* 搜索数据源：DeepSeek Search API（复用模型 API 配置里的 DeepSeek Key） */}
-        <Section title="搜索数据源" icon="source">
-          <div className="space-y-1 pt-1">
-            <div className="flex items-center justify-between gap-2 rounded-control bg-sunken px-2.5 py-2">
-              <span className="text-xs font-medium text-fg">DeepSeek 搜索</span>
-              <span
-                className={`text-xs ${deepseekReady ? "text-success-strong" : "text-warning-strong"}`}
-              >
-                {deepseekReady ? "已启用" : "未配置 Key"}
-              </span>
-            </div>
-            <p className="text-xs leading-relaxed text-fg-muted">
-              {deepseekReady
-                ? "联网搜索与网页正文抓取由 DeepSeek 官方 Search / Fetch 提供（优先用下方专用 Key，留空则复用模型 Key）。"
-                : "未配置搜索 Key：联网搜索会退化为模型自身知识作答。可填下方专用 Key，或到「模型 API」选 DeepSeek 并填 Key。"}
-            </p>
-            <input
-              type="password"
-              value={searchApiKey}
-              onChange={(e) => {
-                setSearchApiKey(e.target.value);
-                saveSearchApiKey(e.target.value);
-                window.dispatchEvent(new CustomEvent("kimo:searchkey:changed"));
-              }}
-              placeholder="搜索专用 DeepSeek Key（留空则复用模型 Key）"
-              className={"mt-1 " + inputCls}
-            />
-          </div>
-        </Section>
-
-        {/* MCP 服务与插件卡片：暂时隐藏，实现保留以便后续恢复 */}
-        {SHOW_INTEGRATIONS && (
-          <>
-            <Section title="MCP 服务" icon="mcp">
-              <McpSettings />
-            </Section>
-            <Section title="插件与集成" icon="plugin">
-              <PluginsPanel compact onAsk={onAsk} />
-            </Section>
-          </>
-        )}
-
-        {/* 音频 TTS：朗读开关与来源 tab 合并；开启后展示音色/试听 */}
-        <Section title="音频 TTS" icon="tts">
-          <div className="space-y-2">
-            {/* 朗读开关 + 来源分段（内置后端 / 第三方地址）：竖排两行，窄屏不挤压 */}
-            <div className="space-y-2">
-              <Switch
-                on={ttsOn}
-                onChange={() => onToggleTts?.()}
-                label="朗读"
-              />
-              <SegmentedControl
-                value={ttsSource}
-                label="朗读来源"
-                onChange={(v) => {
-                  onSetTtsSource?.(v);
-                  if (!ttsOn) onToggleTts?.();
-                }}
-                options={[
-                  { value: "backend", label: "内置后端" },
-                  { value: "thirdparty", label: "第三方地址" },
-                ]}
-              />
-            </div>
-
-            {/* 开启后：配置项（淡入上滑） */}
-            {ttsOn && (
-              <div className="space-y-2 pt-0.5 animate-[kfade_0.2s_ease-out]">
-                {/* 第三方地址输入（仅第三方来源，输入即保存） */}
-                {ttsSource === "thirdparty" && (
-                  <input
-                    value={ttsAudioUrl}
+        {/* 搜索数据源：复用模型 Key，可单独指定搜索专用 Key */}
+        <ToneSection title={sectionTitle("search", "搜索数据源")}>
+          <ToneCard>
+            <ToneCardBody>
+              <div className="space-y-3">
+                <ToneSettingRow
+                  label="DeepSeek 搜索"
+                  description={
+                    deepseekReady
+                      ? "联网搜索与网页正文抓取由 DeepSeek 官方 Search / Fetch 提供。"
+                      : "未配置搜索 Key：联网搜索会退化为模型自身知识作答。"
+                  }
+                >
+                  <ToneBadge tone={deepseekReady ? "success" : "warning"}>
+                    {deepseekReady ? "已启用" : "未配置 Key"}
+                  </ToneBadge>
+                </ToneSettingRow>
+                <ToneField
+                  label="搜索专用 Key"
+                  htmlFor="settings-search-key"
+                  hint={
+                    deepseekReady
+                      ? undefined
+                      : "可填专用 Key，或到「模型服务」选 DeepSeek 并填 Key。"
+                  }
+                >
+                  <ToneInput
+                    id="settings-search-key"
+                    type="password"
+                    value={searchApiKey}
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder="留空则复用模型 Key"
                     onChange={(e) => {
-                      setTtsAudioUrl(e.target.value);
-                      saveTtsAudioUrl(e.target.value);
+                      setSearchApiKey(e.target.value);
+                      saveSearchApiKey(e.target.value);
+                      window.dispatchEvent(
+                        new CustomEvent("kimo:searchkey:changed"),
+                      );
                     }}
-                    placeholder="TTS 地址模板：https://…/tts?text={text}"
-                    className={`animate-[kfade_0.2s_ease-out] ${inputCls}`}
                   />
+                </ToneField>
+              </div>
+            </ToneCardBody>
+          </ToneCard>
+        </ToneSection>
+
+        {/* 对话偏好：字号 / 朗读开关 / 朗读来源，开启后展开音色与试听 */}
+        <ToneSection title={sectionTitle("general", "对话偏好")}>
+          <ToneCard>
+            <ToneCardBody>
+              <ToneSettingRow
+                label="对话字体"
+                description="调整聊天消息正文字号，只影响本机显示。"
+              >
+                <ToneSegmented
+                  value={chatFontSize}
+                  label="对话字体"
+                  onChange={(v) => onSetFontSize?.(v)}
+                  options={[
+                    { value: "sm", label: "小" },
+                    { value: "base", label: "中" },
+                    { value: "lg", label: "大" },
+                  ]}
+                />
+              </ToneSettingRow>
+              <ToneSettingRow
+                label="朗读"
+                description="在助手消息上显示「朗读」按钮。"
+              >
+                <ToneSwitch
+                  checked={ttsOn}
+                  onChange={() => onToggleTts?.()}
+                  label="朗读"
+                />
+              </ToneSettingRow>
+              <ToneSettingRow
+                label="朗读来源"
+                description="内置后端自动降级；第三方需填写地址模板。选择即开启朗读。"
+              >
+                <ToneSegmented
+                  value={ttsSource}
+                  label="朗读来源"
+                  onChange={(v) => {
+                    onSetTtsSource?.(v);
+                    if (!ttsOn) onToggleTts?.();
+                  }}
+                  options={[
+                    { value: "backend", label: "内置后端" },
+                    { value: "thirdparty", label: "第三方地址" },
+                  ]}
+                />
+              </ToneSettingRow>
+            </ToneCardBody>
+            {ttsOn && (
+              <div className="space-y-4 border-t border-line px-5 pb-5 pt-4">
+                {ttsSource === "thirdparty" && (
+                  <ToneField
+                    label="TTS 地址模板"
+                    htmlFor="settings-tts-url"
+                    hint="用 {text} 占位朗读文本，输入即保存。"
+                  >
+                    <ToneInput
+                      id="settings-tts-url"
+                      value={ttsAudioUrl}
+                      placeholder="https://…/tts?text={text}"
+                      onChange={(e) => {
+                        setTtsAudioUrl(e.target.value);
+                        saveTtsAudioUrl(e.target.value);
+                      }}
+                    />
+                  </ToneField>
                 )}
-                {/* 音色 */}
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium text-fg">音色</span>
-                  <select
+                <ToneField
+                  label="音色"
+                  htmlFor="settings-tts-voice"
+                  hint="内置音源自动降级（自有 edge-tts → 有道 / Google），音色在后备音源下可能不生效。"
+                >
+                  <ToneSelect
+                    id="settings-tts-voice"
                     value={ttsVoice}
                     onChange={(e) => onSetTtsVoice?.(e.target.value)}
-                    className="min-h-9 rounded-control border border-border-control bg-surface px-2 py-1.5 text-xs text-fg outline-none transition focus:border-accent"
                   >
                     {TTS_VOICES.map((v) => (
                       <option key={v.id} value={v.id}>
                         {v.label}
                       </option>
                     ))}
-                  </select>
-                </div>
-                {/* 试听 */}
-                <button
+                  </ToneSelect>
+                </ToneField>
+                <ToneButton
+                  variant="secondary"
+                  size="sm"
                   onClick={onTestTts}
-                  className="min-h-9 w-full rounded-control border border-border-control bg-surface py-2 text-sm text-fg-muted transition hover:border-fg-faint hover:text-fg active:scale-[0.99]"
+                  className="w-full sm:w-auto"
                 >
                   试听
-                </button>
-                <p className="text-xs leading-relaxed text-fg-muted">
-                  内置音源自动降级（自有 edge-tts → 有道 /
-                  Google），音色在后备音源下可能不生效。
-                </p>
+                </ToneButton>
               </div>
             )}
-          </div>
-        </Section>
+          </ToneCard>
+        </ToneSection>
 
-        <p className="pt-1 text-center text-xs text-fg-faint">
-          AI 生成内容仅供参考
-        </p>
+        {/* 头像：默认不展示；可上传图片或粘贴图片地址，仅保存在本机 */}
+        <ToneSection title={sectionTitle("avatar", "头像")}>
+          <ToneCard>
+            <ToneCardBody>
+              <div className="space-y-4">
+                <div className="flex items-center gap-3">
+                  <span className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-full border border-line bg-sunken">
+                    {avatar ? (
+                      <img
+                        src={avatar}
+                        alt="当前头像"
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <svg
+                        className="h-5 w-5 text-fg-muted"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.6"
+                        aria-hidden="true"
+                      >
+                        <circle cx="12" cy="8.5" r="3.5" />
+                        <path strokeLinecap="round" d="M4.5 20a7.5 7.5 0 0115 0" />
+                      </svg>
+                    )}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="m-0 truncate text-sub font-medium text-fg">
+                      {avatar ? "已设置自定义头像" : "未设置（默认不显示）"}
+                    </p>
+                    <p className="m-0 mt-1 text-meta leading-relaxed text-fg-muted">
+                      图片仅保存在本机，会自动压缩为 128×128。
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <ToneButton
+                    variant="secondary"
+                    size="sm"
+                    loading={avatarBusy}
+                    onClick={() => avatarInputRef.current?.click()}
+                  >
+                    上传图片
+                  </ToneButton>
+                  {avatar && (
+                    <ToneButton
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => onClearAvatar?.()}
+                    >
+                      移除头像
+                    </ToneButton>
+                  )}
+                  <input
+                    ref={avatarInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={onAvatarFile}
+                  />
+                </div>
+                <ToneField
+                  label="图片地址"
+                  htmlFor="settings-avatar-url"
+                  error={avatarErr || undefined}
+                  hint="支持 http(s) 图片地址或站内路径。"
+                >
+                  <ToneInput
+                    id="settings-avatar-url"
+                    value={avatarUrl}
+                    placeholder="https://…"
+                    onChange={(e) => {
+                      setAvatarUrl(e.target.value);
+                      setAvatarErr("");
+                    }}
+                    trailing={
+                      <ToneButton
+                        variant="ghost"
+                        size="sm"
+                        disabled={!avatarUrl.trim()}
+                        onClick={applyAvatarUrl}
+                      >
+                        使用
+                      </ToneButton>
+                    }
+                  />
+                </ToneField>
+              </div>
+            </ToneCardBody>
+          </ToneCard>
+        </ToneSection>
+
+        {/* 同步与数据：Notion 单个 Token 输入；连接后知识库/会话自动双向同步 */}
+        <ToneSection title={sectionTitle("notion", "同步与数据")}>
+          <ToneCard>
+            <ToneCardBody>
+              <div className="space-y-3">
+                <NotionForm />
+                <p className="m-0 flex items-start gap-2 text-meta leading-relaxed text-fg-muted">
+                  <NotionIcon className="mt-0.5 h-3 w-3 shrink-0" />
+                  <span className="min-w-0">
+                    在 Notion 新建 Integration 并授权页面，把 Token
+                    粘贴到上方即可。数据自动同步，密钥只保存在本机。
+                  </span>
+                </p>
+              </div>
+            </ToneCardBody>
+          </ToneCard>
+        </ToneSection>
+
+        {/* 统一知识视图：只读聚合知识库/学习/复习卡/长期记忆；默认关闭 */}
+        <ToneSection title={sectionTitle("source", "统一知识视图（实验）")}>
+          <ToneCard>
+            <ToneCardBody>
+              <ToneSettingRow
+                label="启用统一知识视图"
+                description="只读聚合知识库、学习节点、复习卡与长期记忆；不改现有存储，关闭后完全回退。"
+              >
+                <ToneSwitch
+                  checked={knowledgeContractOn}
+                  label="启用统一知识视图"
+                  onChange={(next) => {
+                    setKnowledgeContractOn(next);
+                    setKnowledgeContractEnabled(next);
+                  }}
+                />
+              </ToneSettingRow>
+            </ToneCardBody>
+          </ToneCard>
+          {knowledgeContractOn && (
+            <Suspense
+              fallback={
+                <p className="m-0 text-meta text-fg-muted">
+                  正在加载统一知识视图…
+                </p>
+              }
+            >
+              <KnowledgeContractPanel />
+            </Suspense>
+          )}
+        </ToneSection>
+
+        {/* MCP 服务与插件卡片：暂时隐藏，实现保留以便后续恢复 */}
+        {SHOW_INTEGRATIONS && (
+          <>
+            <ToneSection title={sectionTitle("mcp", "MCP 扩展")}>
+              <ToneCard>
+                <ToneCardBody>
+                  <McpSettings />
+                </ToneCardBody>
+              </ToneCard>
+            </ToneSection>
+            <ToneSection title={sectionTitle("plugin", "插件与集成")}>
+              <ToneCard>
+                <ToneCardBody>
+                  <PluginsPanel compact onAsk={onAsk} />
+                </ToneCardBody>
+              </ToneCard>
+            </ToneSection>
+          </>
+        )}
       </div>
     </div>
   );

@@ -7,6 +7,7 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { ToneButton, ToneInput } from "./tone";
 import {
   getSkillStatus,
   installSkill,
@@ -32,10 +33,10 @@ const SKILL_RISK_LABEL: Record<SkillRisk, string> = {
 };
 
 const SKILL_RISK_TONE: Record<SkillRisk, string> = {
-  low: "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300",
-  medium: "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300",
-  high: "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300",
-  unverified: "bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300",
+ low: "bg-[var(--tone-success-soft)] text-success-strong dark:bg-[var(--tone-success-soft)] dark:text-success-strong",
+ medium: "bg-[var(--tone-warning-soft)] text-warning-strong dark:bg-[var(--tone-warning-soft)] dark:text-warning-strong",
+ high: "bg-[var(--tone-danger-soft)] text-danger-strong dark:bg-[var(--tone-danger-soft)] dark:text-danger-strong",
+  unverified: "bg-sunken text-fg-muted",
 };
 
 const SKILL_PHASE_LABEL: Record<string, string> = {
@@ -180,23 +181,25 @@ export function AgentSkillsSection({ compact = false }: { compact?: boolean }) {
           <h4 className="text-xs font-semibold text-fg-muted">
             Agent 技能 · SkillHub
           </h4>
-          <p className="mt-0.5 text-xs leading-relaxed text-fg-faint">
+          <p className="mt-0.5 text-sub leading-relaxed text-fg-faint">
             由 Lumia Agent 管理：扫描、签名校验、授权与安装都在桌面端执行。
           </p>
         </div>
         {available && (
-          <button
-            className="shrink-0 cursor-pointer rounded-control border border-line bg-surface px-2.5 py-1 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg"
+          <ToneButton
+            variant="secondary"
+            size="xs"
+            className="shrink-0"
             onClick={() => void refresh()}
           >
             刷新
-          </button>
+          </ToneButton>
         )}
       </div>
 
       {!available ? (
         <div className="mt-2 rounded-control border border-dashed border-line px-3 py-3">
-          <p className="text-xs leading-relaxed text-fg-muted">
+          <p className="text-sub leading-relaxed text-fg-muted">
             当前浏览器没有连接 Lumia Agent。请在桌面客户端中打开本页管理技能；
             Web 端不执行扫描、解压、签名校验或 CLI。
           </p>
@@ -204,7 +207,7 @@ export function AgentSkillsSection({ compact = false }: { compact?: boolean }) {
       ) : (
         <>
           {error && (
-            <p className="mt-2 rounded-control border border-danger/30 bg-danger/5 px-3 py-2 text-xs leading-relaxed text-danger">
+            <p className="mt-2 rounded-control border border-danger/30 bg-danger/5 px-3 py-2 text-sub leading-relaxed text-danger">
               {error}
             </p>
           )}
@@ -236,7 +239,7 @@ export function AgentSkillsSection({ compact = false }: { compact?: boolean }) {
                 key={skill.id}
                 className={`flex items-center gap-2.5 ${compact ? "py-1.5" : "py-2"}`}
               >
-                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-slate-100 text-sub font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-control bg-sunken text-sub font-semibold text-fg-muted">
                   {skill.name.slice(0, 1)}
                 </span>
                 <div className="min-w-0 flex-1">
@@ -248,7 +251,7 @@ export function AgentSkillsSection({ compact = false }: { compact?: boolean }) {
                       {skill.coordinate}
                     </span>
                   </div>
-                  <p className="mt-0.5 truncate text-xs text-fg-muted">
+                  <p className="mt-0.5 truncate text-sub text-fg-muted">
                     {skill.description || "（无描述）"} · 来源 {skillSource(skill)} ·
                     版本 {skill.installedVersion ?? skill.version}
                   </p>
@@ -262,14 +265,14 @@ export function AgentSkillsSection({ compact = false }: { compact?: boolean }) {
                   {SKILL_RISK_LABEL[skill.risk] ?? "未验证"}
                 </span>
                 <button
-                  className="shrink-0 cursor-pointer rounded-[8px] px-2 py-1 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg"
+                  className="shrink-0 cursor-pointer rounded-[var(--tone-radius-sm)] px-2 py-1 text-xs text-fg-muted transition hover:bg-[var(--tone-bg-hover)] hover:text-fg"
                   disabled={busy !== null}
                   onClick={() => void invoke(skill)}
                 >
                   调用
                 </button>
                 <button
-                  className="shrink-0 cursor-pointer rounded-[8px] px-2 py-1 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
+                  className="shrink-0 cursor-pointer rounded-[var(--tone-radius-sm)] px-2 py-1 text-xs text-fg-muted transition hover:bg-[var(--tone-bg-hover)] hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
                   disabled={busy !== null || !skill.installed}
                   onClick={() =>
                     setPending({
@@ -283,7 +286,7 @@ export function AgentSkillsSection({ compact = false }: { compact?: boolean }) {
                   更新
                 </button>
                 <button
-                  className="shrink-0 cursor-pointer rounded-[8px] px-2 py-1 text-xs text-danger transition hover:bg-danger/10 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="shrink-0 cursor-pointer rounded-[var(--tone-radius-sm)] px-2 py-1 text-xs text-danger transition hover:bg-danger/10 disabled:cursor-not-allowed disabled:opacity-40"
                   disabled={busy !== null || !skill.installed}
                   onClick={() =>
                     setPending({
@@ -298,15 +301,16 @@ export function AgentSkillsSection({ compact = false }: { compact?: boolean }) {
               </div>
             ))}
             {loaded && skills.length === 0 && (
-              <p className="py-3 text-center text-xs text-fg-muted">
+              <p className="py-3 text-center text-sub text-fg-muted">
                 还没有技能，可在下方搜索安装。
               </p>
             )}
           </div>
 
           <div className="mt-3 flex gap-2">
-            <input
-              className="min-w-0 flex-1 rounded-control border border-line bg-surface px-2.5 py-1.5 text-xs text-fg outline-none focus:border-accent"
+            <ToneInput
+              size="sm"
+              className="min-w-0 flex-1 text-sub"
               placeholder="搜索 SkillHub，例如 calendar"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
@@ -314,13 +318,14 @@ export function AgentSkillsSection({ compact = false }: { compact?: boolean }) {
                 if (event.key === "Enter") void runSearch();
               }}
             />
-            <button
-              className="shrink-0 cursor-pointer rounded-control border border-line bg-surface px-2.5 py-1 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg"
-              disabled={searching}
+            <ToneButton
+              variant="secondary"
+              size="sm"
+              loading={searching}
               onClick={() => void runSearch()}
             >
               {searching ? "搜索中…" : "搜索"}
-            </button>
+            </ToneButton>
           </div>
 
           {search && (
@@ -336,13 +341,15 @@ export function AgentSkillsSection({ compact = false }: { compact?: boolean }) {
                         {item.coordinate}
                       </span>
                     </div>
-                    <p className="mt-0.5 truncate text-xs text-fg-muted">
+                    <p className="mt-0.5 truncate text-sub text-fg-muted">
                       {item.description || "（无描述）"} · {item.provider}/
                       {item.backend} · 版本 {item.version}
                     </p>
                   </div>
-                  <button
-                    className="shrink-0 cursor-pointer rounded-[8px] border border-line px-2 py-1 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg"
+                  <ToneButton
+                    variant="secondary"
+                    size="xs"
+                    className="shrink-0"
                     disabled={busy !== null}
                     onClick={() =>
                       setPending({
@@ -354,11 +361,11 @@ export function AgentSkillsSection({ compact = false }: { compact?: boolean }) {
                     }
                   >
                     安装
-                  </button>
+                  </ToneButton>
                 </div>
               ))}
               {search.results.length === 0 && (
-                <p className="py-3 text-center text-xs text-fg-muted">
+                <p className="py-3 text-center text-sub text-fg-muted">
                   没有找到匹配技能。
                 </p>
               )}

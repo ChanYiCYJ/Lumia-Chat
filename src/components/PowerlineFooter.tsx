@@ -42,9 +42,9 @@ export function PowerlineFooter({
       <span className="max-w-[9.5rem] truncate">{model || "默认模型"}</span>
       {usage && usage.totalTokens > 0 && (
         <>
-          <span className="shrink-0 text-gray-300 dark:text-gray-600">·</span>
+          <span className="shrink-0 text-fg-faint">·</span>
           <span
-            className="shrink-0 tabular-nums"
+            className="tone-tabular shrink-0"
             title="本次提问累计 token（输入 / 输出）"
           >
             ↑{fmt(usage.input)} ↓{fmt(usage.output)}
@@ -53,9 +53,9 @@ export function PowerlineFooter({
       )}
       {cachePct !== null && (
         <>
-          <span className="shrink-0 text-gray-300 dark:text-gray-600">·</span>
+          <span className="shrink-0 text-fg-faint">·</span>
           <span
-            className="shrink-0 tabular-nums text-emerald-600/80 dark:text-emerald-400/80"
+ className="tone-tabular shrink-0 text-success-strong dark:text-success-strong"
             title={`提示词缓存命中 ${fmt(usage!.cacheRead)} / ${fmt(usage!.cacheRead + usage!.input)}`}
           >
             缓存 {cachePct}%
@@ -64,10 +64,10 @@ export function PowerlineFooter({
       )}
       {todos.open > 0 && (
         <>
-          <span className="shrink-0 text-gray-300 dark:text-gray-600">·</span>
+          <span className="shrink-0 text-fg-faint">·</span>
           <span
             className={
-              todos.overdue > 0 ? "shrink-0 text-amber-600" : "shrink-0"
+              todos.overdue > 0 ? "shrink-0 text-warning-strong" : "shrink-0"
             }
             title="未完成待办"
           >

@@ -2,6 +2,7 @@
 // 关键：仅「首次加载/无可用画面」时使用整块占位；切换角色时用 Live2DSwitching 轻提示，
 // 保留上一帧角色可见，避免加载态把画面盖住。
 import { TypeWriter } from "./Spinner";
+import { ToneButton } from "./tone";
 
 /**
  * 中性兜底：模型未渲染/加载失败/超时时使用。
@@ -21,11 +22,11 @@ export function Live2DFallback({
   return (
     <div
       data-live2d-fallback="1"
-      className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-gradient-to-b from-surface via-sunken to-sunken px-6 text-center"
+      className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-surface px-6 text-center"
     >
       <div
         aria-hidden
-        className="grid h-24 w-20 place-items-center rounded-[44%_44%_38%_38%/52%_52%_44%_44%] bg-line/45 text-fg-faint"
+        className="grid h-24 w-20 place-items-center rounded-[44%_44%_38%_38%/52%_52%_44%_44%] bg-[var(--tone-bg-muted)] text-fg-faint"
       >
         <svg
           viewBox="0 0 80 96"
@@ -44,34 +45,33 @@ export function Live2DFallback({
         <p className="truncate text-sm font-medium text-fg-muted">
           {name || "Live2D 角色"}
         </p>
-        <p className="mt-1 text-xs leading-relaxed text-fg-faint">
+        <p className="mt-1 text-sub leading-relaxed text-fg-faint">
           角色暂不可用，文字对话不受影响
         </p>
         {detail && (
-          <p
-            className="mx-auto mt-1.5 max-w-[30ch] break-words text-[11px] leading-snug text-fg-faint/80"
-            title={detail}
-          >
-            {detail}
-          </p>
+          <details className="mx-auto mt-1.5 max-w-[30ch] text-left">
+            <summary className="cursor-pointer text-meta leading-snug text-fg-faint">
+              查看详情
+            </summary>
+            <p
+              className="mt-1 break-words font-mono text-meta leading-snug text-fg-faint"
+              title={detail}
+            >
+              {detail}
+            </p>
+          </details>
         )}
       </div>
       <div className="flex items-center gap-2">
         {onRetry && (
-          <button
-            onClick={onRetry}
-            className="rounded-full border border-border-control bg-surface px-3 py-1.5 text-xs text-fg transition hover:bg-sunken"
-          >
+          <ToneButton variant="primary" size="sm" onClick={onRetry}>
             重试
-          </button>
+          </ToneButton>
         )}
         {onTextOnly && (
-          <button
-            onClick={onTextOnly}
-            className="rounded-full px-3 py-1.5 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg"
-          >
+          <ToneButton variant="secondary" size="sm" onClick={onTextOnly}>
             仅文字对话
-          </button>
+          </ToneButton>
         )}
       </div>
     </div>
@@ -82,16 +82,13 @@ export function Live2DLoading({ text = "正在加载角色…" }: { text?: strin
   return (
     <div
       aria-live="polite"
-      className="pointer-events-none absolute inset-0 z-[var(--z-content)] flex animate-[kfade_0.2s_ease-out] flex-col items-center justify-center gap-2 bg-bg/95 backdrop-blur-[2px]"
+      className="pointer-events-none absolute inset-0 z-[var(--z-content)] flex animate-[kfade_0.2s_ease-out] flex-col items-center justify-center gap-2 bg-surface"
     >
       <TypeWriter
         text={text}
         loop
         className="text-sm text-fg-muted"
       />
-      <p className="font-mono text-xs text-fg-faint">
-        $ loading ...
-      </p>
     </div>
   );
 }
@@ -103,10 +100,10 @@ export function Live2DSwitching({ text = "正在切换角色…" }: { text?: str
       aria-live="polite"
       className="pointer-events-none absolute inset-x-0 top-2 z-[var(--z-content)] flex justify-center px-2 animate-[kfade_0.2s_ease-out]"
     >
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface/90 px-2.5 py-1 text-xs text-fg-muted shadow-soft backdrop-blur">
+      <span className="inline-flex items-center gap-1.5 rounded-pill border border-line bg-surface px-2.5 py-1 text-xs text-fg-muted shadow-[var(--tone-shadow-xs)]">
         <span
           aria-hidden
-          className="h-3 w-3 animate-spin rounded-full border-2 border-line-strong border-t-accent"
+          className="h-3 w-3 animate-spin rounded-full border-2 border-line-strong border-t-fg"
         />
         {text}
       </span>

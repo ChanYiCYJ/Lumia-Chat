@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { ToneButton } from "./tone";
 
 /**
  * 使用前须知 / 授权页。
@@ -23,7 +24,7 @@ export function ConsentPage({
   const canContinue = privacyOk && contentOk;
 
   return (
-    <div className="flex h-full w-full flex-col bg-bg">
+    <div className="tone-app flex h-full w-full flex-col bg-bg">
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <div className="mx-auto w-full max-w-[34rem] animate-[kfade_0.3s_ease-out_both] px-6 pb-8 pt-[max(2.5rem,calc(env(safe-area-inset-top)+1.75rem))] sm:pt-16">
           {/* 品牌标识 */}
@@ -32,10 +33,10 @@ export function ConsentPage({
               <img
                 src={avatar}
                 alt=""
-                className="h-11 w-11 shrink-0 rounded-[14px] object-cover"
+                className="h-11 w-11 shrink-0 rounded-card object-cover"
               />
             ) : (
-              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-[14px] bg-brand text-on-brand">
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-card bg-brand text-on-brand">
                 <svg
                   className="h-5 w-5"
                   viewBox="0 0 24 24"
@@ -55,7 +56,7 @@ export function ConsentPage({
               <p className="truncate text-sub font-medium text-fg">
                 {botName}
               </p>
-              <p className="text-xs text-fg-muted">AI 陪伴与学习助手</p>
+              <p className="text-sub text-fg-muted">AI 陪伴与学习助手</p>
             </div>
           </div>
 
@@ -138,7 +139,7 @@ export function ConsentPage({
               type="button"
               onClick={() => setPolicyOpen((v) => !v)}
               aria-expanded={policyOpen}
-              className="inline-flex items-center gap-1 text-meta font-medium text-fg-muted transition hover:text-fg"
+              className="inline-flex items-center gap-1 text-meta font-medium text-fg-muted transition active:opacity-70 hover:text-fg"
             >
               查看完整隐私政策
               <svg
@@ -160,11 +161,12 @@ export function ConsentPage({
               </svg>
             </button>
             <div
+              aria-hidden={!policyOpen}
               className={
-                "grid transition-all duration-[var(--dur-base)] ease-[cubic-bezier(.22,1,.36,1)] " +
+                "grid transition-[grid-template-rows] duration-[var(--dur-base)] ease-[var(--ease-soft)] " +
                 (policyOpen
                   ? "mt-3 grid-rows-[1fr] opacity-100"
-                  : "grid-rows-[0fr] opacity-0")
+                  : "invisible grid-rows-[0fr] opacity-0")
               }
             >
               <div className="overflow-hidden">
@@ -198,17 +200,18 @@ export function ConsentPage({
       </div>
 
       {/* 底部操作：手机不滚动即可点，并避让安全区 */}
-      <div className="shrink-0 border-t border-line bg-bg/90 backdrop-blur-md">
+      <div className="shrink-0 border-t border-line bg-surface">
         <div className="mx-auto w-full max-w-[34rem] px-6 pb-[max(1rem,calc(env(safe-area-inset-bottom)+0.75rem))] pt-3">
-          <button
-            type="button"
+          <ToneButton
+            variant="primary"
+            size="md"
+            className="w-full"
             onClick={onAgree}
             disabled={!canContinue}
-            className="flex min-h-11 w-full items-center justify-center rounded-control bg-brand px-4 text-sm font-medium text-on-brand transition duration-[var(--dur-quick)] ease-out hover:opacity-90 active:scale-[0.995] disabled:cursor-not-allowed disabled:opacity-40"
           >
             同意并继续
-          </button>
-          <p className="mt-2 text-center text-xs leading-4 text-fg-faint">
+          </ToneButton>
+          <p className="mt-2 text-center text-sub leading-4 text-fg-faint">
             {canContinue
               ? "可随时在浏览器中清除本机数据"
               : "请先确认以上两项说明"}
@@ -240,7 +243,7 @@ function ConsentCheck({
       <span
         aria-hidden="true"
         className={
-          "mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-[6px] border transition duration-[var(--dur-quick)] " +
+          "mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-[var(--tone-radius-sm)] border transition duration-[var(--dur-quick)] " +
           (checked
             ? "border-accent bg-accent text-on-brand"
             : "border-line-strong bg-surface text-transparent")

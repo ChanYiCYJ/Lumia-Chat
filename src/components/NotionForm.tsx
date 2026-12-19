@@ -9,6 +9,7 @@ import {
 } from "../lib/notion";
 import { clearInitialSynced, syncOnRefresh } from "../lib/backupSync";
 import { saveKbStoreMode } from "../lib/kbStore";
+import { ToneButton } from "./tone";
 
 /**
  * Notion 接入：只保留一个 Integration Token 输入框 + 保存。
@@ -130,12 +131,12 @@ export function NotionForm() {
             autoComplete="off"
             spellCheck={false}
             placeholder="ntn_…"
-            className="w-full rounded-control border border-border-control bg-surface py-2 pl-3 pr-9 text-sm text-fg outline-none transition placeholder:text-fg-faint focus:border-accent focus:ring-2 focus:ring-accent/15"
+            className="tone-input w-full rounded-control border border-line-strong bg-surface py-2 pl-3 pr-9 text-sub text-fg transition placeholder:text-fg-faint hover:border-[var(--tone-border-hover)] focus:border-fg"
           />
           <button
             type="button"
             onClick={() => setShowKey((v) => !v)}
-            className="absolute right-1.5 top-1/2 grid h-7 w-7 -translate-y-1/2 cursor-pointer place-items-center rounded-[8px] text-fg-muted transition hover:bg-sunken hover:text-fg"
+            className="absolute right-1.5 top-1/2 grid h-7 w-7 -translate-y-1/2 cursor-pointer place-items-center rounded-[var(--tone-radius-sm)] text-fg-muted transition hover:bg-[var(--tone-bg-hover)] hover:text-fg"
             aria-label={showKey ? "隐藏密钥" : "显示密钥"}
             title={showKey ? "隐藏密钥" : "显示密钥"}
           >
@@ -177,24 +178,25 @@ export function NotionForm() {
             )}
           </button>
         </div>
-        <button
-          type="button"
+        <ToneButton
+          variant="secondary"
+          size="md"
           onClick={save}
           disabled={saving}
-          className="min-h-9 shrink-0 cursor-pointer rounded-control border border-line-strong bg-surface px-4 py-2 text-sm font-medium text-fg transition hover:bg-sunken active:scale-[0.99] disabled:cursor-wait disabled:opacity-60 sm:w-20"
+          className="shrink-0 sm:w-20"
         >
           {saving ? "校验…" : saved ? "已保存" : "保存"}
-        </button>
+        </ToneButton>
       </div>
       {error && (
-        <p role="alert" className="text-xs leading-relaxed text-danger">
+        <p role="alert" className="text-sub leading-relaxed text-danger">
           {error}
         </p>
       )}
       {hint && (
         <p
           role="status"
-          className="text-xs leading-relaxed text-amber-700 dark:text-amber-300"
+ className="text-sub leading-relaxed text-warning-strong dark:text-warning-strong"
         >
           {hint}
         </p>

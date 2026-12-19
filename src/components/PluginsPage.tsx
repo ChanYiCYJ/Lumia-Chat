@@ -22,6 +22,8 @@ import {
 import { hasNotionCfg } from "../lib/notion";
 import { AgentSkillsSection } from "./AgentSkillsSection";
 import { useToast } from "../lib/toast";
+import { ToneButton, ToneSwitch } from "./tone";
+import { IconPlus } from "./tone/icons";
 
 const DESC: Record<string, string> = {
   web: "联网搜索与网页正文抓取（DeepSeek Search / Fetch）。",
@@ -37,19 +39,19 @@ const DESC: Record<string, string> = {
 };
 
 const TONE: Record<string, string> = {
-  web: "bg-sky-100 text-sky-600 dark:bg-sky-900/40 dark:text-sky-300",
+  web: "bg-sunken text-fg-muted",
   panel:
-    "bg-violet-100 text-violet-600 dark:bg-violet-900/40 dark:text-violet-300",
+    "bg-sunken text-fg-muted",
   artifacts:
-    "bg-indigo-100 text-indigo-600 dark:bg-indigo-900/40 dark:text-indigo-300",
-  kb: "bg-emerald-100 text-emerald-600 dark:bg-emerald-900/40 dark:text-emerald-300",
-  todo: "bg-amber-100 text-amber-600 dark:bg-amber-900/40 dark:text-amber-300",
-  media: "bg-rose-100 text-rose-600 dark:bg-rose-900/40 dark:text-rose-300",
-  live2d: "bg-cyan-100 text-cyan-600 dark:bg-cyan-900/40 dark:text-cyan-300",
-  notion: "bg-gray-200 text-gray-700 dark:bg-gray-700 dark:text-gray-200",
-  anki: "bg-lime-100 text-lime-700 dark:bg-lime-900/40 dark:text-lime-300",
+    "bg-sunken text-fg",
+ kb: "bg-[var(--tone-success-soft)] text-success-strong dark:bg-[var(--tone-success-soft)] dark:text-success-strong",
+ todo: "bg-[var(--tone-warning-soft)] text-warning-strong dark:bg-[var(--tone-warning-soft)] dark:text-warning-strong",
+ media: "bg-[var(--tone-danger-soft)] text-danger-strong dark:bg-[var(--tone-danger-soft)] dark:text-danger-strong",
+  live2d: "bg-sunken text-fg-muted",
+  notion: "bg-sunken text-fg",
+ anki: "bg-lime-100 text-lime-700 dark:bg-lime-900/40 dark:text-lime-300",
   forge:
-    "bg-purple-100 text-purple-600 dark:bg-purple-900/40 dark:text-purple-300",
+    "bg-sunken text-fg-muted",
 };
 
 /** 插件列表与开关（设置页内嵌 / 旧全屏页共用） */
@@ -84,30 +86,33 @@ export function PluginsPanel({
   return (
     <div>
       <div className="flex items-center justify-between gap-2">
-        <p className="text-xs text-fg-muted">
+        <p className="text-sub text-fg-muted">
           共 {plugins.length} 个 · 已启用 {enabledCount} 个
         </p>
         <div className="flex items-center gap-1.5">
-          <button
-            className="cursor-pointer rounded-control border border-line bg-surface px-2.5 py-1 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg"
+          <ToneButton
+            variant="secondary"
+            size="xs"
             onClick={() => {
               setTick((t) => t + 1);
               toast("已刷新");
             }}
           >
             刷新
-          </button>
-          <button
+          </ToneButton>
+          <ToneButton
+            variant="primary"
+            size="xs"
             disabled={!onAsk}
-            className="cursor-pointer rounded-control bg-fg px-2.5 py-1 text-xs font-medium text-surface transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
             onClick={() =>
               onAsk?.(
                 "帮我创建一个自定义插件：先看看现有工具缺什么，再用 plugin_forge_create 建一个能重复使用的小能力。",
               )
             }
           >
-            + 添加插件
-          </button>
+            <IconPlus className="h-3.5 w-3.5" />
+            添加插件
+          </ToneButton>
         </div>
       </div>
 
@@ -130,8 +135,8 @@ export function PluginsPanel({
             >
               <span
                 className={
-                  "grid h-8 w-8 shrink-0 place-items-center rounded-xl text-sub font-semibold " +
-                  (TONE[p.id] || "bg-gray-100 text-gray-600 dark:bg-gray-800")
+                  "grid h-8 w-8 shrink-0 place-items-center rounded-control text-sub font-semibold " +
+                  (TONE[p.id] || "bg-sunken text-fg-muted")
                 }
               >
                 {p.name.slice(0, 1)}
@@ -145,30 +150,24 @@ export function PluginsPanel({
                     {p.id}
                   </span>
                 </div>
-                <p className="mt-0.5 truncate text-xs text-fg-muted">
+                <p className="mt-0.5 truncate text-sub text-fg-muted">
                   {DESC[p.id] || `${Object.keys(p.ui || {}).length} 个工具`}
                 </p>
               </div>
               <span
-                className={`flex shrink-0 items-center gap-1 text-xs ${connected ? "text-emerald-600 dark:text-emerald-400" : "text-fg-faint"}`}
+ className={`flex shrink-0 items-center gap-1 text-xs ${connected ? "text-success-strong dark:text-success-strong" : "text-fg-faint"}`}
                 title={p.id === "notion" ? "Notion Token 配置状态" : status}
               >
                 <span
-                  className={`h-1.5 w-1.5 rounded-full ${connected ? "bg-emerald-500" : "bg-border-control"}`}
+                  className={`h-1.5 w-1.5 rounded-full ${connected ? "bg-[var(--tone-success-soft)]" : "bg-border-control"}`}
                 />
                 {status}
               </span>
-              <button
-                role="switch"
-                aria-checked={enabled}
-                aria-label={`${enabled ? "停用" : "启用"}${p.name}`}
-                onClick={() => toggle(p.id)}
-                className={`relative h-5 w-9 shrink-0 cursor-pointer rounded-full transition-colors duration-[var(--dur-quick)] ease-out ${enabled ? "bg-accent" : "bg-line-strong"}`}
-              >
-                <span
-                  className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-sm transition-transform duration-[var(--dur-quick)] ease-out ${enabled ? "translate-x-[18px]" : "translate-x-0.5"}`}
-                />
-              </button>
+              <ToneSwitch
+                checked={enabled}
+                onChange={() => toggle(p.id)}
+                label={`${enabled ? "停用" : "启用"}${p.name}`}
+              />
             </div>
           );
         })}
@@ -182,7 +181,7 @@ export function PluginsPanel({
       </div>
       {specs.length === 0 ? (
         <div className="mt-1.5 rounded-control border border-dashed border-line px-3 py-4 text-center">
-          <p className="text-xs leading-relaxed text-fg-muted">
+          <p className="text-sub leading-relaxed text-fg-muted">
             还没有自定义插件。点「添加插件」，AI 会用声明式 JSON 创建一个
             （不执行任意代码）。
           </p>
@@ -191,7 +190,7 @@ export function PluginsPanel({
         <div className="mt-1 divide-y divide-line/60">
           {specs.map((spec) => (
             <div key={spec.id} className="flex items-center gap-2.5 py-2">
-              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-gray-100 text-sub font-semibold text-gray-600 dark:bg-gray-800 dark:text-gray-300">
+              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-control bg-sunken text-sub font-semibold text-fg-muted">
                 {spec.name.slice(0, 1)}
               </span>
               <div className="min-w-0 flex-1">
@@ -203,12 +202,12 @@ export function PluginsPanel({
                     {spec.id}
                   </span>
                 </div>
-                <p className="mt-0.5 truncate text-xs text-fg-muted">
+                <p className="mt-0.5 truncate text-sub text-fg-muted">
                   {spec.description || `${spec.tools.length} 个工具`}
                 </p>
               </div>
               <button
-                className="shrink-0 cursor-pointer rounded-[8px] px-2 py-1 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg"
+                className="shrink-0 cursor-pointer rounded-[var(--tone-radius-sm)] px-2 py-1 text-xs text-fg-muted transition hover:bg-[var(--tone-bg-hover)] hover:text-fg"
                 onClick={() =>
                   setReadme({ name: spec.name, text: pluginReadme(spec) })
                 }
@@ -216,7 +215,7 @@ export function PluginsPanel({
                 使用说明
               </button>
               <button
-                className="shrink-0 cursor-pointer rounded-[8px] px-2 py-1 text-xs text-danger transition hover:bg-danger/10"
+                className="shrink-0 cursor-pointer rounded-[var(--tone-radius-sm)] px-2 py-1 text-xs text-danger transition hover:bg-danger/10"
                 onClick={() => setConfirm({ id: spec.id, name: spec.name })}
               >
                 删除
@@ -231,16 +230,16 @@ export function PluginsPanel({
       {readme && (
         <div className="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center p-4">
           <div
-            className="absolute inset-0 bg-black/30"
+            className="absolute inset-0 bg-[var(--tone-scrim)]"
             onClick={() => setReadme(null)}
           />
-          <div className="relative flex max-h-[80vh] w-full max-w-md flex-col overflow-hidden rounded-sheet border border-line bg-surface shadow-[0_24px_64px_-24px_rgba(0,0,0,0.35)]">
+          <div className="relative flex max-h-[80vh] w-full max-w-md flex-col overflow-hidden rounded-sheet border border-line bg-surface shadow-[var(--tone-shadow-popover)]">
             <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line px-4 py-3">
               <h3 className="min-w-0 truncate text-sm font-semibold text-fg">
                 {readme.name} · 使用说明
               </h3>
               <button
-                className="shrink-0 cursor-pointer rounded-[8px] px-2 py-1 text-xs text-fg-muted hover:bg-sunken hover:text-fg"
+                className="shrink-0 cursor-pointer rounded-[var(--tone-radius-sm)] px-2 py-1 text-xs text-fg-muted hover:bg-[var(--tone-bg-hover)] hover:text-fg"
                 onClick={() => setReadme(null)}
               >
                 关闭
@@ -256,25 +255,29 @@ export function PluginsPanel({
       {confirm && (
         <div className="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center p-4">
           <div
-            className="absolute inset-0 bg-black/30"
+            className="absolute inset-0 bg-[var(--tone-scrim)]"
             onClick={() => setConfirm(null)}
           />
-          <div className="relative w-full max-w-sm rounded-sheet border border-line bg-surface p-5 shadow-[0_24px_64px_-24px_rgba(0,0,0,0.35)]">
+          <div className="relative w-full max-w-sm rounded-sheet border border-line bg-surface p-5 shadow-[var(--tone-shadow-popover)]">
             <h3 className="text-base font-semibold text-fg">
               删除插件「{confirm.name}」？
             </h3>
-            <p className="mt-1.5 text-xs leading-relaxed text-fg-muted">
+            <p className="mt-1.5 text-sub leading-relaxed text-fg-muted">
               生成的工具会立即从 AI 工具列表移除（插件私有存储保留）。
             </p>
             <div className="mt-4 flex gap-2">
-              <button
-                className="flex-1 cursor-pointer rounded-control border border-line px-3 py-2 text-sm text-fg-muted hover:bg-sunken"
+              <ToneButton
+                variant="secondary"
+                size="md"
+                className="flex-1"
                 onClick={() => setConfirm(null)}
               >
                 取消
-              </button>
-              <button
-                className="flex-1 cursor-pointer rounded-control bg-danger px-3 py-2 text-sm font-medium text-white hover:opacity-90"
+              </ToneButton>
+              <ToneButton
+                variant="destructive"
+                size="md"
+                className="flex-1"
                 onClick={() => {
                   const id = confirm.id;
                   if (removeForgeSpec(id)) {
@@ -285,7 +288,7 @@ export function PluginsPanel({
                 }}
               >
                 删除
-              </button>
+              </ToneButton>
             </div>
           </div>
         </div>
@@ -300,7 +303,7 @@ export function PluginsPage({ onAsk }: { onAsk: (text: string) => void }) {
     <div className="h-full overflow-y-auto bg-surface">
       <div className="mx-auto max-w-3xl px-6 py-6">
         <h1 className="text-xl font-semibold text-fg">插件</h1>
-        <p className="mt-1 text-xs text-fg-muted">
+        <p className="mt-1 text-sub text-fg-muted">
           安装、启用和配置插件 · 设置 → 插件与集成
         </p>
         <div className="mt-6">

@@ -1,0 +1,435 @@
+/* ==========================================================================
+ * Tone UI · 应用层补齐
+ *
+ * 圆角规范（唯一取值来源，按控件类型固定，不允许相近但不一致的值并存）：
+ *   pill 9999  → 头像、圆形图标键、分段/筛选胶囊
+ *   sm    6px  → xs 按钮、徽标、chip、代码片段、内联小控件
+ *   md   10px  → 常规按钮 / 输入框 / 下拉 / 菜单项 / 列表行 / 分段容器
+ *   lg   16px  → 卡片、弹窗、浮层面板、消息气泡
+ *   xl   22px  → 移动端 Sheet、全屏浮层
+ * 对应 token：--tone-radius-pill / -sm / -md / -lg / -xl，
+ * 组件里禁止再写 rounded-[Npx] 之类的像素圆角。
+ *
+ * tone-components.css 是官方 tone.css 的抽取结果，只含「基础几何 + 状态钩子」；
+ * 官方从 Tailwind 类注入的语义变体（按钮 6 变体、badge 底色、开关轨道、
+ * 输入组边框）在这里按官方源码逐条落成 CSS，保持同一套 data-* DOM 契约，
+ * 因此可以直接用 <ToneButton variant="primary"> 这种官方 API 调用。
+ * ========================================================================== */
+
+/* ---------- Button：6 变体（官方 getToneButtonVariantClass 的等价声明） ---------- */
+
+.tone-btn {
+  background-color: transparent;
+  color: var(--tone-ink);
+}
+
+.tone-btn[data-variant="primary"] {
+  background-color: var(--tone-primary);
+  color: var(--tone-ink-on-primary);
+  font-weight: 600;
+  box-shadow: var(--tone-bevel-primary);
+}
+.tone-btn[data-variant="primary"]:hover:not(:disabled) {
+  background-color: var(--tone-primary-hover);
+}
+.tone-btn[data-variant="primary"]:active:not(:disabled) {
+  background-color: var(--tone-primary-active);
+  box-shadow: var(--tone-bevel-pressed);
+}
+
+.tone-btn[data-variant="accent"] {
+  background-color: var(--tone-accent-solid);
+  color: var(--tone-ink-on-accent);
+  font-weight: 600;
+  box-shadow: var(--tone-bevel-solid);
+}
+.tone-btn[data-variant="accent"]:hover:not(:disabled) {
+  background-color: var(--tone-accent-solid-hover);
+}
+.tone-btn[data-variant="accent"]:active:not(:disabled) {
+  background-color: var(--tone-accent-active);
+}
+
+.tone-btn[data-variant="secondary"] {
+  border-color: var(--tone-border-strong);
+  background-color: var(--tone-bg-surface);
+  color: var(--tone-ink);
+  box-shadow: var(--tone-shadow-xs);
+}
+.tone-btn[data-variant="secondary"]:hover:not(:disabled) {
+  background-color: var(--tone-bg-hover);
+}
+
+.tone-btn[data-variant="ghost"] {
+  border-color: transparent;
+  background-color: transparent;
+  color: var(--tone-ink-secondary);
+}
+.tone-btn[data-variant="ghost"]:hover:not(:disabled) {
+  background-color: var(--tone-bg-hover);
+  color: var(--tone-ink);
+}
+
+.tone-btn[data-variant="destructive"] {
+  background-color: var(--tone-danger-solid);
+  color: var(--tone-ink-on-danger);
+  box-shadow: var(--tone-bevel-solid);
+}
+.tone-btn[data-variant="destructive"]:hover:not(:disabled) {
+  background-color: var(--tone-danger-solid-hover);
+}
+
+.tone-btn[data-variant="link"] {
+  padding-inline: var(--tone-space-1);
+  border-color: transparent;
+  background-color: transparent;
+  color: var(--tone-accent-ink);
+  text-underline-offset: 4px;
+}
+.tone-btn[data-variant="link"]:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.tone-btn[data-size="xs"] {
+  min-height: 28px;
+  padding-inline: var(--tone-btn-px-sm, 12px);
+  border-radius: var(--tone-radius-sm);
+  font-size: var(--tone-text-sm);
+}
+.tone-btn[data-size="icon"] > .tone-btn-label,
+.tone-btn[data-size="icon-sm"] > .tone-btn-label,
+.tone-btn[data-size="icon-lg"] > .tone-btn-label {
+  width: auto;
+  justify-content: center;
+}
+
+.tone-btn:disabled,
+.tone-btn[data-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+/* ---------- Badge ---------- */
+
+.tone-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 1.25rem;
+  padding: 0 var(--tone-space-1-5);
+  border: 1px solid var(--tone-border);
+  border-radius: var(--tone-radius-sm);
+  background-color: var(--tone-bg-subtle);
+  color: var(--tone-ink-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.tone-badge[data-tone="accent"] {
+  border-color: var(--tone-accent-border, var(--tone-border-strong));
+  background-color: var(--tone-accent-soft);
+  color: var(--tone-accent-ink);
+}
+.tone-badge[data-tone="warning"] {
+  border-color: var(--tone-warning-border);
+  background-color: var(--tone-warning-soft);
+  color: var(--tone-warning-ink);
+}
+.tone-badge[data-tone="destructive"] {
+  border-color: var(--tone-danger-border);
+  background-color: var(--tone-danger-soft);
+  color: var(--tone-danger-ink);
+}
+.tone-badge[data-tone="success"] {
+  border-color: var(--tone-success-border);
+  background-color: var(--tone-success-soft);
+  color: var(--tone-success-ink);
+}
+
+/* ---------- Label ---------- */
+
+.tone-label {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  margin: 0;
+  color: var(--tone-ink-secondary);
+  font-size: var(--tone-text-sm);
+  font-weight: 500;
+  line-height: 1.4;
+}
+.tone-label-required {
+  color: var(--tone-danger-ink);
+}
+.tone-field-hint {
+  margin: 0;
+  color: var(--tone-ink-faint);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* ---------- Switch：轨道几何（官方 Tailwind 侧） ---------- */
+
+.tone-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  width: 40px;
+  height: 22px;
+  padding: 2px;
+  border: 0;
+  border-radius: var(--tone-radius-pill);
+  corner-shape: round;
+  background-color: var(--tone-switch-track);
+  cursor: pointer;
+  transition: background-color var(--tone-dur-control) var(--tone-ease-out);
+}
+
+/* ---------- Input group：带前后缀的输入框 ---------- */
+
+.tone-input-group {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  width: 100%;
+  min-height: var(--tone-control-h);
+  padding-inline: var(--tone-space-2);
+  border: 1px solid var(--tone-border-control-soft, var(--tone-border-strong));
+  border-radius: var(--tone-radius-md);
+  background-color: var(--tone-bg-input);
+  color: var(--tone-ink);
+  box-shadow: var(--tone-input-trough);
+}
+.tone-input-group[data-size="sm"] {
+  min-height: var(--tone-control-h-sm);
+}
+.tone-input-group > .tone-input {
+  min-height: 0;
+  padding-inline: 0;
+  flex: 1;
+  min-width: 0;
+}
+
+.tone-select {
+  appearance: none;
+  padding-inline-end: 2.25rem;
+  cursor: pointer;
+}
+.tone-select-chevron {
+  position: absolute;
+  right: 0.75rem;
+  top: 50%;
+  translate: 0 -50%;
+  width: 0.875rem;
+  height: 0.875rem;
+  color: var(--tone-ink-faint);
+  pointer-events: none;
+}
+
+/* ---------- 分段控件：控制轨 + 浮起选中面 ---------- */
+
+.tone-segmented {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  padding: 2px;
+  overflow-x: auto;
+  border-radius: var(--tone-radius-pill);
+  background-color: var(--tone-control-track, var(--tone-bg-subtle));
+  scrollbar-width: none;
+}
+.tone-segmented > .tone-segmented-item {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.tone-segmented::-webkit-scrollbar {
+  display: none;
+}
+
+/* ---------- 导航项（侧边栏 / 二级导航） ---------- */
+
+.tone-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 var(--tone-space-3);
+  border: 0;
+  border-radius: var(--tone-radius-md);
+  background-color: transparent;
+  color: var(--tone-ink-secondary);
+  font-size: var(--tone-text-caption);
+  text-align: start;
+  cursor: pointer;
+  transition:
+    background-color var(--tone-dur-micro) var(--tone-ease-out),
+    color var(--tone-dur-micro) var(--tone-ease-out);
+}
+.tone-nav-item:hover {
+  background-color: var(--tone-bg-hover);
+  color: var(--tone-ink);
+}
+.tone-nav-item[aria-current="page"],
+.tone-nav-item[data-selected="true"] {
+  background-color: var(--tone-bg-selected);
+  color: var(--tone-ink);
+  font-weight: 500;
+}
+.tone-nav-item > svg {
+  flex-shrink: 0;
+  width: 1rem;
+  height: 1rem;
+}
+
+/* ---------- 弹窗底衬 ---------- */
+
+.tone-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-backdrop, 40);
+  background-color: var(--tone-scrim);
+  backdrop-filter: blur(1px);
+}
+
+/* ---------- 动效降级：减少动态 / 瞬时模式 ---------- */
+
+/* prefers-reduced-motion：直接去掉位移与缩放，不做 1ms 假动画 */
+@media (prefers-reduced-motion: reduce) {
+  [class*="animate-"],
+  .view-enter,
+  .chat-message-enter,
+  .scrim-in,
+  .modal-in {
+    animation: none !important;
+  }
+  .tone-dialog-motion,
+  .tone-nav-content {
+    transition: none !important;
+    transform: none !important;
+  }
+}
+
+/* Tone 瞬时模式：所有过渡与动画立即完成 */
+[data-tone-motion="instant"] *,
+[data-tone-motion="instant"] *::before,
+[data-tone-motion="instant"] *::after {
+  animation-duration: 0ms !important;
+  animation-delay: 0ms !important;
+  transition-duration: 0ms !important;
+  transition-delay: 0ms !important;
+}
+
+/* ---------- 页面结构：页头 / 分区 ---------- */
+
+.tone-page-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tone-space-3);
+  padding-block-end: var(--tone-space-4);
+}
+@media (min-width: 640px) {
+  .tone-page-head {
+    flex-direction: row;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: var(--tone-space-4);
+  }
+}
+.tone-page-title {
+  margin: 0;
+  color: var(--tone-ink);
+  font-family: var(--tone-font-display);
+  font-size: var(--tone-text-xl, 22px);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+}
+.tone-page-desc {
+  margin: var(--tone-space-1) 0 0;
+  max-width: 52ch;
+  color: var(--tone-ink-muted);
+  font-size: var(--tone-text-caption);
+  line-height: 1.6;
+}
+
+.tone-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tone-space-3);
+}
+.tone-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--tone-space-3);
+}
+.tone-section-title {
+  margin: 0;
+  color: var(--tone-ink);
+  font-size: var(--tone-text-caption);
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+.tone-section-desc {
+  margin: 0;
+  color: var(--tone-ink-muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+/* 设置行：左说明右控件，窄屏自动堆叠 */
+.tone-setting-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--tone-space-3) var(--tone-space-4);
+  padding-block: var(--tone-space-3);
+}
+.tone-setting-row + .tone-setting-row {
+  border-top: 1px solid var(--tone-border-subtle);
+}
+@media (max-width: 639px) {
+  .tone-setting-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--tone-space-2);
+  }
+}
+.tone-setting-label {
+  margin: 0;
+  color: var(--tone-ink);
+  font-size: var(--tone-text-caption);
+  font-weight: 500;
+}
+.tone-setting-desc {
+  margin: 2px 0 0;
+  color: var(--tone-ink-muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+/* 空态容器（官方 .tone-status-view 之外的轻量变体） */
+.tone-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--tone-space-1-5);
+  padding: var(--tone-space-4) var(--tone-space-3);
+  text-align: center;
+}
+.tone-empty-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--tone-border);
+  border-radius: var(--tone-radius-pill);
+  background-color: var(--tone-bg-subtle);
+  color: var(--tone-ink-faint);
+}

@@ -15,6 +15,7 @@ import {
 } from "../lib/live2dCore";
 import { resolveLive2dModel } from "../lib/live2d";
 import { Live2DFallback, Live2DLoading, Live2DSwitching } from "./Live2DLoading";
+import { ToneButton } from "./tone";
 
 /** 只接受渲染帧 poster（data:image/...）；贴图集一律拒绝 */
 function safePoster(url?: string): string | undefined {
@@ -86,16 +87,18 @@ export function Live2DBackground() {
           safePoster(core.poster) ? (
             /* 失败但已有渲染帧：预览保持可见，错误提示收到底部，不遮挡画面 */
             <div className="pointer-events-none absolute inset-x-0 bottom-3 z-[var(--z-content)] flex justify-center px-3">
-              <span className="pointer-events-auto inline-flex max-w-full items-center gap-2 rounded-full border border-line bg-surface/95 px-3 py-1.5 text-xs text-fg-muted shadow-soft backdrop-blur">
+              <span className="pointer-events-auto inline-flex max-w-full items-center gap-2 rounded-full border border-line bg-surface px-3 py-1.5 text-xs text-fg-muted shadow-soft">
                 <span className="truncate" title={core.error}>
                   {core.error || "角色加载失败"}
                 </span>
-                <button
+                <ToneButton
+                  variant="secondary"
+                  size="xs"
+                  className="shrink-0 rounded-full"
                   onClick={retry}
-                  className="shrink-0 rounded-full border border-border-control px-2 py-0.5 text-xs text-fg transition hover:bg-sunken"
                 >
                   重试
-                </button>
+                </ToneButton>
               </span>
             </div>
           ) : (

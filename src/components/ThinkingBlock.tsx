@@ -37,15 +37,10 @@ export function ThinkingBlock({
       data-state={streaming ? "streaming" : "done"}
     >
       {streaming ? (
-        <svg
-          className="h-3 w-3 shrink-0 animate-spin text-fg-faint"
-          viewBox="0 0 24 24"
-          fill="none"
+        <span
+          className="tone-spinner h-3 w-3 shrink-0 text-fg-faint"
           aria-hidden="true"
-        >
-          <circle className="opacity-25" cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="3" />
-          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v3a5 5 0 00-5 5H4z" />
-        </svg>
+        />
       ) : (
         <svg
           className="h-3 w-3 shrink-0 text-fg-faint"

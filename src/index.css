@@ -1,10 +1,20 @@
+/* 层级顺序：theme < base(预置重置) < tone(官方组件) < components < utilities。
+   这样 Tone 组件既能覆盖浏览器/预置重置，又能被页面里的 Tailwind 工具类微调，
+   不需要用 !important 打架。 */
+@layer theme, base, tone, components, utilities;
 @import "tailwindcss";
+/* Tone UI v1.2 官方 base tokens（纯建筑中性 14 阶色梯 / 密度 / 圆角 / 动效） */
+@import "./styles/tone-tokens.css";
+/* Tone UI v1.2 官方组件配方（.tone-btn / .tone-card / .tone-input / .tone-dialog…） */
+@import "./styles/tone-components.css" layer(tone);
+/* 官方变体在 Tailwind 侧声明，这里按同一套 data-* 契约落成 CSS */
+@import "./styles/tone-ui.css" layer(tone);
 
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* ===== Token 分层（L0 原始值 → L1 语义）=====
    L0：唯一允许出现裸像素的地方，只描述"多大"，不带用途。
-   L1：组件里唯一允许使用的名字，只描述"用来做什么"。
+   L1：组件里唯一允许使用的名字，只描述"用来做什么"，数值全部指向 --tone-*。
    改规格时只动 L0；改语义时只动 L1 的映射，两边互不牵连。 */
 @theme static {
   /* ---- L0 字号原始值（12 为下限，禁止 9/10/11/半像素） ---- */
@@ -12,16 +22,16 @@
   --fs-13: 13px;
   --fs-15: 15px;
   --fs-19: 19px;
-  --fs-23: 23px;
+  --fs-25: 25px;
 
   /* ---- L1 字号阶梯：meta 元信息 / sub 次级 / body 正文 / title ---- */
   --text-meta: var(--fs-12);
   --text-sub: var(--fs-13);
   --text-body: var(--fs-15);
   --text-title-sm: var(--fs-19);
-  --text-title: var(--fs-23);
+  --text-title: var(--fs-25);
 
-  /* ---- L0 间距原始值（4px 基准） ---- */
+  /* ---- L0 间距原始值（4px 基准，对齐 --tone-space-*） ---- */
   --space-1: 4px;
   --space-1-5: 6px;
   --space-2: 8px;
@@ -33,118 +43,99 @@
   --space-8: 32px;
 
   /* ---- L1 语义间距 ---- */
-  --space-row: var(--space-1-5); /* 同一行内元素之间（图标与文字） */
-  --space-field: var(--space-2-5); /* 字段与说明之间 */
-  --space-block: var(--space-4); /* 内容块之间 */
-  --space-section: var(--space-6); /* 页面分区之间 */
+  --space-row: var(--space-1-5);
+  --space-field: var(--space-2-5);
+  --space-block: var(--space-4);
+  --space-section: var(--space-6);
 
-  /* ---- L0 圆角原始值 ---- */
-  --r-8: 8px;
-  --r-10: 10px;
-  --r-12: 12px;
-  --r-16: 16px;
-  --r-20: 20px;
-  --r-22: 22px;
-  --r-26: 26px;
-  --r-full: 999px;
+  /* ---- L1 圆角语义（Tone 5 阶：sm 6 / md 10 / lg 16 / xl 22 / pill） ---- */
+  --radius-sm: var(--tone-radius-sm);
+  --radius-control: var(--tone-radius-md);
+  --radius-card: var(--tone-radius-lg);
+  --radius-sheet: var(--tone-radius-xl);
+  --radius-pill: var(--tone-radius-pill);
 
-  /* ---- L1 圆角语义（内层遵守 R_inner = R_outer − padding） ---- */
-  --radius-sm: var(--r-8);
-  --radius-control: var(--r-12);
-  --radius-card: var(--r-20);
-  --radius-sheet: var(--r-26);
-  --radius-pill: var(--r-full);
+  /* ===== 色彩（L1，语义角色 → Tone 中性色梯） ===== */
 
-  /* ===== 色彩（L1，语义角色） ===== */
+  --color-bg: var(--tone-bg);
+  --color-surface: var(--tone-bg-surface);
+  --color-surface-raised: var(--tone-bg-card);
+  --color-sunken: var(--tone-bg-recessed);
+  --color-line: var(--tone-border);
+  --color-line-strong: var(--tone-border-strong);
+  /* 可交互控件边界：装饰线只有 1.2:1，表单/开关必须用这一档（WCAG 1.4.11 ≥3:1） */
+  --color-border-control: var(--tone-border-control);
+  --color-fg: var(--tone-ink);
+  /* 文字三层：ink 19:1 / muted 8.6:1 / faint 6.4:1（均 ≥ AA 4.5:1） */
+  --color-fg-muted: var(--tone-ink-muted);
+  --color-fg-faint: var(--tone-ink-faint);
+  /* 强调色：Tone 单色墨点（90/9/1 里的 1%），不再使用彩色强调 */
+  --color-accent: var(--tone-accent);
+  --color-accent-soft: var(--tone-accent-soft);
+  --color-lavender: var(--tone-secondary);
+  --color-sand: var(--tone-warning-soft);
+  --color-brand: var(--tone-primary);
+  --color-on-brand: var(--tone-ink-on-primary);
+  --color-success: var(--tone-success-ink);
+  --color-warning: var(--tone-warning-ink);
+  --color-danger: var(--tone-danger-ink);
+  --color-success-strong: var(--tone-success-ink);
+  --color-warning-strong: var(--tone-warning-ink);
+  --color-danger-strong: var(--tone-danger-ink);
 
-  --color-bg: #f7f6f2;
-  --color-surface: #fffdf9;
-  --color-surface-raised: #fdfbf5;
-  --color-sunken: #efede5;
-  --color-line: #e7e4db;
-  --color-line-strong: #d5d1c6;
-  /* 可交互控件边界：装饰线 line 只有 1.18:1，表单/开关必须用这一档（WCAG 1.4.11 ≥3:1） */
-  --color-border-control: #8f8d86;
-  --color-fg: #2c2e2b;
-  /* 文字三层：fg 12.7:1 / muted 5.8:1 / faint 4.9:1（均 ≥ AA 4.5:1）
-     旧值 #7c7e77 只有 3.80:1，是全站 306 处小字不达标的根因。 */
-  --color-fg-muted: #5f615a;
-  --color-fg-faint: #6b6c66;
-  /* 强调色：旧 #657561 在 accent-soft 上仅 3.97:1，收紧到 4.59:1 */
-  --color-accent: #5c6b58;
-  --color-accent-soft: #e2e9e0;
-  --color-lavender: #e8e5ed;
-  --color-sand: #eee4d9;
-  --color-brand: #243b32;
-  --color-on-brand: #f7f6f2;
-  --color-success: #5c8068;
-  /* 图形档：图标/边框/圆点，需 ≥3:1（含 sunken 底）；#b0853f 在 sunken 上只有 2.86:1，收深一档 */
-  --color-warning: #a67c37;
-  --color-danger: #8f5d55;
-  /* 文字档：语义色当文字时必须用这一组（≥4.5:1，含 sunken 底） */
-  --color-success-strong: #4a6b56;
-  --color-warning-strong: #8a6420;
-  --color-danger-strong: #8f5d55;
-
-  --shadow-soft:
-    0 1px 2px rgba(31, 58, 45, 0.04), 0 10px 30px -18px rgba(31, 58, 45, 0.22);
-  --shadow-card:
-    0 2px 4px rgba(31, 58, 45, 0.03), 0 18px 44px -28px rgba(31, 58, 45, 0.35);
-  --shadow-float:
-    0 24px 70px -34px rgba(31, 58, 45, 0.45), 0 2px 6px rgba(31, 58, 45, 0.04);
+  --shadow-soft: var(--tone-shadow-soft);
+  --shadow-card: var(--tone-shadow-card);
+  --shadow-float: var(--tone-shadow-popover);
 }
 
-/* 暗色 token：覆盖同名变量，Tailwind utilities 通过 var() 自动跟随 */
+/* 暗色 token：Tone 暗色极性直接接管，Tailwind utilities 通过 var() 自动跟随 */
 .dark {
-  --color-bg: #1c211e;
-  --color-surface: #232926;
-  --color-surface-raised: #262d29;
-  --color-sunken: #2a312c;
-  --color-line: #333b35;
-  --color-line-strong: #46514a;
-  --color-border-control: #7a7c72;
-  --color-fg: #efeee8;
-  --color-fg-muted: #b4bcb4;
-  --color-fg-faint: #a3aba3;
-  --color-accent: #a8b8a0;
-  --color-accent-soft: #303a33;
-  --color-lavender: #34323c;
-  --color-sand: #3d3a30;
-  --color-brand: #2e4339;
-  --color-on-brand: #f3f1ea;
-  --color-success: #8fb99b;
-  --color-warning: #d0a86a;
-  --color-danger: #d09a91;
-  --color-success-strong: #9dc4a8;
-  --color-warning-strong: #e0bd85;
-  --color-danger-strong: #d09a91;
+  --color-bg: var(--tone-bg);
+  --color-surface: var(--tone-bg-surface);
+  --color-surface-raised: var(--tone-bg-card);
+  --color-sunken: var(--tone-bg-recessed);
+  --color-line: var(--tone-border);
+  --color-line-strong: var(--tone-border-strong);
+  --color-border-control: var(--tone-border-control);
+  --color-fg: var(--tone-ink);
+  --color-fg-muted: var(--tone-ink-muted);
+  --color-fg-faint: var(--tone-ink-faint);
+  --color-accent: var(--tone-accent);
+  --color-accent-soft: var(--tone-accent-soft);
+  --color-lavender: var(--tone-secondary);
+  --color-sand: var(--tone-warning-soft);
+  --color-brand: var(--tone-primary);
+  --color-on-brand: var(--tone-ink-on-primary);
+  --color-success: var(--tone-success-ink);
+  --color-warning: var(--tone-warning-ink);
+  --color-danger: var(--tone-danger-ink);
+  --color-success-strong: var(--tone-success-ink);
+  --color-warning-strong: var(--tone-warning-ink);
+  --color-danger-strong: var(--tone-danger-ink);
 
-  --shadow-soft:
-    0 1px 2px rgba(0, 0, 0, 0.24), 0 12px 32px -20px rgba(0, 0, 0, 0.55);
-  --shadow-card:
-    0 2px 4px rgba(0, 0, 0, 0.28), 0 20px 48px -28px rgba(0, 0, 0, 0.7);
-  --shadow-float:
-    0 28px 80px -34px rgba(0, 0, 0, 0.8), 0 2px 8px rgba(0, 0, 0, 0.35);
+  --shadow-soft: var(--tone-shadow-soft);
+  --shadow-card: var(--tone-shadow-card);
+  --shadow-float: var(--tone-shadow-popover);
 
-  --color-code: #dbb6a6;
-  --color-code-block: #191f1b;
+  --color-code: var(--tone-neutral-300);
+  --color-code-block: var(--tone-neutral-900);
 }
 
 :root {
-  --card-radius: 1.25rem;
+  --card-radius: var(--radius-card);
   --max-article-width: 72ch;
 
-  /* 动效令牌：统一时长与缓动，避免各处手写不一致的动画 */
-  --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
-  --dur-quick: 160ms;
-  --dur-base: 240ms;
-  --dur-slow: 360ms;
-  /* 按压是非对称的：进快出慢（90 / 230），换手感的唯一来源 */
-  --dur-press-in: 90ms;
-  --dur-press-out: 230ms;
+  /* 动效令牌：Tone 平静动效（≤250ms），统一时长与缓动 */
+  --ease-soft: var(--tone-ease-out);
+  --ease-standard: var(--tone-ease-in-out);
+  --dur-quick: var(--tone-dur-control);
+  --dur-base: var(--tone-dur-surface);
+  --dur-slow: var(--tone-dur-sheet);
+  /* 按压是非对称的：进快出慢，换手感的唯一来源 */
+  --dur-press-in: var(--tone-dur-press-in);
+  --dur-press-out: var(--tone-dur-press-out);
 
-  /* 层级阶梯：只允许这 7 档，新增浮层必须复用，禁止再出现 z-[71]/z-[80] 这类特例 */
+  /* 层级阶梯：只允许这 7 档，新增浮层必须复用 */
   --z-base: 0;
   --z-sticky: 10;
   --z-content: 20;
@@ -154,217 +145,129 @@
   --z-popover: 60;
   --z-toast: 70;
 
-  /* 代码与代码块：暖褐 + 深林绿，替代刺眼的品红 / 藏蓝 */
-  --color-code: #8a5f50;
-  --color-code-block: #22302a;
+  /* 代码与代码块 */
+  --color-code: var(--tone-neutral-600);
+  --color-code-block: var(--tone-neutral-900);
 
-  /* 字体：Manrope 负责拉丁字形，中文回落到系统字体 */
-  --font-sans:
-    "Manrope", "Inter", ui-sans-serif, system-ui, -apple-system,
-    "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  /* 字体：Tone 双语字栈（拉丁 Instrument Sans / Inter，中文系统 MiSans/PingFang 回落） */
+  --font-sans: var(--tone-font-sans);
+  --font-display: var(--tone-font-display);
+  --font-mono: var(--tone-font-mono);
 }
 
-/* ===== 旧调色板兼容层 =====
-   历史组件大量使用 Tailwind 的 gray/blue/indigo 等色阶。这里把整套色阶
-   重映射到 Still 的自然色系（同一明度顺序，仅换色相），这样所有既有页面
-   无需逐类改写即可获得统一视觉，同时 dark: 变体依旧正常工作。 */
+/* ===== 历史调色板兼容层（Tone 中性化）=====
+   历史组件仍有 gray/blue/indigo 等色阶引用。这里把整套色阶重映射到 Tone
+   14 阶中性梯与语义软底，保证不留彩色粉盒、也不需要逐类改写。 */
 :root {
-  --color-white: #fffdf9;
-  --color-black: #1a1f1b;
+  --color-white: var(--tone-neutral-0);
+  --color-black: var(--tone-neutral-950);
 
-  --color-gray-50: #f6f4ef;
-  --color-gray-100: #efece5;
-  --color-gray-200: #e6e2d9;
-  --color-gray-300: #d6d1c6;
-  --color-gray-400: #a9a79f;
-  --color-gray-500: #878881;
-  --color-gray-600: #6b6c66;
-  --color-gray-700: #55564f;
-  --color-gray-800: #3b3d37;
-  --color-gray-900: #2c2e2b;
-  --color-gray-950: #232521;
+  --color-gray-50: var(--tone-neutral-50);
+  --color-gray-100: var(--tone-neutral-100);
+  --color-gray-200: var(--tone-neutral-200);
+  --color-gray-300: var(--tone-neutral-300);
+  --color-gray-400: var(--tone-neutral-400);
+  --color-gray-500: var(--tone-neutral-500);
+  --color-gray-600: var(--tone-neutral-600);
+  --color-gray-700: var(--tone-neutral-700);
+  --color-gray-800: var(--tone-neutral-800);
+  --color-gray-900: var(--tone-neutral-900);
+  --color-gray-950: var(--tone-neutral-950);
 
-  /* 蓝 → 灰绿（原 AI 蓝强调统一收敛到品牌辅助色） */
-  --color-blue-50: #eff4ee;
-  --color-blue-100: #e3ebe1;
-  --color-blue-200: #cbd8c8;
-  --color-blue-300: #a9bfa5;
-  --color-blue-400: #8ba587;
-  --color-blue-500: #708b6d;
-  --color-blue-600: #5a7557;
-  --color-blue-700: #48613f;
-  --color-blue-800: #394e35;
-  --color-blue-900: #2c3d2b;
-  --color-blue-950: #1f2c1f;
+  /* 一切装饰性色相收敛为中性墨阶（Tone：零彩色粉盒） */
+  --color-blue-50: var(--tone-neutral-50);
+  --color-blue-100: var(--tone-neutral-100);
+  --color-blue-200: var(--tone-neutral-200);
+  --color-blue-300: var(--tone-neutral-300);
+  --color-blue-400: var(--tone-neutral-400);
+  --color-blue-500: var(--tone-neutral-500);
+  --color-blue-600: var(--tone-neutral-600);
+  --color-blue-700: var(--tone-neutral-700);
+  --color-blue-800: var(--tone-neutral-800);
+  --color-blue-900: var(--tone-neutral-900);
+  --color-blue-950: var(--tone-neutral-950);
 
-  /* 靛 → 深灰绿 */
-  --color-indigo-50: #eff4ee;
-  --color-indigo-100: #e2e9e0;
-  --color-indigo-200: #cbd8c8;
-  --color-indigo-300: #b3c4ae;
-  --color-indigo-400: #94a98f;
-  --color-indigo-500: #7a9076;
-  --color-indigo-600: #5f7360;
-  --color-indigo-700: #4b5f4c;
-  --color-indigo-800: #3b4c3c;
-  --color-indigo-900: #2c3c2f;
-  --color-indigo-950: #1f2b22;
+  --color-indigo-50: var(--tone-neutral-50);
+  --color-indigo-100: var(--tone-neutral-100);
+  --color-indigo-200: var(--tone-neutral-200);
+  --color-indigo-300: var(--tone-neutral-300);
+  --color-indigo-400: var(--tone-neutral-400);
+  --color-indigo-500: var(--tone-neutral-500);
+  --color-indigo-600: var(--tone-neutral-600);
+  --color-indigo-700: var(--tone-neutral-700);
+  --color-indigo-800: var(--tone-neutral-800);
+  --color-indigo-900: var(--tone-neutral-900);
+  --color-indigo-950: var(--tone-neutral-950);
 
-  /* 紫 → 柔和薰衣草（Still 的 lavender） */
-  --color-violet-50: #f5f3f7;
-  --color-violet-100: #eae7ef;
-  --color-violet-200: #d9d4e0;
-  --color-violet-300: #b9b3c6;
-  --color-violet-400: #9b94ab;
-  --color-violet-500: #847c96;
-  --color-violet-600: #6f6880;
-  --color-violet-700: #5b5470;
-  --color-violet-800: #473f58;
-  --color-violet-900: #322f3c;
-  --color-purple-100: #eae7ef;
-  --color-purple-300: #b9b3c6;
-  --color-purple-600: #6f6880;
-  --color-purple-900: #322f3c;
+  --color-violet-50: var(--tone-neutral-50);
+  --color-violet-100: var(--tone-neutral-100);
+  --color-violet-200: var(--tone-neutral-200);
+  --color-violet-300: var(--tone-neutral-300);
+  --color-violet-400: var(--tone-neutral-400);
+  --color-violet-500: var(--tone-neutral-500);
+  --color-violet-600: var(--tone-neutral-600);
+  --color-violet-700: var(--tone-neutral-700);
+  --color-violet-800: var(--tone-neutral-800);
+  --color-violet-900: var(--tone-neutral-900);
+  --color-purple-100: var(--tone-neutral-100);
+  --color-purple-300: var(--tone-neutral-300);
+  --color-purple-600: var(--tone-neutral-600);
+  --color-purple-900: var(--tone-neutral-900);
 
-  /* 天蓝 → 静谧湖色（保留“浏览/检索”的语义区分） */
-  --color-sky-50: #eef4f3;
-  --color-sky-100: #e1ecea;
-  --color-sky-200: #c9dcda;
-  --color-sky-300: #a9c3c0;
-  --color-sky-400: #8bacaa;
-  --color-sky-500: #6f918e;
-  --color-sky-600: #5b7d7a;
-  --color-sky-700: #496663;
-  --color-sky-800: #3a5451;
-  --color-sky-900: #2e403e;
-  --color-cyan-50: #eef4f3;
-  --color-cyan-100: #e1ecea;
-  --color-cyan-200: #c9dcda;
-  --color-cyan-300: #a9c3c0;
-  --color-cyan-500: #6f918e;
-  --color-cyan-600: #5b7d7a;
-  --color-cyan-700: #4d6866;
-  --color-cyan-900: #2b3b3a;
+  --color-sky-50: var(--tone-neutral-50);
+  --color-sky-100: var(--tone-neutral-100);
+  --color-sky-200: var(--tone-neutral-200);
+  --color-sky-300: var(--tone-neutral-300);
+  --color-sky-400: var(--tone-neutral-400);
+  --color-sky-500: var(--tone-neutral-500);
+  --color-sky-600: var(--tone-neutral-600);
+  --color-sky-700: var(--tone-neutral-700);
+  --color-sky-800: var(--tone-neutral-800);
+  --color-sky-900: var(--tone-neutral-900);
+  --color-cyan-50: var(--tone-neutral-50);
+  --color-cyan-100: var(--tone-neutral-100);
+  --color-cyan-200: var(--tone-neutral-200);
+  --color-cyan-300: var(--tone-neutral-300);
+  --color-cyan-500: var(--tone-neutral-500);
+  --color-cyan-600: var(--tone-neutral-600);
+  --color-cyan-700: var(--tone-neutral-700);
+  --color-cyan-900: var(--tone-neutral-900);
 
-  /* 成功绿 */
-  --color-emerald-50: #eff5f0;
-  --color-emerald-100: #e3ece5;
-  --color-emerald-200: #cadccf;
-  --color-emerald-300: #9dc0a6;
-  --color-emerald-400: #8fb99b;
-  --color-emerald-500: #6e9a7b;
-  --color-emerald-600: #55795f;
-  --color-emerald-700: #46654e;
-  --color-emerald-800: #395241;
-  --color-emerald-900: #2b3d31;
+  /* 语义色只保留“成功 / 警告 / 危险”的软底与墨字 */
+  --color-emerald-50: var(--tone-success-soft);
+  --color-emerald-100: var(--tone-success-soft);
+  --color-emerald-200: var(--tone-success-border);
+  --color-emerald-300: var(--tone-success-border);
+  --color-emerald-400: var(--tone-success);
+  --color-emerald-500: var(--tone-success);
+  --color-emerald-600: var(--tone-success-ink);
+  --color-emerald-700: var(--tone-success-ink);
+  --color-emerald-800: var(--tone-success-ink);
+  --color-emerald-900: var(--tone-success-ink);
 
-  /* 警告：暖沙 */
-  --color-amber-50: #f8f2e6;
-  --color-amber-100: #f3e8d3;
-  --color-amber-200: #e6d2ab;
-  --color-amber-300: #d8b87c;
-  --color-amber-400: #c9a264;
-  --color-amber-500: #b8874a;
-  --color-amber-600: #a0743d;
-  --color-amber-700: #86602f;
-  --color-amber-800: #6b4d28;
-  --color-amber-900: #4a3a1d;
-  --color-amber-950: #2c2312;
+  --color-amber-50: var(--tone-warning-soft);
+  --color-amber-100: var(--tone-warning-soft);
+  --color-amber-200: var(--tone-warning-border);
+  --color-amber-300: var(--tone-warning-border);
+  --color-amber-400: var(--tone-warning);
+  --color-amber-500: var(--tone-warning);
+  --color-amber-600: var(--tone-warning-ink);
+  --color-amber-700: var(--tone-warning-ink);
+  --color-amber-800: var(--tone-warning-ink);
+  --color-amber-900: var(--tone-warning-ink);
+  --color-amber-950: var(--tone-warning-ink);
 
-  /* 危险：柔化红 */
-  --color-red-50: #faf1ef;
-  --color-red-100: #f4e3e0;
-  --color-red-200: #e9cac5;
-  --color-red-300: #dcaaa2;
-  --color-red-400: #cf8d83;
-  --color-red-500: #b56f64;
-  --color-red-600: #9b5b51;
-  --color-red-700: #824a42;
-  --color-red-900: #3a2522;
+  --color-red-50: var(--tone-danger-soft);
+  --color-red-100: var(--tone-danger-soft);
+  --color-red-200: var(--tone-danger-border);
+  --color-red-300: var(--tone-danger-border);
+  --color-red-400: var(--tone-danger);
+  --color-red-500: var(--tone-danger);
+  --color-red-600: var(--tone-danger-ink);
+  --color-red-700: var(--tone-danger-ink);
+  --color-red-900: var(--tone-danger-ink);
 }
 
-/* 暗色：同一明度顺序，色相保持自然暖调（白色系 / 面板 / 文字都跟随） */
-.dark {
-  --color-white: #f3f1ea;
-
-  --color-gray-50: #f7f6f1;
-  --color-gray-100: #efeee7;
-  --color-gray-200: #dbded7;
-  --color-gray-300: #c2c9c1;
-  --color-gray-400: #98a29a;
-  --color-gray-500: #7a857d;
-  --color-gray-600: #5c675f;
-  --color-gray-700: #424b44;
-  --color-gray-800: #2b332e;
-  --color-gray-900: #222925;
-  --color-gray-950: #1a201c;
-
-  --color-blue-50: #f0f4ef;
-  --color-blue-100: #e3ebe1;
-  --color-blue-200: #c6d5c3;
-  --color-blue-300: #aec2aa;
-  --color-blue-400: #9db697;
-  --color-blue-500: #7f9a7a;
-  --color-blue-600: #67815f;
-  --color-blue-700: #4c6248;
-  --color-blue-800: #374a35;
-  --color-blue-900: #2b3a2c;
-  --color-blue-950: #1d281f;
-
-  --color-indigo-100: #e2e9e0;
-  --color-indigo-300: #b9c9b4;
-  --color-indigo-600: #8aa384;
-  --color-indigo-700: #748c6d;
-  --color-indigo-900: #2c3a30;
-
-  --color-violet-100: #eae7ef;
-  --color-violet-300: #c6c0d2;
-  --color-violet-600: #a29bb3;
-  --color-violet-900: #34303d;
-  --color-purple-100: #eae7ef;
-  --color-purple-300: #c6c0d2;
-  --color-purple-600: #a29bb3;
-  --color-purple-900: #34303d;
-
-  --color-sky-50: #eef4f3;
-  --color-sky-100: #e1ecea;
-  --color-sky-300: #aec7c4;
-  --color-sky-500: #86a6a3;
-  --color-sky-600: #73938f;
-  --color-sky-700: #5f7d79;
-  --color-sky-900: #2b3b39;
-  --color-cyan-100: #e1ecea;
-  --color-cyan-300: #aec7c4;
-  --color-cyan-700: #6f8d8a;
-  --color-cyan-900: #2b3b3a;
-
-  --color-emerald-100: #e3ece5;
-  --color-emerald-300: #9dc0a6;
-  --color-emerald-400: #8fb99b;
-  --color-emerald-600: #6e9a7b;
-  --color-emerald-700: #5a8166;
-  --color-emerald-900: #2b3d31;
-
-  --color-amber-50: #f8f2e6;
-  --color-amber-100: #f3e8d3;
-  --color-amber-200: #e6d2ab;
-  --color-amber-300: #e0c48f;
-  --color-amber-400: #d0a86a;
-  --color-amber-500: #c09555;
-  --color-amber-600: #b8874a;
-  --color-amber-700: #a0743d;
-  --color-amber-800: #86602f;
-  --color-amber-900: #3d2f1b;
-
-  --color-red-100: #f4e3e0;
-  --color-red-200: #e9cac5;
-  --color-red-300: #dcaaa2;
-  --color-red-400: #cf8d83;
-  --color-red-500: #c07a6f;
-  --color-red-600: #b56f64;
-  --color-red-700: #9b5b51;
-  --color-red-900: #3a2522;
-}
 
 /* 基础层：默认边框色与表单文字跟随 token，替代 v4 的 currentColor 默认 */
 @layer base {
@@ -395,6 +298,10 @@
   textarea,
   select {
     color: inherit;
+  }
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--tone-accent);
   }
   input::placeholder,
   textarea::placeholder {
@@ -530,8 +437,8 @@ html {
   border-radius: 1rem !important;
 }
 .dark .lobe-editor {
-  background-color: rgb(17 24 39) !important;
-  color: rgb(209 213 219) !important;
+  background-color: var(--tone-bg-card) !important;
+  color: var(--tone-ink-secondary) !important;
 }
 
 body {
@@ -539,7 +446,7 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   font-feature-settings: "tnum" 1;
-  letter-spacing: -0.005em;
+  letter-spacing: normal;
   color: var(--color-fg);
   background-color: var(--color-bg);
 }
@@ -579,23 +486,21 @@ body {
   -webkit-backdrop-filter: blur(10px);
 }
 
-/* ===== 卡片（surface + hairline + 极轻阴影） ===== */
+/* ===== 卡片（Tone：留白胜于边框，零嵌套卡片，静置无阴影） ===== */
 .card {
-  background: var(--color-surface);
-  border: 1px solid var(--color-line);
+  background: var(--tone-bg-card);
+  border: 1px solid var(--tone-border);
   border-radius: var(--radius-card);
   transition:
     background-color var(--dur-base) var(--ease-standard),
     border-color var(--dur-base) var(--ease-standard),
-    box-shadow var(--dur-base) var(--ease-standard),
-    transform var(--dur-base) var(--ease-standard);
+    box-shadow var(--dur-base) var(--ease-standard);
 }
 
 @media (hover: hover) {
   .card-hover:hover {
-    border-color: var(--color-line-strong);
-    box-shadow: var(--shadow-soft);
-    transform: translateY(-1px);
+    border-color: var(--tone-border-strong);
+    box-shadow: var(--tone-shadow-xs);
   }
 }
 
@@ -603,15 +508,13 @@ body {
 .pill-primary {
   display: inline-flex;
   align-items: center;
-  padding: 0.2rem 0.6rem;
-  font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--color-accent);
-  background: var(--color-accent-soft);
-  border: 1px solid color-mix(in oklab, var(--color-accent) 20%, transparent);
-  border-radius: 9999px;
+  padding: 2px 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--tone-ink-secondary);
+  background: var(--tone-bg-muted);
+  border: 1px solid var(--tone-border-subtle);
+  border-radius: var(--tone-radius-pill);
 }
 
 /* ===== Markdown 正文（长文阅读排版） ===== */
@@ -668,7 +571,7 @@ body {
   }
 }
 .markdown-body strong {
-  font-weight: 700;
+  font-weight: 600;
   color: var(--color-fg);
 }
 .markdown-body blockquote {
@@ -707,14 +610,14 @@ body {
 }
 .markdown-body pre {
   background: var(--color-code-block);
-  color: #e7e9e4;
+  color: var(--tone-neutral-100);
+  border: 1px solid var(--tone-border-subtle);
   padding: 1.1em 1.3em;
   border-radius: var(--radius-control);
   overflow-x: auto;
   margin: 1.3em 0;
   line-height: 1.7;
   font-size: 0.9em;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 .markdown-body pre code {
   background: transparent;
@@ -798,7 +701,7 @@ body {
 /* ===== 代码高亮 ===== */
 .hljs {
   background: transparent;
-  color: #e7e9e4;
+  color: var(--tone-neutral-100);
 }
 
 /* ===== AI 对话消息内 Markdown（紧凑版） ===== */
@@ -861,7 +764,8 @@ body {
 }
 .chat-md pre {
   background: var(--color-code-block);
-  color: #e7e9e4;
+  color: var(--tone-neutral-100);
+  border: 1px solid var(--tone-border-subtle);
   padding: 0.85em 1em;
   border-radius: var(--radius-control);
   overflow-x: auto;
@@ -940,7 +844,7 @@ body {
   content: "▸";
   display: inline-block;
   color: var(--color-fg-faint);
-  font-size: 11px;
+  font-size: 12px;
   transform: translateY(0.5px);
   transition: transform var(--dur-quick) var(--ease-soft);
 }
@@ -1140,9 +1044,10 @@ body {
   height: 100%;
   overflow-y: auto;
   outline: none;
-  color: #1f2937;
+  color: var(--tone-ink);
+  font-family: var(--font-sans);
   font-size: 15px;
-  line-height: 1.8;
+  line-height: 1.72;
   word-wrap: break-word;
   white-space: pre-wrap;
 }
@@ -1166,40 +1071,42 @@ body {
   font-weight: 600;
   line-height: 1.4;
   margin: 1.3em 0 0.6em;
-  color: #111827;
+  color: var(--tone-ink);
+  letter-spacing: -0.012em;
 }
 .milkdown h1 {
   font-size: 1.55em;
   padding-bottom: 0.35em;
-  border-bottom: 1px solid #e5e7eb;
+  border-bottom: 1px solid var(--tone-border);
 }
 .milkdown h2 {
   font-size: 1.3em;
   padding-bottom: 0.25em;
-  border-bottom: 1px solid #eef0f2;
+  border-bottom: 1px solid var(--tone-border-subtle);
 }
 .milkdown h3 {
   font-size: 1.12em;
 }
 .milkdown a {
-  color: #2563eb;
-  text-decoration: none;
-  border-bottom: 1px solid rgba(37, 99, 235, 0.25);
+  color: var(--tone-ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-decoration-color: var(--tone-border-control);
 }
 .milkdown a:hover {
-  border-bottom-color: #2563eb;
+  text-decoration-color: var(--tone-ink);
 }
 .milkdown strong {
-  font-weight: 700;
-  color: #111827;
+  font-weight: 600;
+  color: var(--tone-ink);
 }
 .milkdown blockquote {
   margin: 1em 0;
   padding: 0.4em 1.1em;
-  border-left: 4px solid #d1d5db;
-  background: rgba(243, 244, 246, 0.6);
-  border-radius: 0 0.75rem 0.75rem 0;
-  color: #4b5563;
+  border-left: 2px solid var(--tone-border-strong);
+  background: var(--tone-bg-recessed);
+  border-radius: 0 var(--tone-radius-md) var(--tone-radius-md) 0;
+  color: var(--tone-ink-muted);
 }
 .milkdown ul,
 .milkdown ol {
@@ -1220,18 +1127,18 @@ body {
   margin: 0.2em 0;
 }
 .milkdown code {
-  background: #f3f4f6;
-  color: #be185d;
+  background: var(--tone-bg-muted);
+  color: var(--tone-ink);
   padding: 0.12em 0.35em;
-  border-radius: 0.3rem;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  border-radius: var(--tone-radius-sm);
+  font-family: var(--font-mono);
   font-size: 0.88em;
 }
 .milkdown pre {
-  background: #0f172a;
-  color: #e2e8f0;
+  background: var(--tone-neutral-950);
+  color: var(--tone-neutral-100);
   padding: 1em 1.2em;
-  border-radius: 0.9rem;
+  border-radius: var(--tone-radius-lg);
   overflow-x: auto;
   margin: 1.1em 0;
   line-height: 1.7;
@@ -1252,92 +1159,44 @@ body {
 }
 .milkdown th,
 .milkdown td {
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--tone-border);
   padding: 0.5em 0.85em;
   text-align: left;
 }
 .milkdown th {
-  background: #f9fafb;
+  background: var(--tone-bg-recessed);
   font-weight: 600;
 }
 .milkdown tr:nth-child(2n) td {
-  background: #fcfcfd;
+  background: var(--tone-bg-subtle);
 }
 .milkdown img {
   max-width: 100%;
-  border-radius: 0.9rem;
+  border-radius: var(--tone-radius-lg);
   margin: 1em auto;
 }
 .milkdown hr {
   border: 0;
-  border-top: 1px solid #e5e7eb;
+  border-top: 1px solid var(--tone-border);
   margin: 1.6em 0;
 }
 .milkdown input[type="checkbox"] {
   margin-right: 0.4em;
 }
 .milkdown .ProseMirror-selectednode {
-  outline: 2px solid rgba(37, 99, 235, 0.4);
+  outline: 2px solid var(--tone-ring);
   outline-offset: 2px;
 }
 
-/* Milkdown 暗色模式 */
-.dark .milkdown {
-  color: #d1d5db;
-}
-.dark .milkdown h1,
-.dark .milkdown h2,
-.dark .milkdown h3,
-.dark .milkdown h4,
-.dark .milkdown h5,
-.dark .milkdown h6 {
-  color: #f3f4f6;
-}
-.dark .milkdown h1 {
-  border-bottom-color: #374151;
-}
-.dark .milkdown h2 {
-  border-bottom-color: #1f2937;
-}
-.dark .milkdown a {
-  color: #60a5fa;
-  border-bottom-color: rgba(96, 165, 250, 0.25);
-}
-.dark .milkdown strong {
-  color: #f3f4f6;
-}
-.dark .milkdown blockquote {
-  border-left-color: #4b5563;
-  background: rgba(31, 41, 55, 0.5);
-  color: #9ca3af;
-}
-.dark .milkdown code {
-  background: #1f2937;
-  color: #f472b6;
-}
-.dark .milkdown th,
-.dark .milkdown td {
-  border-color: #374151;
-}
-.dark .milkdown th {
-  background: #1f2937;
-}
-.dark .milkdown tr:nth-child(2n) td {
-  background: #111827;
-}
-.dark .milkdown hr {
-  border-top-color: #374151;
-}
-
-/* Milkdown 代码块 prism 高亮 token（深色 pre 内，与站点配色一致的柔和色板，避免紫色） */
+/* Milkdown 代码块 prism 高亮 token（深色 pre 内，中性 + 语义色，无霓虹） */
 .milkdown pre .token.comment,
 .milkdown pre .token.prolog,
 .milkdown pre .token.doctype,
 .milkdown pre .token.cdata {
-  color: #94a3b8;
+  color: var(--tone-neutral-500);
 }
 .milkdown pre .token.punctuation {
-  color: #cbd5e1;
+  color: var(--tone-neutral-300);
 }
 .milkdown pre .token.property,
 .milkdown pre .token.tag,
@@ -1346,7 +1205,7 @@ body {
 .milkdown pre .token.constant,
 .milkdown pre .token.symbol,
 .milkdown pre .token.deleted {
-  color: #f472b6;
+  color: var(--tone-neutral-200);
 }
 .milkdown pre .token.selector,
 .milkdown pre .token.attr-name,
@@ -1354,26 +1213,26 @@ body {
 .milkdown pre .token.char,
 .milkdown pre .token.builtin,
 .milkdown pre .token.inserted {
-  color: #86efac;
+  color: var(--tone-success);
 }
 .milkdown pre .token.operator,
 .milkdown pre .token.entity,
 .milkdown pre .token.url,
 .milkdown pre .token.variable {
-  color: #93c5fd;
+  color: var(--tone-neutral-300);
 }
 .milkdown pre .token.atrule,
 .milkdown pre .token.attr-value,
 .milkdown pre .token.keyword {
-  color: #7dd3fc;
+  color: var(--tone-neutral-100);
 }
 .milkdown pre .token.function,
 .milkdown pre .token.class-name {
-  color: #fbbf24;
+  color: var(--tone-warning);
 }
 .milkdown pre .token.regex,
 .milkdown pre .token.important {
-  color: #fca5a5;
+  color: var(--tone-danger);
 }
 
 /* ===== 知识库块编辑器（BlockNote，Notion 式）适配 ===== */
@@ -1393,11 +1252,11 @@ body {
 /* 标题字号与面板正文协调 */
 .kimo-block-editor .bn-editor h1 {
   font-size: 1.4rem;
-  font-weight: 700;
+  font-weight: 600;
 }
 .kimo-block-editor .bn-editor h2 {
   font-size: 1.2rem;
-  font-weight: 700;
+  font-weight: 600;
 }
 .kimo-block-editor .bn-editor h3 {
   font-size: 1.05rem;
@@ -1653,9 +1512,10 @@ body {
   flex: 1;
   align-items: center;
   justify-content: center;
-  padding: 2rem 1rem;
-  font-size: 12px;
-  color: var(--color-fg-muted);
+  padding: 3rem 1.25rem;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--tone-ink-muted);
   text-align: center;
 }
 

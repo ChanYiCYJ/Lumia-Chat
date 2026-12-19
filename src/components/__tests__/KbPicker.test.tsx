@@ -82,7 +82,8 @@ describe("KbPicker 响应式面板", () => {
     });
 
     const dialog = document.querySelector<HTMLElement>("[role=dialog]")!;
-    expect(dialog.className).toContain("rounded-t-[24px]");
+    // 圆角走 Tone 的 xl 档（移动端 Sheet），不再写死像素值
+    expect(dialog.className).toContain("rounded-t-[var(--tone-radius-xl)]");
     expect(dialog.style.maxHeight).toBe("560px");
     expect(dialog.textContent).toContain("已选 1");
     expect(document.body.style.overflow).toBe("hidden");
@@ -141,7 +142,7 @@ describe("KbPicker 响应式面板", () => {
     });
 
     const dialog = document.querySelector<HTMLElement>("[role=dialog]")!;
-    expect(dialog.className).toContain("rounded-[18px]");
+    expect(dialog.className).toContain("rounded-card");
     expect(dialog.style.left).toBe("40px");
     expect(dialog.style.maxHeight).toBe("520px");
     expect(document.body.style.overflow).not.toBe("hidden");

@@ -1,10 +1,9 @@
-// Character Gallery：紧凑的 Live2D 角色选择面板（聊天页角色卡片 / Agent 面板共用）。
+// Character Gallery：Tone 角色库面板（聊天页角色卡片 / Agent 面板共用）。
 // ------------------------------------------------------------------
-// 设计目标：
-// - 卡片网格 + 搜索 + 分类 + 收藏/最近，代替原先「全屏角色目录」；
-// - 选中与切换分离：点卡片只选中，底部「切换角色」才真正提交事务；
-// - 当前使用中 / 已收藏 / 加载状态分别有明确标识；
-// - 桌面居中对话框，窄屏底部 Sheet；Escape / 背景 / 关闭按钮均可退出。
+// 结构：标题行（「角色」+ 状态徽标 + 关闭）→ 搜索 / 分类 → 角色网格 → 底部操作栏。
+// 交互不变：点卡片只选中，底部「开始对话」才真正提交切换事务；
+// 当前使用中 / 已收藏 / 加载状态分别有明确标识；
+// 桌面居中对话框，窄屏底部 Sheet；Escape / 背景 / 关闭按钮均可退出。
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -32,7 +31,14 @@ import type { Live2dStatus } from "../lib/live2dCore";
 import { switchCharacterForUi } from "../lib/live2dCharacterSwitch";
 import { CharacterAvatar } from "./CharacterAvatar";
 import { CharacterStudio } from "./CharacterStudio";
-import { SegmentedControl, chipCls, chipOff, chipOn, inputCls } from "./ui";
+import {
+  ToneBadge,
+  ToneButton,
+  ToneCard,
+  ToneEmptyState,
+  ToneInput,
+  ToneSegmented,
+} from "./tone";
 
 export interface CharacterGalleryProps {
   /** 当前正在使用 / 准备使用的模型名。 */
@@ -67,57 +73,92 @@ export interface CharacterGalleryProps {
 
 type Tab = "all" | "favorites" | "recent";
 
-function SectionEmpty({
-  onClear,
-}: {
-  onClear: () => void;
-}) {
+function SearchIcon() {
   return (
-    <div className="flex flex-col items-center justify-center gap-2 py-12 text-center">
-      <svg
-        viewBox="0 0 64 64"
-        className="h-12 w-12 text-fg-faint"
-        fill="none"
-        aria-hidden="true"
-      >
-        <rect
-          x="7"
-          y="13"
-          width="38"
-          height="30"
-          rx="8"
-          stroke="currentColor"
-          strokeWidth="1.6"
-          strokeDasharray="3 3"
-          opacity="0.55"
-        />
-        <circle
-          cx="42"
-          cy="40"
-          r="10"
-          stroke="currentColor"
-          strokeWidth="1.8"
-        />
-        <path
-          d="M49.5 47.5L57 55"
-          stroke="currentColor"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-        />
-        <path
-          d="M18 23h16M18 30h10"
-          stroke="currentColor"
-          strokeWidth="1.6"
-          strokeLinecap="round"
-          opacity="0.5"
-        />
-      </svg>
-      <p className="text-sub font-medium text-fg-muted">没有匹配的角色</p>
-      <p className="text-meta text-fg-faint">换个关键词，或清除当前筛选</p>
-      <button type="button" onClick={onClear} className={chipCls + " mt-1 " + chipOff}>
-        清除筛选
-      </button>
-    </div>
+    <svg
+      viewBox="0 0 24 24"
+      className="h-4 w-4"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      aria-hidden="true"
+    >
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M21 21l-4.35-4.35m1.6-5.4a7 7 0 11-14 0 7 7 0 0114 0z"
+      />
+    </svg>
+  );
+}
+
+function CloseIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className="h-4 w-4"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      aria-hidden="true"
+    >
+      <path d="M6 18L18 6M6 6l12 12" />
+    </svg>
+  );
+}
+
+function LoreIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className="h-4 w-4"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      aria-hidden="true"
+    >
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z"
+      />
+    </svg>
+  );
+}
+
+function StarIcon({ filled }: { filled: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className="h-3.5 w-3.5"
+      fill={filled ? "currentColor" : "none"}
+      stroke="currentColor"
+      strokeWidth="1.8"
+      aria-hidden="true"
+    >
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        d="M11.48 3.499a.562.562 0 011.04 0l2.125 5.111a.563.563 0 00.475.345l5.518.442c.499.04.701.663.321.988l-4.204 3.602a.563.563 0 00-.182.557l1.285 5.385a.562.562 0 01-.84.61l-4.725-2.885a.562.562 0 00-.586 0L6.982 20.54a.562.562 0 01-.84-.61l1.285-5.386a.562.562 0 00-.182-.557l-4.204-3.602a.562.562 0 01.321-.988l5.518-.442a.563.563 0 00.475-.345L11.48 3.5z"
+      />
+    </svg>
+  );
+}
+
+function GalleryEmpty({ onClear }: { onClear: () => void }) {
+  return (
+    <ToneEmptyState
+      compact
+      icon={<SearchIcon />}
+      title="没有匹配的角色"
+      description="换个关键词，或清除当前筛选"
+      actions={
+        <ToneButton size="xs" variant="ghost" onClick={onClear}>
+          清除筛选
+        </ToneButton>
+      }
+    />
   );
 }
 
@@ -139,96 +180,87 @@ function CharacterCard({
   onRemoveCustom?: () => void;
 }) {
   return (
-    <article
-      className={
-        "relative overflow-hidden rounded-[14px] border bg-surface transition duration-[var(--dur-quick)] ease-out " +
-        (selected
-          ? "border-accent/60 ring-2 ring-accent/20"
-          : "border-line hover:border-line-strong hover:shadow-soft")
-      }
-    >
-      <button
-        type="button"
-        onClick={onSelect}
-        aria-pressed={selected}
-        aria-label={`选择 ${entry.name}${active ? "（当前使用中）" : ""}`}
-        title={`${entry.name} · ${entry.band}`}
-        className="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30"
-      >
-        <div className="relative aspect-square w-full overflow-hidden bg-sunken">
+    <ToneCard interactive radius="md" className="relative">
+      <div className="relative p-1.5">
+        <div className="relative block aspect-square w-full overflow-hidden rounded-[var(--tone-radius-sm)] bg-sunken">
           <CharacterAvatar
             name={entry.name}
             model={entry.model}
             src={entry.avatarUrl}
           />
           {active && (
-            <span className="absolute left-1.5 top-1.5 inline-flex items-center gap-1 rounded-full border border-line bg-surface/95 px-1.5 py-0.5 text-[10px] font-medium leading-4 text-accent shadow-soft backdrop-blur">
-              <span className="h-1.5 w-1.5 rounded-full bg-accent" />
-              使用中
+            <span className="absolute bottom-1 left-1">
+              <ToneBadge
+                tone="neutral"
+                icon={<span className="h-1.5 w-1.5 rounded-full bg-fg" />}
+              >
+                使用中
+              </ToneBadge>
             </span>
           )}
         </div>
-        <div className="px-2 pb-2 pt-1.5">
-          <p className="truncate text-sub font-medium text-fg" title={entry.name}>
-            {entry.name}
-          </p>
-          <p
-            className="mt-0.5 truncate text-meta text-fg-faint"
-            title={entry.band}
-          >
-            {entry.band}
-          </p>
+
+        <div className="mt-1.5 flex items-start gap-1 px-0.5 pb-0.5">
+          <div className="min-w-0 flex-1">
+            <p
+              className="truncate text-sub font-medium text-fg"
+              title={entry.name}
+            >
+              {entry.name}
+            </p>
+            <p
+              className="mt-0.5 truncate text-meta text-fg-faint"
+              title={entry.band}
+            >
+              {entry.band}
+            </p>
+          </div>
+          {onRemoveCustom && (
+            <span className="shrink-0">
+              <ToneButton
+                size="icon-sm"
+                variant="ghost"
+                onClick={onRemoveCustom}
+                aria-label={`移除自定义模型 ${entry.name}`}
+                title="移除自定义模型"
+              >
+                <CloseIcon />
+              </ToneButton>
+            </span>
+          )}
         </div>
-      </button>
 
-      <button
-        type="button"
-        onClick={onToggleFavorite}
-        aria-pressed={favorite}
-        aria-label={favorite ? `取消收藏 ${entry.name}` : `收藏 ${entry.name}`}
-        title={favorite ? "取消收藏" : "收藏"}
-        className={
-          "absolute right-1.5 top-1.5 grid h-7 w-7 place-items-center rounded-full border bg-surface/95 shadow-soft backdrop-blur transition duration-[var(--dur-quick)] active:scale-95 " +
-          (favorite
-            ? "border-accent/30 text-accent"
-            : "border-line text-fg-faint hover:text-fg")
-        }
-      >
-        <svg
-          className="h-3.5 w-3.5"
-          viewBox="0 0 24 24"
-          fill={favorite ? "currentColor" : "none"}
-          stroke="currentColor"
-          strokeWidth="1.8"
-        >
-          <path
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            d="M11.48 3.499a.562.562 0 011.04 0l2.125 5.111a.563.563 0 00.475.345l5.518.442c.499.04.701.663.321.988l-4.204 3.602a.563.563 0 00-.182.557l1.285 5.385a.562.562 0 01-.84.61l-4.725-2.885a.562.562 0 00-.586 0L6.982 20.54a.562.562 0 01-.84-.61l1.285-5.386a.562.562 0 00-.182-.557l-4.204-3.602a.562.562 0 01.321-.988l5.518-.442a.563.563 0 00.475-.345L11.48 3.5z"
-          />
-        </svg>
-      </button>
+        <span className="absolute right-1.5 top-1.5 z-10">
+          <ToneButton
+            size="icon-sm"
+            variant="secondary"
+            onClick={onToggleFavorite}
+            aria-pressed={favorite}
+            aria-label={favorite ? `取消收藏 ${entry.name}` : `收藏 ${entry.name}`}
+            title={favorite ? "取消收藏" : "收藏"}
+          >
+            <StarIcon filled={favorite} />
+          </ToneButton>
+        </span>
 
-      {onRemoveCustom && (
+        {/* 整卡选中命中区：盖住预览与文字，操作按钮在其上层，避免嵌套按钮 */}
         <button
           type="button"
-          onClick={onRemoveCustom}
-          aria-label={`移除自定义模型 ${entry.name}`}
-          title="移除自定义模型"
-          className="absolute bottom-[42px] right-1.5 grid h-6 w-6 place-items-center rounded-full border border-line bg-surface/95 text-fg-faint shadow-soft backdrop-blur transition hover:text-danger-strong"
-        >
-          <svg
-            className="h-3 w-3"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-          >
-            <path strokeLinecap="round" d="M6 18L18 6M6 6l12 12" />
-          </svg>
-        </button>
-      )}
-    </article>
+          onClick={onSelect}
+          aria-pressed={selected}
+          aria-label={`选择 ${entry.name}${active ? "（当前使用中）" : ""}`}
+          title={`${entry.name} · ${entry.band}`}
+          className="absolute inset-0 z-0 cursor-pointer rounded-control focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-line-strong"
+        />
+
+        {selected && (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-20 rounded-control ring-2 ring-line-strong ring-inset"
+          />
+        )}
+      </div>
+    </ToneCard>
   );
 }
 
@@ -273,7 +305,7 @@ export function CharacterGallery({
     null,
   );
 
-  const searchRef = useRef<HTMLInputElement>(null);
+  const searchWrapRef = useRef<HTMLDivElement>(null);
   const restoreFocusRef = useRef<Element | null>(null);
 
   // 打开面板时补一次角色库（官方名册 / 自定义模型），详情与切换事务都只认这里的真实记录。
@@ -286,7 +318,9 @@ export function CharacterGallery({
   useEffect(() => {
     restoreFocusRef.current = document.activeElement;
     const timer = window.setTimeout(() => {
-      searchRef.current?.focus({ preventScroll: true });
+      searchWrapRef.current
+        ?.querySelector("input")
+        ?.focus({ preventScroll: true });
     }, 20);
     return () => {
       window.clearTimeout(timer);
@@ -486,6 +520,17 @@ export function CharacterGallery({
       : activeModel
         ? `当前 ${activeName}`
         : "尚未选择角色";
+  const statusBadgeLabel = isAuto
+    ? isCurrentLoading
+      ? "AI 选角中"
+      : "AI 自动"
+    : isCurrentLoading
+      ? "加载中"
+      : isCurrentError
+        ? "不可用"
+        : activeModel
+          ? "使用中"
+          : "未选择";
 
   const clearFilters = () => {
     setQuery("");
@@ -499,242 +544,189 @@ export function CharacterGallery({
     { value: "recent", label: `最近 ${recent.length}` },
   ];
 
+  const bandOptions = [
+    { value: "all", label: "全部" },
+    ...bands.map((item) => ({ value: item, label: item })),
+  ];
+
+  const selectionHint = !selectedEntry
+    ? ""
+    : selectedIsActive
+      ? "当前使用中"
+      : sessionId.trim() === ""
+        ? "当前会话尚未建立，暂不能切换"
+        : selectedCharacter
+          ? `${selectedEntry.band} · 点击右侧开始对话`
+          : "该角色尚未建立档案，暂不能切换";
+
   const modal = createPortal(
     <div className="fixed inset-0 z-[var(--z-modal)] flex items-end justify-center sm:items-center sm:p-6">
       <button
         type="button"
         aria-label="关闭角色选择"
         onClick={onClose}
-        className="absolute inset-0 cursor-default bg-black/25 backdrop-blur-[2px]"
+        className="absolute inset-0 cursor-default bg-[var(--tone-scrim)]"
       />
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="选择 Live2D 角色"
-        className="relative flex max-h-[88dvh] w-full flex-col overflow-hidden rounded-t-sheet border border-line bg-surface shadow-float animate-[kslideUp_0.24s_var(--ease-soft)] sm:max-h-[min(86dvh,720px)] sm:max-w-[760px] sm:rounded-card sm:animate-[kpop_0.2s_var(--ease-soft)]"
+        aria-label="角色库"
+        className="relative flex max-h-[88dvh] w-full flex-col overflow-hidden rounded-t-sheet border border-line bg-surface shadow-float animate-[kslideUp_0.24s_var(--ease-soft)] sm:max-h-[min(86dvh,720px)] sm:max-w-[760px] sm:rounded-sheet sm:animate-[kpop_0.2s_var(--ease-soft)]"
       >
         <div className="mx-auto mt-2 h-1 w-9 shrink-0 rounded-full bg-line-strong sm:hidden" />
 
-        <header className="flex shrink-0 items-center gap-2 px-4 pb-2 pt-2 sm:px-5">
+        <header className="flex shrink-0 items-start gap-3 px-4 pb-3 pt-2 sm:px-5 sm:pt-4">
           <div className="min-w-0 flex-1">
-            <h2 className="text-title-sm font-semibold tracking-[-0.01em] text-fg">
-              选择角色
-            </h2>
-            <p className="mt-0.5 truncate text-meta text-fg-faint" title={statusText}>
+            <div className="flex min-w-0 items-center gap-2">
+              <h2 className="truncate text-title-sm font-semibold tracking-[-0.01em] text-fg">
+                角色
+              </h2>
+              <ToneBadge
+                tone={isAuto ? "accent" : "neutral"}
+                icon={
+                  isCurrentLoading ? (
+                    <span className="tone-spinner" data-size="sm" />
+                  ) : undefined
+                }
+              >
+                {statusBadgeLabel}
+              </ToneBadge>
+            </div>
+            <p
+              className="mt-1 truncate text-meta text-fg-faint"
+              title={statusText}
+            >
               {statusText}
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-1">
-            {onAuto && (
-              <button
-                type="button"
-                onClick={onAuto}
-                aria-pressed={isAuto}
-                title="让 AI 按记忆与知识库选角"
-                className={
-                  chipCls + " h-8 px-2.5 " + (isAuto ? chipOn : chipOff)
-                }
-              >
-                自动选角
-              </button>
-            )}
-            {onImport && (
-              <button
-                type="button"
-                onClick={() => {
-                  setImportErr("");
-                  setImportOpen((value) => !value);
-                }}
-                aria-expanded={importOpen}
-                className={
-                  chipCls + " h-8 px-2.5 " + (importOpen ? chipOn : chipOff)
-                }
-              >
-                导入
-              </button>
-            )}
-            {showManage && (
-              <button
-                type="button"
-                onClick={() => setStudioOpen(true)}
-                title="管理角色：创建、编辑、导入导出与版本"
-                className={chipCls + " h-8 px-2.5 " + chipOff}
-              >
-                管理
-              </button>
-            )}
             {onOpenLore && (
-              <button
-                type="button"
+              <ToneButton
+                size="icon-sm"
+                variant="ghost"
                 onClick={onOpenLore}
                 title="角色资料"
                 aria-label="角色资料"
-                className="grid h-8 w-8 place-items-center rounded-full text-fg-muted transition hover:bg-sunken hover:text-fg"
               >
-                <svg
-                  className="h-4 w-4"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z"
-                  />
-                </svg>
-              </button>
+                <LoreIcon />
+              </ToneButton>
             )}
-            <button
-              type="button"
+            <ToneButton
+              size="icon-sm"
+              variant="ghost"
               onClick={onClose}
               title="关闭角色选择"
               aria-label="关闭角色选择"
-              className="grid h-8 w-8 place-items-center rounded-full text-fg-muted transition hover:bg-sunken hover:text-fg"
             >
-              <svg
-                className="h-4 w-4"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-              >
-                <path strokeLinecap="round" d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
+              <CloseIcon />
+            </ToneButton>
           </div>
         </header>
 
-        <div className="shrink-0 space-y-2 px-4 pb-2 pt-1 sm:px-5">
-          {isCurrentError && (
-            <p className="rounded-control border border-danger/25 bg-danger/10 px-3 py-2 text-meta leading-relaxed text-danger-strong">
-              角色加载失败：{error || "模型暂不可用"}
-            </p>
-          )}
-
-          <label className="relative block">
-            <span className="sr-only">搜索角色</span>
-            <svg
-              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fg-faint"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M21 21l-4.35-4.35m1.6-5.4a7 7 0 11-14 0 7 7 0 0114 0z"
-              />
-            </svg>
-            <input
-              ref={searchRef}
+        <div className="shrink-0 space-y-2 px-4 pb-2 sm:px-5">
+          <div ref={searchWrapRef}>
+            <ToneInput
+              size="sm"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="搜索角色、乐队或模型"
               aria-label="搜索角色"
-              className={inputCls + " pl-9 pr-9"}
+              leadingIcon={<SearchIcon />}
+              onClear={() => setQuery("")}
             />
-            {query && (
-              <button
-                type="button"
-                onClick={() => setQuery("")}
-                aria-label="清空搜索"
-                className="absolute right-2 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-full text-fg-faint transition hover:bg-sunken hover:text-fg"
-              >
-                <svg
-                  className="h-3.5 w-3.5"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                >
-                  <path strokeLinecap="round" d="M6 18L18 6M6 6l12 12" />
-                </svg>
-              </button>
-            )}
-          </label>
+          </div>
 
           {importOpen && onImport && (
-            <div className="space-y-1.5 rounded-control border border-line bg-surface-raised p-2">
+            <ToneCard variant="subtle" radius="md" className="p-2">
               <div className="flex gap-2">
-                <input
-                  value={importVal}
-                  onChange={(event) => setImportVal(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") void submitImport(importVal);
-                  }}
-                  placeholder="模型名 或 model.json 网址"
-                  aria-label="自定义模型名或网址"
-                  className={inputCls}
-                />
-                <button
-                  type="button"
+                <div className="min-w-0 flex-1">
+                  <ToneInput
+                    size="sm"
+                    value={importVal}
+                    onChange={(event) => setImportVal(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") void submitImport(importVal);
+                    }}
+                    placeholder="模型名 或 model.json 网址"
+                    aria-label="自定义模型名或网址"
+                  />
+                </div>
+                <ToneButton
+                  size="sm"
+                  variant="primary"
                   onClick={() => void submitImport(importVal)}
                   disabled={importing || importVal.trim() === ""}
-                  className="shrink-0 rounded-control bg-brand px-3 py-2 text-xs font-medium text-on-brand transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+                  loading={importing}
                 >
-                  {importing ? "导入中…" : "导入"}
-                </button>
+                  导入
+                </ToneButton>
+              </div>
+              <div className="mt-1 flex items-center justify-between gap-2">
+                <ToneButton
+                  size="xs"
+                  variant="link"
+                  disabled={importing}
+                  onClick={() => void submitImport(THIRD_PARTY_DEMO_MODEL)}
+                >
+                  导入第三方示例模型（shizuku 白无垢）
+                </ToneButton>
               </div>
               {importErr && (
-                <p className="text-meta leading-relaxed text-danger-strong">
+                <p className="mt-1 text-meta leading-relaxed text-danger">
                   {importErr}
                 </p>
               )}
-              <button
-                type="button"
-                disabled={importing}
-                onClick={() => void submitImport(THIRD_PARTY_DEMO_MODEL)}
-                className="text-meta text-fg-muted underline-offset-2 transition hover:text-fg hover:underline disabled:opacity-40"
-              >
-                导入第三方示例模型（shizuku 白无垢）
-              </button>
+            </ToneCard>
+          )}
+
+          {isCurrentError && (
+            <div className="rounded-control border border-line bg-[var(--tone-bg-subtle)] px-3 py-2">
+              <p className="text-meta leading-relaxed text-danger">
+                角色暂不可用，文字对话不受影响。
+              </p>
+              {error && (
+                <details className="mt-1">
+                  <summary className="cursor-pointer text-meta text-fg-muted">
+                    查看详情
+                  </summary>
+                  <p className="mt-1 break-words font-mono text-meta leading-snug text-fg-muted">
+                    {error}
+                  </p>
+                </details>
+              )}
             </div>
           )}
 
-          <SegmentedControl
+          <ToneSegmented
             value={tab}
             options={tabOptions}
             onChange={setTab}
             label="角色分类"
+            className="w-full"
           />
 
-          <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
-            <button
-              type="button"
-              onClick={() => setBand("all")}
-              aria-pressed={band === "all"}
-              className={
-                chipCls + " shrink-0 " + (band === "all" ? chipOn : chipOff)
-              }
-            >
-              全部
-            </button>
-            {bands.map((item) => (
-              <button
-                key={item}
-                type="button"
-                onClick={() => setBand(item)}
-                aria-pressed={band === item}
-                className={
-                  chipCls + " shrink-0 " + (band === item ? chipOn : chipOff)
-                }
+          <div className="flex flex-wrap gap-1.5">
+            {bandOptions.map((item) => (
+              <ToneButton
+                key={item.value}
+                size="sm"
+                variant={band === item.value ? "secondary" : "ghost"}
+                aria-pressed={band === item.value}
+                onClick={() => setBand(item.value)}
               >
-                {item}
-              </button>
+                {item.label}
+              </ToneButton>
             ))}
           </div>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4 sm:px-5">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4 pt-1 sm:px-5">
           {filtered.length === 0 ? (
-            <SectionEmpty onClear={clearFilters} />
+            <GalleryEmpty onClear={clearFilters} />
           ) : (
             <div
               aria-label="角色列表"
-              className="grid grid-cols-[repeat(auto-fill,minmax(104px,1fr))] gap-2 sm:gap-2.5"
+              className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3 lg:grid-cols-4"
             >
               {filtered.map((entry) => (
                 <CharacterCard
@@ -764,15 +756,25 @@ export function CharacterGallery({
           )}
         </div>
 
-        <footer className="shrink-0 border-t border-line/70 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 sm:px-5">
+        <footer className="shrink-0 border-t border-line px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 sm:px-5">
           {switchError && (
-            <p className="mb-2 rounded-control border border-danger/25 bg-danger/10 px-3 py-2 text-meta leading-relaxed text-danger-strong">
-              {switchError}
-            </p>
+            <div className="mb-2 flex items-start gap-2">
+              <p className="min-w-0 flex-1 text-meta leading-relaxed text-danger">
+                {switchError}
+              </p>
+              <ToneButton
+                size="xs"
+                variant="ghost"
+                disabled={!canSwitch}
+                onClick={() => void startSelected()}
+              >
+                重试
+              </ToneButton>
+            </div>
           )}
           {selectedEntry ? (
             <div className="flex items-center gap-2.5">
-              <span className="relative h-9 w-9 shrink-0 overflow-hidden rounded-[10px] border border-line/70 bg-sunken">
+              <span className="relative h-8 w-8 shrink-0 overflow-hidden rounded-[var(--tone-radius-sm)] border border-line bg-sunken">
                 <CharacterAvatar
                   name={selectedEntry.name}
                   model={selectedEntry.model}
@@ -780,38 +782,68 @@ export function CharacterGallery({
                 />
               </span>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sub font-medium text-fg">
-                  {selectedEntry.name}
-                </p>
-                <p className="truncate text-meta text-fg-faint">
-                  {selectedIsActive
-                    ? "当前使用中"
-                    : sessionId.trim() === ""
-                      ? "当前会话尚未建立，暂不能切换"
-                      : selectedCharacter
-                        ? `${selectedEntry.band} · 点击右侧切换`
-                        : "该角色尚未建立档案，暂不能切换"}
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <p className="truncate text-sub font-medium text-fg">
+                    {selectedEntry.name}
+                  </p>
+                  {selectedIsActive && <ToneBadge size="sm">使用中</ToneBadge>}
+                </div>
+                <p className="mt-0.5 truncate text-meta text-fg-faint">
+                  {selectionHint}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => void startSelected()}
-                disabled={!canSwitch}
-                className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-control bg-brand px-3.5 py-2 text-sm font-medium text-on-brand transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                {starting && (
-                  <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-on-brand/30 border-t-on-brand" />
-                )}
-                {starting
-                  ? "切换中…"
-                  : selectedIsActive
-                    ? "当前使用中"
-                    : "切换角色"}
-              </button>
             </div>
           ) : (
             <p className="py-1 text-meta text-fg-faint">在上方选择一个角色</p>
           )}
+          <div className="mt-2.5 flex items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              {onAuto && (
+                <ToneButton
+                  size="sm"
+                  variant={isAuto ? "secondary" : "ghost"}
+                  aria-pressed={isAuto}
+                  onClick={onAuto}
+                  title="让 AI 按记忆与知识库选角"
+                >
+                  自动匹配
+                </ToneButton>
+              )}
+              {onImport && (
+                <ToneButton
+                  size="sm"
+                  variant="ghost"
+                  aria-expanded={importOpen}
+                  onClick={() => {
+                    setImportErr("");
+                    setImportOpen((value) => !value);
+                  }}
+                >
+                  导入
+                </ToneButton>
+              )}
+              {showManage && (
+                <ToneButton
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setStudioOpen(true)}
+                  title="管理角色：创建、编辑、导入导出与版本"
+                >
+                  管理
+                </ToneButton>
+              )}
+            </div>
+            <ToneButton
+              size="sm"
+              variant="primary"
+              className="shrink-0"
+              disabled={!canSwitch}
+              loading={starting}
+              onClick={() => void startSelected()}
+            >
+              {selectedIsActive ? "当前使用中" : "开始对话"}
+            </ToneButton>
+          </div>
         </footer>
       </div>
     </div>,

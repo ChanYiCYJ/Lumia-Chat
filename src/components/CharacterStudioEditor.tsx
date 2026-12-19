@@ -269,7 +269,7 @@ export function CharacterStudioEditor({
             type="button"
             onClick={onCancel}
             title="返回 Studio"
-            className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-meta text-fg-muted transition hover:bg-sunken hover:text-fg"
+            className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-meta text-fg-muted transition hover:bg-[var(--tone-bg-hover)] hover:text-fg"
           >
             <svg
               className="h-3.5 w-3.5"
@@ -549,7 +549,7 @@ export function CharacterStudioEditor({
                         }
                         title="删除条目"
                         aria-label={`删除知识条目 ${index + 1}`}
-                        className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-fg-faint transition hover:bg-sunken hover:text-danger-strong"
+                        className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-fg-faint transition hover:bg-[var(--tone-bg-hover)] hover:text-danger-strong"
                       >
                         <svg
                           className="h-4 w-4"
