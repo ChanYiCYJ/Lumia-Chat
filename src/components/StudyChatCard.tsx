@@ -6,7 +6,8 @@
  *   - 练习与复习直接在卡片里评分，评分即写入调度，不弹窗、不跳页
  *   - 需要 AI 出内容时只发一条自然语言请求（「练习：科目 / 知识点」），
  *     由 Agent 调工具生成新卡片，卡片自身不藏第二条生成通道
- *   - 视觉：一条分隔线 + 文字，不堆彩色胶囊
+ *   - 视觉：ToneCard variant="subtle" 的辅助卡 —— 一条分隔线 + 文字，紧凑不抢戏；
+ *     卡内分区只用间距 + 细分隔线，不再套第二层卡片
  */
 import { memo, useMemo, useState } from "react";
 import { FusionMarkdownLazy } from "../lib/FusionMarkdownLazy";
@@ -31,6 +32,14 @@ import type {
   StudyDraftItem,
 } from "../lib/studyChat";
 import { ReviewSession } from "./ReviewSession";
+import {
+  ToneBadge,
+  ToneButton,
+  ToneCard,
+  ToneEmptyState,
+  ToneInput,
+  ToneTextarea,
+} from "./tone";
 
 const KIND_LABEL: Record<StudyChatCardKind, string> = {
   plan: "学习路线",
@@ -93,7 +102,7 @@ function DraftBody({
 
   if (dropped) {
     return (
-      <p className="text-xs text-fg-muted">
+      <p className="m-0 text-meta text-fg-muted">
         已丢弃这批草稿，复习队列没有变化。
       </p>
     );
@@ -106,21 +115,22 @@ function DraftBody({
   const unsaved = valid.filter((r) => !existing.has(frontKey(r.front)));
 
   if (!rows.length) {
-    return <p className="text-xs text-fg-muted">这次没有可保存的卡片。</p>;
+    return <p className="m-0 text-meta text-fg-muted">这次没有可保存的卡片。</p>;
   }
   if (!unsaved.length) {
     return (
       <div className="flex items-center justify-between gap-2">
-        <p className="min-w-0 flex-1 text-xs text-fg-muted">
+        <p className="m-0 min-w-0 flex-1 text-meta leading-relaxed text-fg-muted">
           已保存 {valid.length} 张到「{node.title}」，可在复习卡里评分。
         </p>
-        <button
+        <ToneButton
+          variant="link"
+          size="xs"
           disabled={busy}
           onClick={() => onAsk(`练习：${subject.name} / ${node.title}`)}
-          className="shrink-0 cursor-pointer text-xs text-fg-muted underline underline-offset-2 transition hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
         >
           去练习
-        </button>
+        </ToneButton>
       </div>
     );
   }
@@ -153,74 +163,78 @@ function DraftBody({
 
   return (
     <div>
-      <div className="space-y-1.5">
+      <div>
         {rows.map((r, i) => {
           const bad = !r.front.trim() || !r.back.trim();
           const saved = existing.has(frontKey(r.front));
           return (
             <div
               key={i}
-              className="rounded-[6px] border border-line/70 bg-sunken/40 px-2 py-1.5"
+              className="border-t border-line/60 py-2 first:border-t-0 first:pt-0"
             >
-              <div className="flex items-start gap-1">
-                <input
+              <div className="flex items-center gap-1.5">
+                <ToneInput
+                  size="sm"
                   value={r.front}
                   onChange={(e) => updateRow(i, { front: e.target.value })}
                   placeholder="问题"
-                  className="min-w-0 flex-1 bg-transparent text-meta font-medium text-fg outline-none placeholder:text-fg-faint"
+                  aria-label="问题"
+                  className="min-w-0 flex-1"
                 />
                 {saved ? (
-                  <span className="shrink-0 text-xs text-emerald-600">
-                    已存在
-                  </span>
+                  <ToneBadge tone="success">已存在</ToneBadge>
                 ) : (
-                  <button
-                    onClick={() => removeRow(i)}
+                  <ToneButton
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="移除这张"
                     title="移除这张"
-                    className="shrink-0 cursor-pointer px-0.5 text-meta leading-none text-fg-muted transition hover:text-danger"
+                    onClick={() => removeRow(i)}
                   >
                     ×
-                  </button>
+                  </ToneButton>
                 )}
               </div>
-              <textarea
+              <ToneTextarea
                 value={r.back}
                 onChange={(e) => updateRow(i, { back: e.target.value })}
                 rows={2}
                 placeholder="答案"
-                className={`mt-1 w-full resize-none bg-transparent text-xs leading-relaxed outline-none placeholder:text-fg-faint ${
-                  bad ? "text-danger/80" : "text-fg-muted"
-                }`}
+                aria-label="答案"
+                aria-invalid={bad ? true : undefined}
+                className="mt-1.5 min-h-0 py-1.5 text-sub leading-relaxed"
               />
             </div>
           );
         })}
       </div>
       <div className="mt-1.5 flex items-center justify-between gap-2">
-        <span className="text-xs text-fg-muted tabular-nums">
+        <span className="text-meta tabular-nums text-fg-faint">
           {invalid
             ? `${invalid} 张问题/答案不完整`
             : `${unsaved.length} 张待保存`}
         </span>
-        <div className="flex shrink-0 items-center gap-2">
-          <button
+        <div className="flex shrink-0 items-center gap-1.5">
+          <ToneButton
+            variant="ghost"
+            size="xs"
             disabled={busy}
             onClick={() => setDropped(true)}
-            className="cursor-pointer text-xs text-fg-muted transition hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
           >
             丢弃
-          </button>
-          <button
+          </ToneButton>
+          <ToneButton
+            variant="secondary"
+            size="xs"
             disabled={busy || !unsaved.length}
             onClick={save}
-            className="cursor-pointer rounded-control border border-line px-2.5 py-1 text-xs text-fg transition hover:bg-sunken disabled:cursor-not-allowed disabled:opacity-40"
           >
             保存到复习队列
-          </button>
+          </ToneButton>
         </div>
       </div>
       {notice && (
-        <p className="mt-1 text-xs text-danger" role="alert">
+        <p className="m-0 mt-1.5 text-meta text-danger" role="alert">
           {notice}
         </p>
       )}
@@ -243,11 +257,11 @@ function PlanBody({
   return (
     <div>
       {subject.goal && (
-        <p className="text-xs leading-relaxed text-fg-muted">
+        <p className="m-0 text-meta leading-relaxed text-fg-muted">
           {subject.goal}
         </p>
       )}
-      <p className="mt-1 text-xs tabular-nums text-fg-muted">
+      <p className="m-0 mt-1 text-meta tabular-nums text-fg-faint">
         {progress.done}/{progress.total} 完成
         {progress.current ? ` · 当前：${progress.current.title}` : " · 已全部完成"}
       </p>
@@ -256,17 +270,18 @@ function PlanBody({
           {shown.map((n, i) => (
             <li key={n.id}>
               <button
+                type="button"
                 disabled={busy}
                 onClick={() => onAsk(`讲课件：${subject.name} / ${n.title}`)}
-                className="flex w-full cursor-pointer items-center gap-2 py-1.5 text-left transition hover:text-accent disabled:cursor-not-allowed disabled:opacity-50"
+                className="flex w-full cursor-pointer items-center gap-2 py-1.5 text-left transition hover:bg-sunken/60 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                <span className="w-4 shrink-0 text-center text-xs text-fg-muted">
+                <span className="w-4 shrink-0 text-center text-meta text-fg-faint">
                   {n.status === "done" ? "✓" : i + 1}
                 </span>
-                <span className="min-w-0 flex-1 truncate text-xs text-fg">
+                <span className="min-w-0 flex-1 truncate text-sub text-fg">
                   {n.title}
                 </span>
-                <span className="shrink-0 text-xs text-fg-muted">
+                <span className="shrink-0 text-meta text-fg-faint">
                   {NODE_TYPE_LABEL[n.type]}
                 </span>
               </button>
@@ -275,20 +290,24 @@ function PlanBody({
         </ul>
       )}
       {subject.nodes.length > shown.length && (
-        <p className="mt-1 text-xs text-fg-muted">
+        <p className="m-0 mt-1.5 text-meta text-fg-faint">
           还有 {subject.nodes.length - shown.length} 个知识点，见学习库
         </p>
       )}
       {progress.current && (
-        <button
+        <ToneButton
+          variant="secondary"
+          size="sm"
+          className="mt-2 w-full"
           disabled={busy}
           onClick={() =>
             onAsk(`讲课件：${subject.name} / ${progress.current!.title}`)
           }
-          className="mt-2 w-full cursor-pointer rounded-control border border-line py-1.5 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
         >
-          开始学「{progress.current.title}」
-        </button>
+          <span className="min-w-0 truncate">
+            开始学「{progress.current.title}」
+          </span>
+        </ToneButton>
       )}
     </div>
   );
@@ -308,14 +327,15 @@ function LessonBody({
   if (!node.content.trim()) {
     return (
       <div className="flex items-center justify-between gap-2">
-        <p className="text-xs text-fg-muted">课件还没生成。</p>
-        <button
+        <p className="m-0 text-meta text-fg-muted">课件还没生成。</p>
+        <ToneButton
+          variant="secondary"
+          size="xs"
           disabled={busy}
           onClick={() => onAsk(`讲课件：${subject.name} / ${node.title}`)}
-          className="shrink-0 cursor-pointer rounded-control border border-line px-2 py-1 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
         >
           生成课件
-        </button>
+        </ToneButton>
       </div>
     );
   }
@@ -324,13 +344,15 @@ function LessonBody({
       <div className="chat-md text-sub leading-6">
         <FusionMarkdownLazy content={node.content} />
       </div>
-      <button
+      <ToneButton
+        variant="secondary"
+        size="xs"
+        className="mt-2.5"
         disabled={busy}
         onClick={() => onAsk(`练习：${subject.name} / ${node.title}`)}
-        className="mt-2.5 cursor-pointer rounded-control border border-line px-2.5 py-1 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
       >
         出题练习
-      </button>
+      </ToneButton>
     </div>
   );
 }
@@ -353,18 +375,23 @@ function PracticeBody({
   if (!cards.length) {
     return (
       <div className="flex items-center justify-between gap-2">
-        <p className="text-xs text-fg-muted">这个知识点还没有练习卡。</p>
-        <button
+        <p className="m-0 text-meta text-fg-muted">
+          这个知识点还没有练习卡。
+        </p>
+        <ToneButton
+          variant="secondary"
+          size="xs"
           disabled={busy}
           onClick={() => onAsk(`练习：${subject.name} / ${node.title}`)}
-          className="shrink-0 cursor-pointer rounded-control border border-line px-2 py-1 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
         >
           出 3 道题
-        </button>
+        </ToneButton>
       </div>
     );
   }
-  return <ReviewSession key={`${node.id}-${cards.length}`} cards={cards} />;
+  return (
+    <ReviewSession key={`${node.id}-${cards.length}`} cards={cards} embedded />
+  );
 }
 
 function ReviewBody({
@@ -378,9 +405,7 @@ function ReviewBody({
 }) {
   const due = useMemo(() => dueCards(subject?.id), [subject?.id]);
   const nextDue = useMemo(() => {
-    const all = subject
-      ? cardsForSubject(subject.id)
-      : loadCards();
+    const all = subject ? cardsForSubject(subject.id) : loadCards();
     const future = all
       .map((c) => c.due)
       .filter((t) => t > Date.now())
@@ -389,27 +414,42 @@ function ReviewBody({
   }, [subject?.id]);
 
   if (due.length) {
-    return <ReviewSession key={`${subject?.id || "all"}-${due.length}`} cards={due} />;
+    return (
+      <ReviewSession
+        key={`${subject?.id || "all"}-${due.length}`}
+        cards={due}
+        embedded
+      />
+    );
   }
   const progress = subject ? subjectProgress(subject) : undefined;
   return (
-    <div className="flex items-center justify-between gap-2">
-      <p className="text-xs text-fg-muted">
-        今天没有到期卡片
-        {nextDue ? `，下一张 ${untilText(nextDue)}` : "。"}
-      </p>
-      {progress?.current && (
-        <button
-          disabled={busy}
-          onClick={() =>
-            onAsk(`讲课件：${subject!.name} / ${progress.current!.title}`)
-          }
-          className="shrink-0 cursor-pointer rounded-control border border-line px-2 py-1 text-xs text-fg-muted transition hover:bg-sunken hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          继续学
-        </button>
-      )}
-    </div>
+    <ToneEmptyState
+      compact
+      title="今天没有到期卡片"
+      description={
+        nextDue
+          ? `下一张在 ${untilText(nextDue)}，可以先把当前章节学完。`
+          : "复习队列是空的，先去对话里学一会儿。"
+      }
+      actions={
+        progress?.current ? (
+          <ToneButton
+            variant="secondary"
+            size="sm"
+            className="max-w-full"
+            disabled={busy}
+            onClick={() =>
+              onAsk(`讲课件：${subject!.name} / ${progress.current!.title}`)
+            }
+          >
+            <span className="min-w-0 truncate">
+              继续学「{progress.current.title}」
+            </span>
+          </ToneButton>
+        ) : undefined
+      }
+    />
   );
 }
 
@@ -449,57 +489,60 @@ export const StudyChatCard = memo(function StudyChatCard({
     if (!subject) return "继续学习";
     if (card.kind === "review") return "今天要复习什么";
     if (!node) return `继续学：${subject.name}`;
-    if (card.kind === "draft") return `整理复习卡：${subject.name} / ${node.title}`;
+    if (card.kind === "draft")
+      return `整理复习卡：${subject.name} / ${node.title}`;
     return card.kind === "practice"
       ? `练习：${subject.name} / ${node.title}`
       : `讲课件：${subject.name} / ${node.title}`;
   })();
 
   return (
-    <section className="mt-2.5 overflow-hidden rounded-card border border-line bg-surface">
-      <header className="flex items-center gap-2 border-b border-line/70 px-3 py-1.5">
-        <span className="shrink-0 text-xs text-fg-muted">
+    <ToneCard variant="subtle" className="mt-2.5">
+      <div className="flex items-center gap-2 border-b border-line/60 px-3 py-2">
+        <ToneBadge tone={card.error ? "destructive" : "neutral"}>
           {KIND_LABEL[card.kind]}
-        </span>
-        <span className="min-w-0 flex-1 truncate text-xs font-medium text-fg">
+        </ToneBadge>
+        <span className="min-w-0 flex-1 truncate text-sub font-medium text-fg">
           {title}
         </span>
-        <button
+        <ToneButton
+          variant="link"
+          size="xs"
           onClick={() => onOpen(subject?.id)}
-          className="shrink-0 cursor-pointer text-xs text-fg-muted underline-offset-2 transition hover:text-fg hover:underline"
           title="打开学习库（后台数据）"
         >
           学习库
-        </button>
-      </header>
+        </ToneButton>
+      </div>
 
       <div className="px-3 py-2.5">
         {card.pending ? (
-          <p className="animate-pulse text-xs text-fg-muted">
+          <p className="m-0 animate-pulse text-meta text-fg-faint">
             {PENDING_TEXT[card.kind]}
           </p>
         ) : card.error ? (
           <div className="flex items-center justify-between gap-2">
-            <p className="min-w-0 flex-1 truncate text-xs text-danger">
+            <p className="m-0 min-w-0 flex-1 truncate text-meta text-danger">
               {card.error}
             </p>
-            <button
+            <ToneButton
+              variant="link"
+              size="xs"
               disabled={busy}
               onClick={() => onAsk(askText)}
-              className="shrink-0 cursor-pointer text-xs text-fg-muted underline underline-offset-2 transition hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
             >
               重试
-            </button>
+            </ToneButton>
           </div>
         ) : card.kind === "review" ? (
           <ReviewBody subject={subject} busy={busy} onAsk={onAsk} />
         ) : !subject ? (
-          <p className="text-xs text-fg-muted">
+          <p className="m-0 text-meta text-fg-muted">
             这张卡片对应的内容已从学习库删除。
           </p>
         ) : card.kind === "draft" ? (
           !node || !card.draft?.length ? (
-            <p className="text-xs text-fg-muted">
+            <p className="m-0 text-meta text-fg-muted">
               没有可保存的草稿（可能已保存或知识点已被删除）。
             </p>
           ) : (
@@ -529,11 +572,11 @@ export const StudyChatCard = memo(function StudyChatCard({
             onAsk={onAsk}
           />
         ) : (
-          <p className="text-xs text-fg-muted">
+          <p className="m-0 text-meta text-fg-muted">
             这个知识点已不在科目里，打开学习库查看最新内容。
           </p>
         )}
       </div>
-    </section>
+    </ToneCard>
   );
 });

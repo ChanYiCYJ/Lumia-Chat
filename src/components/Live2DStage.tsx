@@ -66,15 +66,15 @@ function LoreDetail() {
     return (
       <div className="px-3 py-3">
         <div className="flex items-center gap-1.5 pb-1.5">
-          <span className="text-xs font-semibold text-gray-400">
+          <span className="text-xs font-semibold text-fg-faint">
             角色设定
           </span>
         </div>
-        <div className="rounded-xl border border-dashed border-gray-200 p-4 text-center dark:border-gray-700">
-          <p className="text-xs font-medium text-gray-500 dark:text-gray-300">
+ <div className="rounded-card border border-dashed border-line p-4 text-center -strong">
+          <p className="text-xs font-medium text-fg-muted">
             暂无「{name}」的角色设定档案
           </p>
-          <p className="mt-1 text-xs text-gray-400">
+          <p className="mt-1 text-xs text-fg-faint">
             首次会结合网络搜索与深度思考，自动生成完整的世界观与人物资料
           </p>
         </div>
@@ -96,7 +96,7 @@ function LoreDetail() {
     <div className="px-3 py-3">
       <div className="flex items-center gap-1.5 pb-1.5">
         <svg
-          className="h-3.5 w-3.5 text-gray-400"
+          className="h-3.5 w-3.5 text-fg-faint"
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"
@@ -108,10 +108,10 @@ function LoreDetail() {
             d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
           />
         </svg>
-        <span className="text-xs font-semibold text-gray-400">
+        <span className="text-xs font-semibold text-fg-faint">
           角色设定
         </span>
-        <span className="ml-auto truncate text-xs text-gray-400">
+        <span className="ml-auto truncate text-xs text-fg-faint">
           {name}
         </span>
       </div>
@@ -119,10 +119,10 @@ function LoreDetail() {
         {rows.map(([label, text]) => (
           <div
             key={label}
-            className="rounded-lg bg-gray-50/60 px-2.5 py-2 dark:bg-gray-800/40"
+            className="rounded-lg bg-sunken px-2.5 py-2"
           >
-            <p className="text-xs font-semibold text-gray-400">{label}</p>
-            <p className="mt-0.5 whitespace-pre-wrap text-xs leading-relaxed text-gray-700 dark:text-gray-300">
+            <p className="text-xs font-semibold text-fg-faint">{label}</p>
+            <p className="mt-0.5 whitespace-pre-wrap text-xs leading-relaxed text-fg">
               {text}
             </p>
           </div>
@@ -233,7 +233,7 @@ export function Live2DStage({
     return (
       <div className="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
         <svg
-          className="h-10 w-10 text-gray-200 dark:text-gray-600"
+          className="h-10 w-10 text-fg-faint"
           viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"
@@ -250,12 +250,12 @@ export function Live2DStage({
             d="M9 10h.01M15 10h.01M9 14.5c.9.8 2.2 1.3 3 1.3s2.1-.5 3-1.3"
           />
         </svg>
-        <p className="text-sm text-gray-400 dark:text-gray-500">
+        <p className="text-sm text-fg-faint">
           Live2D 未开启
         </p>
-        <p className="text-xs leading-relaxed text-gray-300 dark:text-gray-600">
+        <p className="text-xs leading-relaxed text-fg-faint">
           在对话页按{" "}
-          <span className="rounded bg-gray-100 px-1.5 py-0.5 font-mono text-gray-500 dark:bg-gray-800 dark:text-gray-400">
+ <span className="rounded bg-sunken px-1.5 py-0.5 font-mono text-fg-muted ">
             /
           </span>{" "}
           弹窗开启 Live2D 后，AI 会以虚拟形象与你互动
@@ -293,7 +293,7 @@ export function Live2DStage({
           />
         )}
         {core.status === "error" && (
-          <div className="absolute inset-0 z-[var(--z-content)] flex flex-col bg-gradient-to-b from-surface via-sunken to-sunken">
+          <div className="absolute inset-0 z-[var(--z-content)] flex flex-col bg-surface">
             {safePoster(core.poster) ? (
               <>
                 <img
@@ -304,13 +304,13 @@ export function Live2DStage({
                   className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain opacity-70"
                 />
                 <div className="absolute inset-x-0 bottom-3 flex justify-center px-3">
-                  <span className="inline-flex max-w-full items-center gap-2 rounded-full border border-line bg-surface/95 px-3 py-1.5 text-xs text-fg-muted shadow-soft backdrop-blur">
+                  <span className="inline-flex max-w-full items-center gap-2 rounded-pill border border-line bg-surface px-3 py-1.5 text-xs text-fg-muted shadow-[var(--tone-shadow-xs)]">
                     <span className="truncate" title={core.error}>
                       {core.error || "角色加载失败"}
                     </span>
                     <button
                       onClick={retry}
-                      className="shrink-0 rounded-full border border-border-control px-2 py-0.5 text-xs text-fg transition hover:bg-sunken"
+                      className="shrink-0 rounded-[6px] bg-brand px-2 py-0.5 text-xs font-medium text-on-brand transition hover:bg-[var(--tone-primary-hover)]"
                     >
                       重试
                     </button>
@@ -339,7 +339,7 @@ export function Live2DStage({
           <div className="absolute inset-x-0 bottom-6 z-[var(--z-dropdown)] flex flex-col items-center px-3">
             <button
               onClick={() => setPanelOpen(true)}
-              className="group flex max-w-full animate-[kfade_0.3s_ease-out] items-center gap-1.5 rounded-full border border-line bg-surface/95 px-3 py-2 text-sub text-fg-muted shadow-soft backdrop-blur transition hover:border-line-strong hover:text-fg active:scale-[0.98]"
+              className="group flex max-w-full animate-[kfade_0.3s_ease-out] items-center gap-1.5 rounded-pill border border-line bg-surface px-3 py-2 text-sub text-fg-muted shadow-[var(--tone-shadow-xs)] transition hover:border-line-strong hover:bg-[var(--tone-bg-hover)] hover:text-fg active:scale-[0.98]"
               title="换角色 / 角色资料"
             >
               <svg
@@ -356,7 +356,7 @@ export function Live2DStage({
                 />
               </svg>
               {isAuto && (
-                <span className="shrink-0 rounded-full bg-accent-soft px-1.5 py-0.5 text-meta leading-none text-accent">
+                <span className="shrink-0 rounded-[6px] bg-[var(--tone-bg-muted)] px-1.5 py-0.5 text-meta leading-none text-fg-muted">
                   自动
                 </span>
               )}

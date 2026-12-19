@@ -7,6 +7,9 @@
  *   - 行中间 或 跨级行上 → 变为该页的子页（改父，Notion 侧「重建+删旧」）
  *   - 拖到树顶部条 → 移到顶层
  * - 纯展示 + 回调；数据与同步由 AgentPanel / kbStore 负责
+ *
+ * 视觉：Tone 列表行（ToneListRow）+ 图标按钮；层级只用 padding-left 递增，
+ * 行与行之间是细分隔线，不给节点画卡片。
  */
 import { useMemo, useState, useEffect, useRef } from "react";
 import { type DragEvent, type KeyboardEvent, type ReactNode } from "react";
@@ -16,6 +19,7 @@ import {
   kbEntrySort,
   type KbEntryRecord,
 } from "../lib/kb";
+import { ToneButton, ToneEmptyState, ToneInput, ToneListRow, cx } from "./tone";
 
 export type KbPageTreeRow = ReturnType<typeof buildKbTreeRows>[number];
 
@@ -47,6 +51,9 @@ export interface KbPageTreeProps {
   /** 自定义空态（可选，默认内置） */
   empty?: ReactNode;
 }
+
+/** 层级缩进：4px 基准递增，不用固定宽度容器 */
+const INDENT_STEP = 16;
 
 export function KbPageTree({
   entries,
@@ -93,7 +100,7 @@ export function KbPageTree({
     if (!menuId) return;
     const h = (e: globalThis.MouseEvent) => {
       const el = e.target as HTMLElement | null;
-      if (!el || !el.closest(".kimo-kb-tree-menu")) setMenuId(null);
+      if (!el || !el.closest(".kimo-kb-row-menu")) setMenuId(null);
     };
     document.addEventListener("mousedown", h);
     return () => document.removeEventListener("mousedown", h);
@@ -214,18 +221,21 @@ export function KbPageTree({
 
   return (
     <div
-      className="kimo-kb-tree"
+      className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-1 pb-2"
       onDragOver={(e) => {
         if (dragId) e.preventDefault();
       }}
     >
       {/* 顶部拖放条：拖到此处 = 移到顶层 */}
       <div
-        className={
-          "kimo-kb-tree-top" +
-          (dropTarget?.type === "root" ? " active" : "") +
-          (dragId ? " dragging" : "")
-        }
+        className={cx(
+          "mx-1 mb-1 rounded-sm text-center text-meta transition-all duration-[var(--dur-quick)]",
+          dropTarget?.type === "root"
+            ? "h-6 bg-accent-soft leading-6 text-accent outline-1 outline-dashed outline-accent"
+            : dragId
+              ? "h-4 leading-4 text-fg-muted"
+              : "h-4 leading-4 text-transparent",
+        )}
         onDragOver={(e) => {
           if (!dragId) return;
           e.preventDefault();
@@ -238,39 +248,68 @@ export function KbPageTree({
       </div>
 
       {rows.length === 0 ? (
-        <div className="kimo-kb-tree-empty">
-          {empty ||
-            (entries.length === 0
-              ? "暂无页面，点击「＋ 新建页面」开始"
-              : "没有可显示的页面")}
-        </div>
+        empty ? (
+          <div className="px-3 py-8 text-center text-sub text-fg-muted">
+            {empty}
+          </div>
+        ) : (
+          <ToneEmptyState
+            compact
+            title={entries.length === 0 ? "还没有页面" : "没有可显示的页面"}
+            description={
+              entries.length === 0
+                ? "点击下方「新建页面」开始，或用 Markdown 导入既有笔记。"
+                : undefined
+            }
+          />
+        )
       ) : (
         rows.map((row) => {
           const drop = isDrop(row);
           const dropPos =
             drop && dropTarget!.type === "row" ? dropTarget!.pos : null;
           const isMoving = movingId === row.entry.id;
+          const selected = activeId === row.entry.id;
+          const menuOpen = menuId === row.entry.id;
           return (
-            <div
+            <ToneListRow
               key={row.entry.id}
-              className={
-                "kimo-kb-tree-row" +
-                (activeId === row.entry.id ? " active" : "") +
-                (drop ? " drop-" + dropPos : "") +
-                (isMoving ? " moving" : "")
-              }
-              style={{ paddingLeft: 8 + row.depth * 14 }}
+              selected={selected}
+              aria-current={selected ? "page" : undefined}
+              className={cx(
+                "group relative min-h-9 gap-1 border-b border-line/60 last:border-b-0",
+                "transition-colors duration-[var(--dur-quick)]",
+                !selected && "hover:bg-[var(--tone-bg-hover)]",
+                dropPos === "before" &&
+                  "shadow-[inset_0_2px_0_0_var(--color-brand)]",
+                dropPos === "after" &&
+                  "shadow-[inset_0_-2px_0_0_var(--color-brand)]",
+                dropPos === "child" && "outline-1 outline-dashed outline-brand",
+                isMoving && "opacity-60",
+              )}
+              style={{
+                paddingLeft: 4 + row.depth * INDENT_STEP,
+                paddingRight: 4,
+                paddingTop: 2,
+                paddingBottom: 2,
+              }}
               onDragOver={(e) => handleRowDragOver(e, row)}
               onDragLeave={handleRowDragLeave}
               onDrop={(e) => handleRowDrop(e, row)}
+              onClick={() => {
+                if (menuId) setMenuId(null);
+                onOpen(row.entry);
+              }}
             >
-              {/* 拖拽抓柄（仅此可拖，避免点击误拖） */}
+              {/* 拖拽抓柄（仅此可拖，避免点击误拖；悬停/聚焦可见） */}
               <span
-                className="kimo-kb-tree-grip"
+                className="grid h-6 w-4 shrink-0 cursor-grab place-items-center rounded-sm text-fg-faint opacity-0 transition-opacity duration-[var(--dur-quick)] group-hover:opacity-100 group-focus-within:opacity-100 active:cursor-grabbing"
                 draggable
                 onDragStart={(e) => handleDragStart(e, row.entry)}
                 onDragEnd={handleDragEnd}
+                onClick={(e) => e.stopPropagation()}
                 title="拖拽移动"
+                aria-hidden="true"
               >
                 <svg
                   className="h-3 w-3"
@@ -286,23 +325,29 @@ export function KbPageTree({
                 </svg>
               </span>
 
-              {/* 折叠箭头 */}
+              {/* 折叠箭头：Tone 图标按钮，无子页时用等宽占位保持对齐 */}
               {row.hasChildren ? (
-                <button
-                  className="kimo-kb-tree-chev"
+                <ToneButton
+                  variant="ghost"
+                  size="icon-sm"
+                  className="shrink-0"
+                  title={
+                    collapsed?.has(row.entry.id) ? "展开子页面" : "收起子页面"
+                  }
+                  aria-label={
+                    collapsed?.has(row.entry.id) ? "展开子页面" : "收起子页面"
+                  }
+                  aria-expanded={!collapsed?.has(row.entry.id)}
                   onClick={(e) => {
                     e.stopPropagation();
                     onToggleCollapse?.(row.entry.id);
                   }}
-                  title={
-                    collapsed?.has(row.entry.id) ? "展开子页面" : "收起子页面"
-                  }
                 >
                   <svg
-                    className={
-                      "h-3 w-3 transition-transform " +
-                      (collapsed?.has(row.entry.id) ? "" : "rotate-90")
-                    }
+                    className={cx(
+                      "h-3.5 w-3.5 transition-transform",
+                      collapsed?.has(row.entry.id) ? "" : "rotate-90",
+                    )}
                     viewBox="0 0 24 24"
                     fill="none"
                     stroke="currentColor"
@@ -314,24 +359,34 @@ export function KbPageTree({
                       d="M9 5l7 7-7 7"
                     />
                   </svg>
-                </button>
+                </ToneButton>
               ) : (
-                <span className="kimo-kb-tree-chev" />
+                <span className="h-8 w-8 shrink-0" aria-hidden="true" />
               )}
 
               {renamingId === row.entry.id ? (
-                <input
-                  autoFocus
-                  value={renameDraft}
-                  onChange={(e) => setRenameDraft(e.target.value)}
-                  onKeyDown={onRenameKey}
-                  onBlur={commitRename}
-                  className="kimo-kb-tree-rename"
-                />
+                <div
+                  className="min-w-0 flex-1"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <ToneInput
+                    autoFocus
+                    size="sm"
+                    value={renameDraft}
+                    onChange={(e) => setRenameDraft(e.target.value)}
+                    onKeyDown={onRenameKey}
+                    onBlur={commitRename}
+                    aria-label="重命名页面"
+                  />
+                </div>
               ) : (
-                <span
-                  className="kimo-kb-tree-name"
-                  onClick={() => onOpen(row.entry)}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpen(row.entry);
+                  }}
+                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
                   title={
                     row.entry.titleLocked
                       ? `${row.entry.name}（手动重命名）`
@@ -339,7 +394,7 @@ export function KbPageTree({
                   }
                 >
                   <svg
-                    className="h-3.5 w-3.5 shrink-0"
+                    className="h-3.5 w-3.5 shrink-0 text-fg-faint"
                     viewBox="0 0 24 24"
                     fill="none"
                     stroke="currentColor"
@@ -351,23 +406,35 @@ export function KbPageTree({
                       d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z"
                     />
                   </svg>
-                  <span className="min-w-0 truncate">{row.entry.name}</span>
+                  <span className="min-w-0 truncate text-sub text-fg">
+                    {row.entry.name}
+                  </span>
                   {isMoving && (
-                    <span className="kimo-kb-tree-moving">移动中…</span>
+                    <span className="shrink-0 text-meta text-fg-faint">
+                      移动中…
+                    </span>
                   )}
-                </span>
+                </button>
               )}
 
-              {/* 行尾操作：单个 ⋯（新建子页/重命名/删除都在菜单里，减少行内按钮拥挤） */}
-              <span className="kimo-kb-tree-actions">
-                <button
-                  className="kimo-kb-tree-act"
+              {/* 行尾操作：桌面 hover / 键盘聚焦才浮现，窄屏常驻（无 hover） */}
+              <span
+                className={cx(
+                  "flex shrink-0 items-center gap-0.5 transition-opacity duration-[var(--dur-quick)]",
+                  menuOpen
+                    ? "opacity-100"
+                    : "opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100",
+                )}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <ToneButton
+                  variant="ghost"
+                  size="icon-sm"
                   title="更多操作"
                   aria-label="更多操作"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setMenuId(menuId === row.entry.id ? null : row.entry.id);
-                  }}
+                  aria-haspopup="menu"
+                  aria-expanded={menuOpen}
+                  onClick={() => setMenuId(menuOpen ? null : row.entry.id)}
                 >
                   <svg
                     className="h-3.5 w-3.5"
@@ -378,13 +445,45 @@ export function KbPageTree({
                     <circle cx="12" cy="12" r="1.6" />
                     <circle cx="19" cy="12" r="1.6" />
                   </svg>
-                </button>
+                </ToneButton>
+                <ToneButton
+                  variant="ghost"
+                  size="icon-sm"
+                  title="删除页面"
+                  aria-label={`删除「${row.entry.name}」`}
+                  onClick={() => {
+                    setMenuId(null);
+                    onDelete(row.entry);
+                  }}
+                >
+                  <svg
+                    className="h-3.5 w-3.5 text-danger"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M4 7h16M9 7V5.5A1.5 1.5 0 0110.5 4h3A1.5 1.5 0 0115 5.5V7m-8 0l.7 11.2A2 2 0 009.7 20h4.6a2 2 0 002-1.8L17 7"
+                    />
+                  </svg>
+                </ToneButton>
               </span>
 
               {/* ⋯ 菜单 */}
-              {menuId === row.entry.id && (
-                <div className="kimo-kb-tree-menu">
+              {menuOpen && (
+                <div
+                  role="menu"
+                  aria-label="页面操作"
+                  className="kimo-kb-row-menu absolute right-1 top-full z-[var(--z-dropdown)] mt-0.5 flex w-40 animate-[kpop_var(--dur-quick)_var(--ease-soft)] flex-col rounded-md border border-line bg-surface-raised p-1 shadow-float"
+                  onClick={(e) => e.stopPropagation()}
+                >
                   <button
+                    type="button"
+                    role="menuitem"
+                    className="w-full cursor-pointer rounded-sm px-2 py-1.5 text-left text-sub text-fg-muted transition-colors hover:bg-[var(--tone-bg-hover)] hover:text-fg"
                     onClick={() => {
                       setMenuId(null);
                       onNewChild(row.entry);
@@ -392,9 +491,19 @@ export function KbPageTree({
                   >
                     新建子页面
                   </button>
-                  <button onClick={() => startRename(row.entry)}>重命名</button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="w-full cursor-pointer rounded-sm px-2 py-1.5 text-left text-sub text-fg-muted transition-colors hover:bg-[var(--tone-bg-hover)] hover:text-fg"
+                    onClick={() => startRename(row.entry)}
+                  >
+                    重命名
+                  </button>
                   {row.entry.titleLocked && (
                     <button
+                      type="button"
+                      role="menuitem"
+                      className="w-full cursor-pointer rounded-sm px-2 py-1.5 text-left text-sub text-fg-muted transition-colors hover:bg-[var(--tone-bg-hover)] hover:text-fg"
                       onClick={() => {
                         onRestoreAutoTitle?.(row.entry.id);
                         setMenuId(null);
@@ -404,7 +513,9 @@ export function KbPageTree({
                     </button>
                   )}
                   <button
-                    className="danger"
+                    type="button"
+                    role="menuitem"
+                    className="w-full cursor-pointer rounded-sm px-2 py-1.5 text-left text-sub text-danger transition-colors hover:bg-[var(--tone-bg-hover)]"
                     onClick={() => {
                       setMenuId(null);
                       onDelete(row.entry);
@@ -414,7 +525,7 @@ export function KbPageTree({
                   </button>
                 </div>
               )}
-            </div>
+            </ToneListRow>
           );
         })
       )}

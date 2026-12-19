@@ -1,9 +1,10 @@
-import { createPortal } from "react-dom";
 import type { ReactNode } from "react";
+import { ToneButton, ToneDialog } from "./tone";
 
 /**
- * 友好确认弹窗（数据操作保护）：替代 window.confirm，带标题/说明/危险样式。
- * 复用 DataModal 弹窗视觉（createPortal + backdrop + 圆角面板 + 确认/取消）。
+ * 友好确认弹窗（数据操作保护）：替代 window.confirm。
+ * 视觉层切到 Tone UI 官方 Dialog（.tone-dialog-content + 底衬 + 底部操作区），
+ * 桌面居中、窄屏自适应，危险操作使用 destructive 变体。
  */
 export function ConfirmDialog({
   open,
@@ -26,40 +27,28 @@ export function ConfirmDialog({
   onCancel: () => void;
   children?: ReactNode;
 }) {
-  if (!open) return null;
-  return createPortal(
-    <div className="fixed inset-0 z-[var(--z-modal)] flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/25 backdrop-blur-[1px] scrim-in" onClick={onCancel} />
-      <div className="modal-in relative w-full max-w-sm overflow-hidden rounded-sheet border border-line bg-surface shadow-float">
-        <div className="p-5">
-          <h3 className="text-base font-semibold text-fg">{title}</h3>
-          {message && (
-            <p className="mt-1.5 text-xs leading-relaxed text-fg-muted">
-              {message}
-            </p>
-          )}
-          {children}
-        </div>
-        <div className="flex items-center gap-2 border-t border-line px-4 py-3">
-          <button
-            onClick={onCancel}
-            className="flex-1 cursor-pointer rounded-control border border-line px-3 py-2 text-sm text-fg-muted transition hover:bg-sunken hover:text-fg"
-          >
+  return (
+    <ToneDialog
+      open={open}
+      onClose={onCancel}
+      title={title}
+      description={message}
+      width="26rem"
+      footer={
+        <>
+          <ToneButton variant="ghost" onClick={onCancel}>
             {cancelText}
-          </button>
-          <button
+          </ToneButton>
+          <ToneButton
+            variant={danger ? "destructive" : "primary"}
             onClick={onConfirm}
-            className={`flex-1 cursor-pointer rounded-control px-3 py-2 text-sm font-medium transition ${
-              danger
-                ? "bg-danger text-white hover:opacity-90"
-                : "border border-line-strong bg-surface text-fg hover:bg-sunken"
-            }`}
           >
             {confirmText}
-          </button>
-        </div>
-      </div>
-    </div>,
-    document.body,
+          </ToneButton>
+        </>
+      }
+    >
+      {children}
+    </ToneDialog>
   );
 }

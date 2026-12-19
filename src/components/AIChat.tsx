@@ -56,6 +56,12 @@ import {
 } from "../lib/FusionMarkdownLazy";
 import { ConfirmDialog } from "./ConfirmDialog";
 import {
+  ToneButton,
+  ToneEmptyState,
+  ToneInput,
+  ToneSegmented,
+} from "./tone";
+import {
   isNotionQuery,
   isPersonalKnowledgeQuery,
   fetchNotionContext,
@@ -149,6 +155,15 @@ const MemoAgentPanel = memo(LazyAgentPanel);
 const LazyStudyWorkspace = lazy(() =>
   import("./StudyWorkspace").then((m) => ({ default: m.StudyWorkspace })),
 );
+// 统一工作区与「会话导图」浮层：按需加载（进入工作区才下载）
+const LazyWorkspaceView = lazy(() =>
+  import("./workspace/WorkspaceView").then((m) => ({ default: m.WorkspaceView })),
+);
+const LazySessionMindmapDock = lazy(() =>
+  import("./workspace/SessionMindmapDock").then((m) => ({
+    default: m.SessionMindmapDock,
+  })),
+);
 import {
   clearSessionArtifacts,
   formatArtifactsBrief,
@@ -160,6 +175,10 @@ import {
   type ArtifactKind,
   type BrowseArtifactInput,
 } from "../lib/artifacts";
+// 会话导图：数据/合并/持久化在 lib/workspace（与 main 分支完全一致），这里只做会话生命周期接线
+import { syncTurnToMindmap } from "../lib/workspace/mindmapSync";
+import { removeMindMap } from "../lib/workspace/mindmap";
+import type { WorkspaceItem } from "../lib/workspace/types";
 // Agent 运行时（pi-agent-core / 插件 / checkpoint / 标签桥）改为按需加载：
 // 空会话与纯文本对话都不下载，首次发送或原生工具通道启用时才加载。
 // 类型只在编译期存在（verbatimModuleSyntax 下必须用 import type），不产生运行时依赖。
@@ -384,9 +403,9 @@ const LoreLoadingCard = memo(function LoreLoadingCard({
 }) {
   return (
     <div className="mb-3 flex items-center gap-3 rounded-card border border-line bg-surface p-3.5">
-      <span className="grid h-9 w-9 shrink-0 place-content-center rounded-full bg-gray-100 dark:bg-gray-700">
+      <span className="grid h-9 w-9 shrink-0 place-content-center rounded-full bg-sunken">
         <svg
-          className="h-4 w-4 animate-spin text-gray-500 dark:text-gray-400"
+          className="h-4 w-4 animate-spin text-fg-muted"
           viewBox="0 0 24 24"
           fill="none"
         >
@@ -406,7 +425,7 @@ const LoreLoadingCard = memo(function LoreLoadingCard({
         </svg>
       </span>
       <div className="min-w-0">
-        <p className="text-sm font-medium text-gray-700 dark:text-gray-200">
+        <p className="text-sm font-medium text-fg">
           正在为「{modelName}」深度整理角色设定…
         </p>
         <p className="mt-0.5 text-xs leading-relaxed text-fg-faint">
@@ -613,6 +632,7 @@ const MessageItem = memo(function MessageItem({
   );
   return (
     <div
+      data-message-id={m.id || undefined}
       className={`group flex chat-message-enter gap-3 ${
         bubble ? "py-2" : "py-4 sm:py-5"
       } ${m.role === "user" ? "justify-end" : ""}`}
@@ -627,10 +647,10 @@ const MessageItem = memo(function MessageItem({
       <div
         className={`min-w-0 ${
           m.role === "user"
-            ? `max-w-[85%] break-words rounded-[20px] rounded-br-md bg-accent-soft px-4 py-2.5 leading-[1.75] text-fg sm:max-w-[68%] ${fontSizeCls}`
+            ? `max-w-[85%] break-words rounded-[16px] rounded-br-[6px] bg-[var(--tone-bg-bubble)] px-4 py-2.5 leading-[1.75] text-fg sm:max-w-[68%] ${fontSizeCls}`
             : `min-w-0 max-w-[72ch] flex-1 break-words leading-[1.75] text-fg ${fontSizeCls} ${
                 bubble
-                  ? "rounded-[18px] rounded-tl-md border border-line/60 bg-surface px-4 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
+                  ? "rounded-[16px] rounded-tl-[6px] border border-line bg-surface px-4 py-3 shadow-[var(--tone-shadow-xs)]"
                   : ""
               }`
         }`}
@@ -665,7 +685,7 @@ const MessageItem = memo(function MessageItem({
                 {m.attachments.map((a) => (
                   <span
                     key={a.id}
-                    className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-2 py-1 text-xs font-medium text-blue-700 dark:border-blue-800 dark:bg-blue-900/30 dark:text-blue-300"
+ className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-line bg-sunken px-2 py-1 text-xs font-medium text-fg "
                     title={a.content.slice(0, 200)}
                   >
                     <svg
@@ -782,7 +802,7 @@ const MessageItem = memo(function MessageItem({
                 <button
                   type="button"
                   onClick={onOpenSettings}
-                  className="inline-flex h-7 cursor-pointer items-center rounded-control border border-border-control bg-surface px-2.5 text-xs font-medium text-fg transition-colors duration-[var(--dur-quick)] hover:bg-sunken"
+                  className="inline-flex h-7 cursor-pointer items-center rounded-control border border-line-strong bg-surface px-2.5 text-xs font-medium text-fg transition-colors duration-[var(--dur-quick)] hover:bg-sunken"
                 >
                   打开设置
                 </button>
@@ -820,7 +840,7 @@ const MessageItem = memo(function MessageItem({
               onClick={() => {
                 navigator.clipboard.writeText(m.content).catch(() => {});
               }}
-              className="rounded-md p-1 text-gray-400 transition hover:text-gray-600 dark:hover:text-gray-300"
+              className="rounded-md p-1 text-fg-faint transition hover:text-fg-muted"
               title="复制回复"
             >
               <svg
@@ -844,7 +864,7 @@ const MessageItem = memo(function MessageItem({
                 );
                 onOpenAgent(urls?.[0]);
               }}
-              className="rounded-md p-1 text-gray-400 transition hover:text-blue-600 dark:hover:text-blue-400"
+              className="rounded-md p-1 text-fg-faint transition hover:text-fg"
               title="在 Agent 中打开"
             >
               <svg
@@ -862,13 +882,13 @@ const MessageItem = memo(function MessageItem({
               </svg>
             </button>
             {/* 满意度反馈 */}
-            <span className="mx-0.5 h-4 w-px bg-gray-200 dark:bg-gray-700" />
+            <span className="mx-0.5 h-4 w-px bg-sunken" />
             <button
               onClick={() => onFeedback(index, 1)}
               className={`rounded-md p-1 transition ${
                 feedbackRating === 1
-                  ? "text-gray-700 dark:text-gray-300"
-                  : "text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
+                  ? "text-fg"
+                  : "text-fg-faint hover:text-fg-muted"
               }`}
               title="满意"
             >
@@ -888,8 +908,8 @@ const MessageItem = memo(function MessageItem({
               onClick={() => onFeedback(index, -1)}
               className={`rounded-md p-1 transition ${
                 feedbackRating === -1
-                  ? "text-gray-700 dark:text-gray-300"
-                  : "text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
+                  ? "text-fg"
+                  : "text-fg-faint hover:text-fg-muted"
               }`}
               title="不满意"
             >
@@ -952,26 +972,52 @@ function EmptyStateFeatures({
   className?: string;
   onPick: (text: string) => void;
 }) {
+  // 空态只保留三个「真实可点」的入口：点击即发送，不做静态展示卡
+  const items = [
+    {
+      text: EMPTY_PROMPTS[0],
+      hint: "角色与形象",
+      d: "M12 3l1.9 4.6L18.5 9.5 13.9 11.4 12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z",
+    },
+    {
+      text: EMPTY_PROMPTS[1],
+      hint: "本地资料",
+      d: "M12 6.5A7.5 7.5 0 006 4.2v13.4A7.5 7.5 0 0112 19.8a7.5 7.5 0 016-2.2V4.2a7.5 7.5 0 00-6 2.3zm0 0v13.3",
+    },
+    {
+      text: EMPTY_PROMPTS[2],
+      hint: "站点文档",
+      d: "M7 4h7l4 4v12H7V4zm7 0v4h4",
+    },
+  ];
   return (
-    <div className={"flex w-full flex-wrap justify-center gap-2.5 " + className}>
-      {EMPTY_PROMPTS.map((s) => (
+    <div className={"grid w-full gap-2 sm:grid-cols-3 " + className}>
+      {items.map((it) => (
         <button
-          key={s}
-          onClick={() => onPick(s)}
-          className="group flex cursor-pointer items-center gap-2 rounded-pill border border-line bg-surface px-4 py-2.5 text-sub text-fg-muted shadow-soft transition duration-[var(--dur-quick)] ease-out hover:-translate-y-px hover:border-line-strong hover:text-fg active:translate-y-0 active:scale-[0.99]"
+          key={it.text}
+          type="button"
+          onClick={() => onPick(it.text)}
+          data-variant="subtle"
+          data-radius="md"
+          data-interactive="true"
+          className="tone-card tone-pressable tone-focus flex cursor-pointer flex-col items-start gap-1.5 p-3 text-left"
         >
-          <span>{s}</span>
-          <svg
-            className="h-3 w-3 shrink-0 text-fg-faint transition-transform duration-[var(--dur-quick)] group-hover:translate-x-0.5 group-hover:text-accent"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M5 12h14M13 6l6 6-6 6" />
-          </svg>
+          <span className="flex items-center gap-1.5 text-meta text-fg-faint">
+            <svg
+              className="h-3.5 w-3.5"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d={it.d} />
+            </svg>
+            {it.hint}
+          </span>
+          <span className="text-sub leading-snug text-fg">{it.text}</span>
         </button>
       ))}
     </div>
@@ -1015,7 +1061,7 @@ const SearchStatusLine = memo(function SearchStatusLine({
       <span className="shrink-0">{isSearch ? "搜索中…" : "生成中…"}</span>
       {activity?.label && (
         <>
-          <span className="text-gray-300 dark:text-gray-600">·</span>
+          <span className="text-fg-faint">·</span>
           <span className="min-w-0 truncate">
             {activity.label}
             {activity.detail ? ` ${activity.detail}` : ""}
@@ -1024,7 +1070,7 @@ const SearchStatusLine = memo(function SearchStatusLine({
       )}
       {!!count && count > 0 && (
         <>
-          <span className="text-gray-300 dark:text-gray-600">·</span>
+          <span className="text-fg-faint">·</span>
           <span className="shrink-0">{count} 条</span>
         </>
       )}
@@ -1754,9 +1800,9 @@ export function AIChat({
   /** 原生工具调用（pi-agent-core Agent 模式）：默认开启，不支持 tools 时自动回退 */
   const [agentNativeTools] = useState(() => loadAgentNativeTools());
   const [apiModalOpen, setApiModalOpen] = useState(false);
-  /** 主区域视图：chat=对话；kb/settings/study 为全屏独立页（保留侧边栏+顶栏） */
+  /** 主区域视图：chat=对话；workspace=统一工作区；kb/study/settings 为兼容旧入口的全屏页 */
   const [mainView, setMainView] = useState<
-    "chat" | "kb" | "settings" | "study"
+    "chat" | "workspace" | "kb" | "settings" | "study"
   >("chat");
   /** 学习库当前聚焦的科目（从对话卡片点「学习库」进入时定位） */
   const [studyFocusId, setStudyFocusId] = useState<string | undefined>();
@@ -3059,8 +3105,48 @@ export function AIChat({
         setKbAttachments([]);
       }
       clearSessionArtifacts(pageId, id);
+      // 会话导图按会话隔离：删会话同时删掉它的导图
+      removeMindMap(pageId, id);
     },
     [sessions, activeId, saveSessions, pageId],
+  );
+
+  /** 工作区条目 → 对应原文：资料进知识库页、学习进学习库、产物进产物面板（跨会话自动切换） */
+  const handleOpenWorkspaceItem = useCallback(
+    (item: WorkspaceItem) => {
+      if (item.kind === "material") {
+        const entry = loadKbEntries().find((e) => e.id === item.ref.id);
+        if (!entry) return;
+        setAgentKbOpen({
+          nonce: Date.now(),
+          entry: {
+            id: entry.id,
+            name: entry.name,
+            content: entry.content,
+            createdAt: entry.createdAt,
+          },
+        });
+        setKbPaneTab("kb");
+        setMainView("kb");
+        setAgentOpen(false);
+        return;
+      }
+      if (item.kind === "study") {
+        setStudyFocusId(item.ref.id);
+        setMainView("study");
+        setAgentOpen(false);
+        return;
+      }
+      const targetSession = item.ref.sessionId;
+      if (targetSession && targetSession !== activeId) {
+        selectSession(targetSession);
+      }
+      setAgentTab("artifacts");
+      setActiveArtifactId(item.ref.id);
+      setMainView("chat");
+      setAgentOpen(true);
+    },
+    [activeId, selectSession],
   );
 
   // 侧边栏会话拖拽排序（HTML5 DnD，桌面端）：拖动卡片重排，顺序随 sessions 持久化；重命名中禁止拖拽
@@ -4328,6 +4414,24 @@ export function AIChat({
             },
           ];
     });
+    // 会话导图：本轮成功收尾后按当前会话增量更新（中断/失败不写）。
+    // 全流程在 syncTurnToMindmap 内部 try/catch，任何异常只影响导图状态，不影响聊天回复。
+    if (!failed && !abortedRun && reply.trim()) {
+      try {
+        syncTurnToMindmap(pageId, {
+          sessionId: sessionIdAtSend,
+          sessionTitle:
+            sessionsRef.current.find((s) => s.id === sessionIdAtSend)?.title || "",
+          userText: t,
+          userMessageId,
+          assistantText: reply,
+          assistantMessageId,
+          turnId: assistantTurnId,
+        });
+      } catch {
+        /* 导图更新失败不影响对话 */
+      }
+    }
     // P1 Shadow：汇总本次运行的判定建议（只落 trace 与 DEV 日志，不改变行为）
     const shadowTrace = completeShadow(shadowPlan, {
       turns: shadowStats.turns,
@@ -5058,6 +5162,10 @@ export function AIChat({
   const goNav = useCallback((id: string) => {
     if (id === "chat") {
       setMainView("chat");
+    } else if (id === "workspace") {
+      setMainView("workspace");
+      setAgentOpen(false);
+      setAgentEditContent(undefined);
     } else if (id === "kb" || id === "settings" || id === "study") {
       setMainView(id);
       if (id === "kb") setKbPaneTab("kb");
@@ -5254,9 +5362,6 @@ export function AIChat({
     );
   }
 
-  const iconBtn =
-    "grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-control text-fg-muted transition duration-[var(--dur-quick)] ease-out hover:bg-sunken hover:text-fg active:bg-line/60";
-
   /** 在途生成属于哪个会话：send 的同步锁是唯一事实来源（不再单独维护 generatingId） */
   const generatingSessionId = sendLockRef.current?.sessionId ?? null;
   /** 当前会话是否在生成：切到别的会话后不把生成态错挂到当前会话上 */
@@ -5273,10 +5378,12 @@ export function AIChat({
       {/* 顶栏：菜单 / 品牌 / Agent 入口（无硬边框，随内容自然过渡） */}
       <div
         ref={headerRef}
-        className="relative z-[var(--z-sticky)] flex shrink-0 items-center gap-1 bg-surface/80 pb-2 pl-2 pr-2 pt-[max(0.5rem,env(safe-area-inset-top))] backdrop-blur-md transition-colors duration-[var(--dur-base)] sm:pl-3 sm:pr-3"
+        className="relative z-[var(--z-sticky)] flex min-h-[52px] shrink-0 items-center gap-1 border-b border-line bg-surface pb-2 pl-2 pr-2 pt-[max(0.5rem,env(safe-area-inset-top))] transition-colors duration-[var(--dur-base)] sm:pl-3 sm:pr-3"
       >
         {/* 左侧：历史按钮（桌面切换侧边栏收起/展开，移动端打开抽屉） */}
-        <button
+        <ToneButton
+          variant="ghost"
+          size="icon"
           onClick={() => {
             if (window.innerWidth >= 1024)
               setSidebarCollapsed((v) => {
@@ -5291,7 +5398,7 @@ export function AIChat({
               });
             else setSidebarOpen(true);
           }}
-          className={iconBtn}
+          className="relative"
           title="会话列表"
           aria-label="会话列表"
         >
@@ -5307,7 +5414,7 @@ export function AIChat({
               d="M4 7h16M4 12h16M4 17h10"
             />
           </svg>
-        </button>
+        </ToneButton>
 
         {center ? (
           <div className="flex min-w-0 flex-1 items-center gap-1.5">
@@ -5349,7 +5456,7 @@ export function AIChat({
                         onClick={() => setBotMenuOpen(false)}
                       />
                       <div
-                        className="fixed z-[var(--z-popover)] w-60 overflow-hidden rounded-card border border-line bg-surface py-1.5 shadow-float animate-[kpop_0.2s_var(--ease-soft)]"
+                        className="tone-menu-content fixed w-60 animate-[kpop_0.2s_var(--ease-soft)]"
                         style={{ left: botMenuPos.left, top: botMenuPos.top }}
                       >
                         {bots.map((b) => (
@@ -5359,14 +5466,15 @@ export function AIChat({
                               onSwitchBot?.(b.id);
                               setBotMenuOpen(false);
                             }}
-                            className={`flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition duration-[var(--dur-quick)] hover:bg-sunken ${b.id === pageId ? "font-medium text-fg" : "text-fg-muted"}`}
+                            className="tone-menu-item"
+                            aria-current={b.id === pageId ? "true" : undefined}
                           >
                             <BotAvatar src={b.config.avatar} name={b.name} />
                             <span className="min-w-0 flex-1 truncate">
                               {b.name}
                             </span>
                             {b.id === pageId && (
-                              <span className="text-xs text-gray-400">✓</span>
+                              <span className="text-xs text-fg-faint">✓</span>
                             )}
                           </button>
                         ))}
@@ -5399,7 +5507,7 @@ export function AIChat({
                               : Number(e.target.value),
                           )
                         }
-                        className="rounded-control border border-border-control bg-surface px-2 py-1 text-xs text-fg outline-none transition hover:border-fg-faint"
+                        className="tone-focus rounded-control border border-line-strong bg-surface px-2 py-1 text-xs text-fg transition hover:border-fg-faint"
                       >
                         <option value="">默认</option>
                         {allPrompts.map((p, i) => (
@@ -5414,7 +5522,10 @@ export function AIChat({
               </div>
             )}
             <div className="flex-1" />
-            <button
+            <ToneButton
+              variant="ghost"
+              size="icon"
+              aria-pressed={agentOpen}
               onClick={() => {
                 if (agentOpen) refreshKb();
                 setAgentOpen((v) => {
@@ -5436,7 +5547,7 @@ export function AIChat({
                   return !v;
                 });
               }}
-              className={`relative ${iconBtn} ${agentOpen ? "text-fg" : ""}`}
+              className={agentOpen ? "relative text-fg" : "relative"}
               title={agentOpen ? "关闭 Agent" : "Agent 工具箱"}
               aria-label={agentOpen ? "关闭 Agent" : "Agent 工具箱"}
             >
@@ -5485,7 +5596,7 @@ export function AIChat({
               )}
               {/* 移动端小提示：浏览/知识库/编辑器（仅对话页展示，避免箭头/气泡溢出到全屏子页上） */}
               {agentHint && mainView === "chat" && (
-                <span className="pointer-events-none absolute -bottom-9 right-0 z-[var(--z-dropdown)] whitespace-nowrap rounded-xl bg-fg px-3 py-1.5 text-xs font-medium text-bg shadow-lg animate-[kfade_0.3s_ease-out]">
+                <span className="pointer-events-none absolute -bottom-9 right-0 z-[var(--z-dropdown)] whitespace-nowrap rounded-control bg-fg px-3 py-1.5 text-xs font-medium text-bg shadow-lg animate-[kfade_0.3s_ease-out]">
                   浏览 · 知识库 · 编辑器
                   <span
                     className="absolute right-3 top-0 -translate-y-1/2 rotate-45 border-l border-t border-fg bg-fg"
@@ -5493,7 +5604,7 @@ export function AIChat({
                   />
                 </span>
               )}
-            </button>
+            </ToneButton>
             {canManage && (
               <button
                 onClick={onManage}
@@ -5507,7 +5618,7 @@ export function AIChat({
           <div className="flex min-w-0 flex-1 items-center gap-2">
             <AppLink
               to="/"
-              className="flex shrink-0 items-center gap-1 rounded-lg px-1.5 py-1 text-gray-500 transition hover:bg-gray-100 hover:text-gray-700 dark:hover:bg-gray-800"
+ className="flex shrink-0 items-center gap-1 rounded-lg px-1.5 py-1 text-fg-muted transition hover:bg-sunken hover:text-fg "
               title="返回首页"
             >
               <svg
@@ -5534,7 +5645,7 @@ export function AIChat({
             )}
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
-                <span className="truncate text-sm font-medium text-gray-900 dark:text-gray-100">
+                <span className="truncate text-sm font-medium text-fg">
                   {config.botName || "AI 助手"}
                 </span>
               </div>
@@ -5545,7 +5656,7 @@ export function AIChat({
 
       {/* 另一会话正在生成：明确提示并提供一键跳回，当前会话不误显示生成中 */}
       {generatingElsewhere && (
-        <div className="relative z-[var(--z-sticky)] mx-auto flex w-full max-w-3xl shrink-0 px-3 pb-1.5 sm:px-6">
+        <div className="relative z-[var(--z-sticky)] mx-auto flex w-full max-w-[46rem] shrink-0 px-3 pb-1.5 sm:px-6">
           <div className="flex min-w-0 flex-1 items-center gap-2 rounded-control bg-sunken/70 px-3 py-1.5 text-xs text-fg-muted">
             <span
               className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-accent"
@@ -5567,7 +5678,7 @@ export function AIChat({
       {/* 角色卡片：紧凑入口，放在消息区上方的正常文档流中，不覆盖消息与输入框 */}
       {l2dEnabled && (
         <div className="relative z-[var(--z-sticky)] shrink-0 px-3 pt-1 sm:px-6">
-          <div className="mx-auto flex w-full max-w-3xl justify-end">
+          <div className="mx-auto flex w-full max-w-[46rem] justify-end">
             <Live2DCharacterCard
               name={currentCharacterName}
               model={currentModel}
@@ -5592,7 +5703,7 @@ export function AIChat({
           onScroll={onScroll}
           className="absolute inset-0 z-[var(--z-sticky)] overflow-y-auto"
         >
-          <div className="mx-auto w-full max-w-3xl px-4 py-5 sm:px-8 sm:py-8">
+          <div className="mx-auto w-full max-w-[46rem] px-4 py-6 sm:px-10 sm:py-8">
                 {/* 角色设定生成中：加载过程（阻止聊天，输入/发送已禁用） */}
                 {loreLoading && (
                   <LoreLoadingCard
@@ -5600,22 +5711,22 @@ export function AIChat({
                   />
                 )}
                 {messages.length === 0 ? (
-                  <div className="view-enter flex flex-col items-center pt-[14vh] text-center">
+                  <div className="view-enter flex flex-col items-center pt-[12vh] text-center">
                     {avatar && (
                       <img
                         src={avatar}
                         alt={config.botName}
-                        className="mb-6 h-[72px] w-[72px] rounded-full object-cover shadow-soft"
+                        className="mb-5 h-14 w-14 rounded-full object-cover ring-1 ring-line"
                       />
                     )}
-                    <p className="text-2xl font-semibold tracking-[-0.02em] text-fg">
+                    <p className="font-display text-title font-semibold tracking-[-0.02em] text-fg">
                       {config.botName || "AI 助手"}
                     </p>
-                    <p className="mt-2 text-sm text-fg-muted">
-                      今天想聊点什么？也可以直接让我整理知识或生成内容。
+                    <p className="mt-2 max-w-[36ch] text-sub leading-relaxed text-fg-muted">
+                      直接输入，或从下面的入口开始。
                     </p>
                     <EmptyStateFeatures
-                      className="mt-9 max-w-lg"
+                      className="mt-8 max-w-2xl text-left"
                       onPick={(s) => {
                         void send(s);
                       }}
@@ -5724,7 +5835,7 @@ export function AIChat({
                       <div className="flex justify-center pt-3">
                         <button
                           onClick={() => setApiModalOpen(true)}
-                          className="rounded-full border border-gray-300 bg-white px-4 py-2 text-xs text-gray-600 transition hover:border-gray-500 hover:text-gray-900 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300"
+ className="rounded-full border border-line bg-surface px-4 py-2 text-xs text-fg-muted transition hover:border-line-strong hover:text-fg -strong "
                         >
                           配置自定义 API 消除限制
                         </button>
@@ -5783,7 +5894,7 @@ export function AIChat({
 
       {/* 输入栏：ChatGPT 风格整合，按钮统一尺寸 */}
       <div className="relative z-[var(--z-sticky)] shrink-0 bg-surface px-3 pb-3 pt-2 sm:px-6 sm:pb-5">
-        <div className="mx-auto w-full max-w-3xl">
+        <div className="mx-auto w-full max-w-[46rem]">
           {/* 可关闭的圆角小卡片（网络模式 search/view / 附加文件 / 搜索中） */}
 
           {/* KB附件卡片 */}
@@ -5792,7 +5903,7 @@ export function AIChat({
               {kbAttachments.map((a) => (
                 <span
                   key={a.id}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs text-blue-700 dark:border-blue-800 dark:bg-blue-900/30 dark:text-blue-300"
+ className="inline-flex items-center gap-1.5 rounded-full border border-line bg-sunken px-3 py-1.5 text-xs text-fg "
                 >
                   {a.title.slice(0, 20)}
                   <button
@@ -5801,7 +5912,7 @@ export function AIChat({
                         prev.filter((x) => x.id !== a.id),
                       )
                     }
-                    className="text-blue-400 hover:text-blue-600"
+                    className="text-fg hover:text-fg"
                   >
                     ×
                   </button>
@@ -5814,7 +5925,7 @@ export function AIChat({
             <div className="mb-2 flex flex-wrap gap-1.5">
               {/* 分段搜索进度 */}
               {searchPlan && (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-gray-50 px-3 py-1.5 text-xs text-gray-500 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300">
+ <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-sunken px-3 py-1.5 text-xs text-fg-muted -strong ">
                   <svg
                     className="h-3.5 w-3.5 animate-spin"
                     viewBox="0 0 24 24"
@@ -5839,7 +5950,7 @@ export function AIChat({
               )}
               {/* searching 通用卡：已有 searchPlan 分段进度卡时不再重复渲染（避免两个"正在搜索…"） */}
               {searching && !searchPlan && (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-gray-50 px-3 py-1.5 text-xs text-gray-500 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300">
+ <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-sunken px-3 py-1.5 text-xs text-fg-muted -strong ">
                   <svg
                     className="h-3.5 w-3.5 animate-spin"
                     viewBox="0 0 24 24"
@@ -5863,11 +5974,11 @@ export function AIChat({
                 </span>
               )}
               {attachedFile && (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-gray-50 px-3 py-1.5 text-xs text-gray-500 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300">
+ <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-sunken px-3 py-1.5 text-xs text-fg-muted -strong ">
                   文件：{attachedFile}
                   <button
                     onClick={() => setAttachedFile("")}
-                    className="text-gray-400 transition hover:text-gray-600"
+                    className="text-fg-faint transition hover:text-fg-muted"
                     aria-label="移除文件"
                   >
                     ×
@@ -5876,21 +5987,18 @@ export function AIChat({
               )}
             </div>
           )}
-          <div className="flex items-end gap-1.5 rounded-sheet border border-line bg-surface-raised p-1.5 pl-2 shadow-soft transition duration-[var(--dur-quick)] ease-out focus-within:border-accent/45 focus-within:shadow-card">
+          <div className="flex items-end gap-1.5 rounded-[var(--tone-radius-lg)] border border-line-strong bg-[var(--tone-bg-input)] p-1.5 pl-2 shadow-[var(--tone-input-trough)] transition duration-[var(--dur-quick)] ease-out focus-within:border-[var(--tone-control-accent)]">
             {/* 原有收缩菜单：模式 / Live2D / 知识库入口 */}
             <div className="relative">
-              <button
+              <ToneButton
+                variant={chatPrefsOpen || kbPickerOpen ? "secondary" : "ghost"}
+                size="icon"
                 ref={kbAnchorRef}
                 onClick={() => {
                   setChatPrefsOpen((v) => !v);
                   setKbPickerOpen(false);
                 }}
-                className={
-                  "grid h-9 w-9 shrink-0 place-items-center rounded-full text-gray-400 transition hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-800 dark:hover:text-gray-300 " +
-                  (chatPrefsOpen || kbPickerOpen
-                    ? "bg-gray-100 text-gray-600 dark:bg-gray-800"
-                    : "")
-                }
+                className="shrink-0"
                 title="知识库条目"
                 aria-label="知识库条目"
               >
@@ -5904,7 +6012,7 @@ export function AIChat({
                 >
                   <path d="M14.5 4l-5 16" />
                 </svg>
-              </button>
+              </ToneButton>
               {chatPrefsOpen && (
                 <ChatPreferences
                   live2dOn={live2dOn}
@@ -5957,11 +6065,12 @@ export function AIChat({
               style={{ resize: "none" }}
               className="no-scrollbar max-h-40 min-h-[38px] min-w-0 flex-1 self-center bg-transparent px-2 py-2 text-sm leading-6 text-fg outline-none placeholder:text-fg-faint disabled:opacity-50 sm:text-body"
             />
-            <button
+            <ToneButton
+              variant="primary"
+              size="icon"
               onClick={() => {
                 void send();
               }}
-              type="button"
               title="发送消息"
               aria-label="发送消息"
               disabled={
@@ -5970,7 +6079,7 @@ export function AIChat({
                 !input.trim() ||
                 cooldown > 0
               }
-              className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-brand text-on-brand shadow-soft transition duration-[var(--dur-quick)] ease-out hover:opacity-90 active:scale-95 disabled:cursor-not-allowed disabled:bg-line-strong disabled:text-fg-faint disabled:shadow-none"
+              className="shrink-0 rounded-[var(--tone-radius-pill)]"
             >
               {cooldown > 0 ? (
                 <span className="text-xs font-medium">{cooldown}</span>
@@ -5983,10 +6092,10 @@ export function AIChat({
                   <path d="M3.478 2.404a.75.75 0 00-.926.941l2.432 7.905H13.5a.75.75 0 010 1.5H4.984l-2.432 7.905a.75.75 0 00.926.94 60.519 60.519 0 0018.445-8.986.75.75 0 000-1.218A60.517 60.517 0 003.478 2.404z" />
                 </svg>
               )}
-            </button>
+            </ToneButton>
           </div>
           <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1 text-xs leading-4 text-fg-faint">
-            <span className="shrink-0">Shift+Enter 换行 · AI 生成内容仅供参考</span>
+            <span className="shrink-0">Shift+Enter 换行</span>
             <PowerlineFooter
               model={effCfg.model}
               usage={agentUsage}
@@ -6004,13 +6113,15 @@ export function AIChat({
     .filter(({ s }) => !sessionQuery || s.title.toLowerCase().includes(sessionQuery));
 
   const sidebar = (
-    <div className="flex h-full w-full flex-col bg-bg pt-[env(safe-area-inset-top)]">
+    <div className="flex h-full w-full flex-col bg-[var(--tone-bg-sidebar)] pt-[env(safe-area-inset-top)] lg:border-r lg:border-line">
       {/* 顶部：新建会话（主操作）+ 常驻搜索；窄屏抽屉提供显式收起 */}
       <div className="px-3 pb-1.5 pt-3">
         <div className="flex items-center gap-2">
-          <button
+          <ToneButton
+            variant="primary"
+            size="sm"
             onClick={newSession}
-            className="flex h-10 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-control bg-brand px-3 text-sub font-medium text-on-brand transition duration-[var(--dur-quick)] ease-out hover:opacity-90 active:scale-[0.99] active:bg-brand/90"
+            className="min-w-0 flex-1"
           >
             <svg
               className="h-3.5 w-3.5"
@@ -6022,11 +6133,13 @@ export function AIChat({
               <path strokeLinecap="round" d="M12 5v14m7-7H5" />
             </svg>
             新建会话
-          </button>
+          </ToneButton>
           {/* 窄屏抽屉：显式收起；桌面端用顶栏菜单按钮折叠 */}
-          <button
+          <ToneButton
+            variant="ghost"
+            size="icon"
             onClick={() => setSidebarOpen(false)}
-            className="grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-control text-fg-faint transition-colors duration-[var(--dur-quick)] hover:bg-sunken hover:text-fg lg:hidden"
+            className="shrink-0 lg:hidden"
             title="收起会话列表"
             aria-label="收起会话列表"
           >
@@ -6040,22 +6153,12 @@ export function AIChat({
             >
               <path d="M6 18L18 6M6 6l12 12" />
             </svg>
-          </button>
+          </ToneButton>
         </div>
         {/* 搜索常驻：按标题过滤，Enter 直接打开第一条匹配会话 */}
-        <div className="mt-2 flex h-9 items-center gap-2 rounded-control bg-sunken/70 px-3 transition duration-[var(--dur-quick)] focus-within:bg-surface focus-within:ring-1 focus-within:ring-accent/25">
-          <svg
-            className="h-3.5 w-3.5 shrink-0 text-fg-faint"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.7"
-            strokeLinecap="round"
-          >
-            <circle cx="11" cy="11" r="7" />
-            <path d="M21 21l-4.35-4.35" />
-          </svg>
-          <input
+        <div className="mt-2">
+          <ToneInput
+            size="sm"
             value={wsQuery}
             onChange={(e) => setWsQuery(e.target.value)}
             onKeyDown={(e) => {
@@ -6065,104 +6168,10 @@ export function AIChat({
             }}
             placeholder="搜索会话…"
             aria-label="搜索会话"
-            className="min-w-0 flex-1 bg-transparent text-meta text-fg outline-none placeholder:text-fg-faint"
-          />
-          {wsQuery && (
-            <button
-              onClick={() => setWsQuery("")}
-              className="shrink-0 cursor-pointer rounded p-0.5 text-fg-faint transition hover:text-fg"
-              aria-label="清空搜索"
-            >
+            onClear={() => setWsQuery("")}
+            leadingIcon={
               <svg
-                className="h-3 w-3"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-              >
-                <path strokeLinecap="round" d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
-          )}
-        </div>
-        {syncStatus.state === "syncing" && (
-          <div className="mt-2 flex items-center justify-center gap-1.5 rounded-control bg-surface px-3 py-1.5 text-xs text-fg-muted">
-            <svg
-              className="h-3 w-3 animate-spin text-warning"
-              viewBox="0 0 24 24"
-              fill="none"
-            >
-              <circle
-                className="opacity-25"
-                cx="12"
-                cy="12"
-                r="10"
-                stroke="currentColor"
-                strokeWidth="4"
-              />
-              <path
-                className="opacity-75"
-                fill="currentColor"
-                d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
-              />
-            </svg>
-            正在同步到 Notion…
-          </div>
-        )}
-      </div>
-      {/* 会话区标题：与底部功能导航区分，避免把知识库/设置误当成会话 */}
-      <div className="flex shrink-0 items-baseline justify-between px-4 pb-1 pt-1 text-xs text-fg-faint">
-        <span className="font-medium">对话</span>
-        <span className="tabular-nums" title="会话数量">
-          {sessionQuery
-            ? `${visibleSessions.length}/${sessions.length}`
-            : sessions.length}
-        </span>
-      </div>
-      <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain px-3 pb-2">
-        {sessions.length === 0 && (
-          <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
-            <span className="grid h-10 w-10 place-items-center rounded-full bg-sunken/70 text-fg-faint">
-              <svg
-                className="h-4 w-4"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.6"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M8.625 12a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H8.25m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H12m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0h-.375M21 12c0 4.556-4.03 8.25-9 8.25a9.764 9.764 0 01-2.555-.337A5.972 5.972 0 015.41 20.97a5.969 5.969 0 01-.474-.065 4.48 4.48 0 00.978-2.025c.09-.457-.133-.901-.467-1.226C3.93 16.178 3 14.189 3 12c0-4.556 4.03-8.25 9-8.25s9 3.694 9 8.25z"
-                />
-              </svg>
-            </span>
-            <p className="text-sub font-medium text-fg">还没有会话</p>
-            <p className="text-xs leading-relaxed text-fg-faint">
-              新建会话后即可开始对话，历史记录保存在本机。
-            </p>
-            <button
-              onClick={newSession}
-              className="mt-1 inline-flex cursor-pointer items-center gap-1 rounded-control px-2.5 py-1.5 text-xs font-medium text-accent transition hover:bg-accent-soft"
-            >
-              <svg
-                className="h-3 w-3"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-              >
-                <path strokeLinecap="round" d="M12 5v14m7-7H5" />
-              </svg>
-              新建会话
-            </button>
-          </div>
-        )}
-        {sessions.length > 0 && sessionQuery && visibleSessions.length === 0 && (
-          <div className="flex flex-col items-center gap-2 px-4 py-8 text-center">
-            <span className="grid h-9 w-9 place-items-center rounded-full bg-sunken/70 text-fg-faint">
-              <svg
-                className="h-4 w-4"
+                className="h-3.5 w-3.5 shrink-0 text-fg-faint"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
@@ -6172,18 +6181,53 @@ export function AIChat({
                 <circle cx="11" cy="11" r="7" />
                 <path d="M21 21l-4.35-4.35" />
               </svg>
-            </span>
-            <p className="text-sub font-medium text-fg">没有匹配的会话</p>
-            <p className="text-xs leading-relaxed text-fg-faint">
-              试试其他关键词，或清空搜索查看全部会话。
-            </p>
-            <button
-              onClick={() => setWsQuery("")}
-              className="mt-1 cursor-pointer rounded-control px-2.5 py-1.5 text-xs font-medium text-accent transition hover:bg-accent-soft"
-            >
-              清空搜索
-            </button>
+            }
+          />
+        </div>
+        {syncStatus.state === "syncing" && (
+          <div className="mt-2 flex items-center justify-center gap-1.5 rounded-[var(--tone-radius-sm)] border border-line bg-[var(--tone-bg-subtle)] px-2.5 py-1.5 text-meta text-fg-muted">
+            <span className="tone-spinner h-3 w-3 text-warning" />
+            正在同步到 Notion…
           </div>
+        )}
+      </div>
+      {/* 会话区标题：与底部功能导航区分，避免把知识库/设置误当成会话 */}
+      <div className="flex shrink-0 items-baseline justify-between px-4 pb-1 pt-3 text-xs text-fg-faint">
+        <span className="font-medium text-fg-muted">会话</span>
+        <span className="tabular-nums" title="会话数量">
+          {sessionQuery
+            ? `${visibleSessions.length}/${sessions.length}`
+            : sessions.length}
+        </span>
+      </div>
+      <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain px-3 pb-2">
+        {sessions.length === 0 && (
+          <ToneEmptyState
+            compact
+            title="还没有会话"
+            description="新建会话后即可开始对话，历史记录保存在本机。"
+            actions={
+              <ToneButton variant="ghost" size="xs" onClick={newSession}>
+                新建会话
+              </ToneButton>
+            }
+          />
+        )}
+        {sessions.length > 0 && sessionQuery && visibleSessions.length === 0 && (
+          <ToneEmptyState
+            compact
+            title="没有匹配的会话"
+            description="试试其他关键词，或清空搜索查看全部会话。"
+            actions={
+              <ToneButton
+                variant="ghost"
+                size="xs"
+                onClick={() => setWsQuery("")}
+              >
+                清空搜索
+              </ToneButton>
+            }
+          />
         )}
         {visibleSessions.map(({ s, idx }) => {
           const active = s.id === activeId;
@@ -6255,12 +6299,8 @@ export function AIChat({
               onDragOver={(e) => handleSessionDragOver(e, idx)}
               onDrop={(e) => handleSessionDrop(e, idx)}
               onDragEnd={handleSessionDragEnd}
-              className={`group relative flex h-10 max-sm:h-11 items-center rounded-xl pr-0.5 transition-colors duration-[var(--dur-quick)] ease-out ${active ? "bg-accent-soft/80 font-medium text-fg" : "text-fg-muted hover:bg-sunken/60 hover:text-fg"} ${isDragging ? "opacity-50" : ""} ${isDragOver ? "ring-1 ring-inset ring-accent/25" : ""}`}
+              className={`group relative flex h-9 max-sm:h-11 items-center rounded-control pr-0.5 transition-colors duration-[var(--dur-quick)] ease-out ${active ? "bg-[var(--tone-bg-selected)] font-medium text-fg" : "text-fg-muted hover:bg-[var(--tone-bg-hover)] hover:text-fg"} ${isDragging ? "opacity-50" : ""} ${isDragOver ? "ring-1 ring-inset ring-line-strong" : ""}`}
             >
-              {/* 激活态左侧竖条：明确但克制 */}
-              {active && (
-                <span className="absolute left-0 top-1/2 h-3.5 w-[2px] -translate-y-1/2 rounded-full bg-accent/80" />
-              )}
               {editing ? (
                 <input
                   autoFocus
@@ -6272,7 +6312,7 @@ export function AIChat({
                     if (e.key === "Escape") setEditingSessionId(null);
                   }}
                   onClick={(e) => e.stopPropagation()}
-                  className="mx-3 h-7 min-w-0 flex-1 rounded-md border border-border-control bg-surface px-1.5 py-0.5 text-xs text-fg outline-none"
+                  className="mx-3 h-7 min-w-0 flex-1 rounded-md border border-line-strong bg-surface px-1.5 py-0.5 text-xs text-fg outline-none"
                 />
               ) : (
                 <button
@@ -6298,7 +6338,7 @@ export function AIChat({
                     }
                   }}
                   title={active ? `${s.title}（当前会话）` : s.title}
-                  className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-xl px-3 text-left outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent/40"
+                  className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-control px-3 text-left outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent/40"
                 >
                   {generating && (
                     <span
@@ -6334,7 +6374,7 @@ export function AIChat({
                   aria-haspopup="menu"
                   aria-expanded={sessionMenu?.id === s.id}
                   title="会话操作"
-                  className="relative z-[1] grid h-7 w-7 shrink-0 cursor-pointer place-items-center rounded-lg text-fg-faint opacity-0 transition duration-[var(--dur-quick)] hover:bg-sunken hover:text-fg group-hover:opacity-100 focus-visible:opacity-100 max-sm:opacity-100"
+                  className="relative z-10 grid h-7 w-7 shrink-0 cursor-pointer place-items-center rounded-lg text-fg-faint opacity-0 transition duration-[var(--dur-quick)] hover:bg-sunken hover:text-fg group-hover:opacity-100 focus-visible:opacity-100 max-sm:opacity-100"
                 >
                   <svg
                     className="h-4 w-4"
@@ -6351,7 +6391,7 @@ export function AIChat({
           );
         })}
       </div>
-      {/* 底部固定导航：主对话 / 知识库 / 学习库 / 设置（与上方会话列表分区） */}
+      {/* 底部固定导航：主对话 / 工作区 / 设置（资料、学习、产物已并入工作区，避免重复入口） */}
       <div className="shrink-0 px-3 pb-1 pt-1.5">
         <nav className="space-y-0.5">
           {(
@@ -6362,14 +6402,9 @@ export function AIChat({
                 d: "M8 10.5h8M8 14h5M21 12c0 4.14-4.03 7.5-9 7.5-1.02 0-2-.14-2.9-.4L4 21l1.2-3.4C3.83 16.23 3 14.2 3 12c0-4.14 4.03-7.5 9-7.5s9 3.36 9 7.5z",
               },
               {
-                id: "kb",
-                label: "知识库",
-                d: "M12 6.042A8.967 8.967 0 006 3.75c-1.052 0-2.062.18-3 .512v14.25A8.987 8.987 0 016 18c2.305 0 4.408.867 6 2.292m0-14.25a8.966 8.966 0 016-2.292c1.052 0 2.062.18 3 .512v14.25A8.987 8.987 0 0018 18a8.967 8.967 0 00-6 2.292m0-14.25v14.25",
-              },
-              {
-                id: "study",
-                label: "学习库",
-                d: "M12 14l9-5-9-5-9 5 9 5zm0 0l6.16-3.422A12.083 12.083 0 0112 21a12.08 12.08 0 01-6.16-10.422L12 14z",
+                id: "workspace",
+                label: "工作区",
+                d: "M4 6.5A2.5 2.5 0 016.5 4h3A2.5 2.5 0 0112 6.5v3A2.5 2.5 0 019.5 12h-3A2.5 2.5 0 014 9.5v-3zM14 6.5A2.5 2.5 0 0116.5 4h1A2.5 2.5 0 0120 6.5v1A2.5 2.5 0 0117.5 10h-1A2.5 2.5 0 0114 7.5v-1zM4 16.5A2.5 2.5 0 016.5 14h1A2.5 2.5 0 0110 16.5v1A2.5 2.5 0 017.5 20h-1A2.5 2.5 0 014 17.5v-1zM14 15.5a2.5 2.5 0 012.5-2.5h1a2.5 2.5 0 012.5 2.5v3a2.5 2.5 0 01-2.5 2.5h-1a2.5 2.5 0 01-2.5-2.5v-3z",
               },
               {
                 id: "settings",
@@ -6383,12 +6418,8 @@ export function AIChat({
               <button
                 key={it.id}
                 onClick={() => goNav(it.id)}
-                className={
-                  "flex h-10 w-full cursor-pointer items-center gap-2.5 rounded-control px-2.5 text-left text-sub transition-colors duration-[var(--dur-quick)] ease-out " +
-                  (on
-                    ? "bg-accent-soft font-medium text-accent"
-                    : "text-fg-muted hover:bg-sunken/60 hover:text-fg")
-                }
+                aria-current={on ? "page" : undefined}
+                className="tone-nav-item h-10"
               >
                 <svg
                   className="h-4 w-4 shrink-0"
@@ -6419,79 +6450,21 @@ export function AIChat({
           </div>
         )}
         {/* 主题切换：Auto / 亮 / 暗 三态（默认 Auto 跟随系统） */}
-        <div
-          role="group"
-          aria-label="主题"
-          className="mt-1.5 flex items-center gap-1 rounded-control bg-sunken/70 p-1"
-        >
-          <button
-            onClick={() => setThemeMode("auto")}
-            title="自动（跟随系统）"
-            aria-label="自动主题"
-            aria-pressed={themeMode === "auto"}
-            className={`flex flex-1 cursor-pointer items-center justify-center rounded-lg p-1.5 transition duration-[var(--dur-quick)] ${themeMode === "auto" ? "bg-surface text-fg shadow-[0_1px_2px_rgba(0,0,0,0.05)]" : "text-fg-faint hover:text-fg"}`}
-          >
-            <svg
-              className="h-3.5 w-3.5"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.7"
-            >
-              <circle cx="12" cy="12" r="9" />
-              <path d="M12 3a9 9 0 010 18z" fill="currentColor" stroke="none" />
-            </svg>
-          </button>
-          <button
-            onClick={() => setThemeMode("light")}
-            title="亮色"
-            aria-label="亮色主题"
-            aria-pressed={themeMode === "light"}
-            className={`flex flex-1 cursor-pointer items-center justify-center rounded-lg p-1.5 transition duration-[var(--dur-quick)] ${themeMode === "light" ? "bg-surface text-fg shadow-[0_1px_2px_rgba(0,0,0,0.05)]" : "text-fg-faint hover:text-fg"}`}
-          >
-            <svg
-              className="h-3.5 w-3.5"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.7"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M12 3v2.25m6.364.386l-1.591 1.591M21 12h-2.25m-.386 6.364l-1.591-1.591M12 18.75V21m-4.773-4.227l-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0z"
-              />
-            </svg>
-          </button>
-          <button
-            onClick={() => setThemeMode("dark")}
-            title="暗色"
-            aria-label="暗色主题"
-            aria-pressed={themeMode === "dark"}
-            className={`flex flex-1 cursor-pointer items-center justify-center rounded-lg p-1.5 transition duration-[var(--dur-quick)] ${themeMode === "dark" ? "bg-surface text-fg shadow-[0_1px_2px_rgba(0,0,0,0.05)]" : "text-fg-faint hover:text-fg"}`}
-          >
-            <svg
-              className="h-3.5 w-3.5"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.7"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M21.752 15.002A9.718 9.718 0 0118 15.75c-5.385 0-9.75-4.365-9.75-9.75 0-1.33.266-2.597.748-3.752A9.753 9.753 0 003 11.25C3 16.635 7.365 21 12.75 21a9.753 9.753 0 009.002-5.998z"
-              />
-            </svg>
-          </button>
-        </div>
-        {/* 品牌与免责声明：单行紧凑，降低权重 */}
-        <div className="mt-2 flex items-center justify-between gap-2 px-1">
+        <ToneSegmented
+          label="主题"
+          className="mt-1.5 w-full"
+          value={themeMode}
+          onChange={setThemeMode}
+          options={[
+            { value: "auto", label: "自动" },
+            { value: "light", label: "亮" },
+            { value: "dark", label: "暗" },
+          ]}
+        />
+        {/* 品牌：单行紧凑，降低权重 */}
+        <div className="mt-2 flex items-center px-1">
           <span className="truncate text-xs font-medium text-fg-muted">
             Lumia Chat
-          </span>
-          <span className="shrink-0 text-xs text-fg-faint">
-            AI 生成仅供参考
           </span>
         </div>
       </div>
@@ -6528,7 +6501,7 @@ export function AIChat({
       }`}
     >
       <div
-        className={`absolute inset-0 bg-black/25 backdrop-blur-[2px] transition-opacity duration-[var(--dur-base)] ${
+        className={`absolute inset-0 bg-[var(--tone-scrim)] transition-opacity duration-[var(--dur-base)] ${
           sidebarOpen ? "opacity-100" : "opacity-0"
         }`}
         onClick={() => setSidebarOpen(false)}
@@ -6549,7 +6522,7 @@ export function AIChat({
       {/* 桌面端：右侧可拖拽面板 + 滑入动画 */}
       <div
         ref={agentPanelRef}
-        className="hidden shrink-0 overflow-hidden transition-all duration-[var(--dur-base)] ease-[var(--ease-soft)] lg:block"
+        className="hidden shrink-0 overflow-hidden transition-[width] duration-[var(--dur-base)] ease-[var(--ease-soft)] lg:block"
         style={{
           width: agentOpen ? agentWidth : 0,
           borderLeftWidth: agentOpen ? undefined : 0,
@@ -6558,7 +6531,7 @@ export function AIChat({
         <div className="relative flex h-full w-full">
           {/* 拖拽手柄 */}
           <div
-            className="absolute left-0 top-0 z-[var(--z-sticky)] h-full w-4 cursor-col-resize hover:bg-gray-300/30 active:bg-gray-400/40 dark:hover:bg-gray-600/30"
+ className="absolute left-0 top-0 z-[var(--z-sticky)] h-full w-4 cursor-col-resize hover:bg-sunken active:bg-sunken "
             onMouseDown={onResizeDown}
           />
           {agentOpen && (
@@ -6593,7 +6566,7 @@ export function AIChat({
       {/* 移动端：底部滑入，无模糊遮罩 */}
       {agentOpen && (
         <div className="fixed inset-0 z-[var(--z-modal)] lg:hidden pointer-events-none">
-          <div className="absolute inset-x-0 bottom-0 top-[calc(env(safe-area-inset-top)+52px)] pointer-events-auto animate-[kslideUp_0.35s_var(--ease-soft)] overflow-hidden rounded-t-sheet border-t border-line bg-surface shadow-float">
+          <div className="absolute inset-x-0 bottom-0 top-[calc(env(safe-area-inset-top)+52px)] pointer-events-auto animate-[kslideUp_0.3s_var(--ease-soft)] overflow-hidden rounded-t-sheet border-t border-line bg-surface shadow-float">
             <MemoAgentPanel
               onClose={closeAgentPanel}
               initUrl={agentInitUrl}
@@ -6626,18 +6599,43 @@ export function AIChat({
 
   const layout = (
     <div
-      className={"flex h-full min-h-0 overflow-hidden bg-bg " + fontSizeCls}
+      className={"tone-app flex h-full min-h-0 overflow-hidden bg-bg " + fontSizeCls}
     >
       {desktopSidebar}
       <div className="relative z-[var(--z-sticky)] flex min-h-0 min-w-0 flex-1 flex-col">
         {chatBody}
-        {/* 全屏子页：知识库 / 学习库 / 设置（从顶栏下方开始，不遮侧边栏与顶栏） */}
+        {/* 会话导图浮层：默认收成角落入口，不占聊天主区域；按当前会话隔离 */}
+        {mainView === "chat" && (
+          <Suspense fallback={null}>
+            <LazySessionMindmapDock
+              pageId={pageId}
+              sessionId={activeId}
+              sessionTitle={sessions.find((s) => s.id === activeId)?.title || "新对话"}
+              messages={messages}
+              onAsk={askAgent}
+              onOpenWorkspace={() => setMainView("workspace")}
+            />
+          </Suspense>
+        )}
+        {/* 全屏子页：工作区 / 知识库 / 学习库 / 设置（从顶栏下方开始，不遮侧边栏与顶栏） */}
         {mainView !== "chat" && (
           <div
             className="view-enter absolute inset-x-0 bottom-0 z-[var(--z-dropdown)] overflow-hidden bg-surface"
             style={{ top: headerH }}
           >
-            {mainView === "study" ? (
+            {mainView === "workspace" ? (
+              <Suspense fallback={null}>
+                <LazyWorkspaceView
+                  pageId={pageId}
+                  sessionId={activeId}
+                  sessionTitle={sessions.find((s) => s.id === activeId)?.title || "新对话"}
+                  messages={messages}
+                  busy={loading}
+                  onAsk={askAgent}
+                  onOpenItem={handleOpenWorkspaceItem}
+                />
+              </Suspense>
+            ) : mainView === "study" ? (
               <Suspense fallback={null}>
                 <LazyStudyWorkspace
                   onAsk={(t) => {
@@ -6649,30 +6647,12 @@ export function AIChat({
               </Suspense>
             ) : (
               <div className="flex h-full min-h-0 flex-col bg-surface">
-                {/* 页面标题（全屏页保留顶栏与侧边栏）；设置页标题与下方卡片同宽对齐 */}
-                <div
-                  className={
-                    "shrink-0 pb-4 pt-6 " +
-                    (mainView === "kb" ? "px-7" : "px-4 sm:px-8")
-                  }
-                >
-                  <div
-                    className={
-                      mainView === "kb"
-                        ? ""
-                        : "mx-auto w-full max-w-3xl"
-                    }
-                  >
-                    <h1 className="text-2xl font-semibold tracking-[-0.02em] text-fg">
-                      {mainView === "kb" ? "知识库" : "设置"}
-                    </h1>
-                    <p className="mt-1.5 text-sub text-fg-muted">
-                      {mainView === "kb"
-                        ? "页面树 · 全文搜索 · Notion 双向同步"
-                        : "模型 API · 搜索数据源 · 外观与数据同步"}
-                    </p>
+                {/* 知识库页标题由宿主提供；设置页标题由 SettingsTab 自己的 TonePageHeader 提供 */}
+                {mainView === "kb" && (
+                  <div className="shrink-0 px-7 pb-3 pt-6">
+                    <h1 className="tone-page-title">知识库</h1>
                   </div>
-                </div>
+                )}
                 <div className="min-h-0 flex-1 overflow-hidden">
                   <Suspense fallback={null}>
                   <MemoAgentPanel
@@ -6725,7 +6705,7 @@ export function AIChat({
                 setSessionMenu(null);
                 sessionMenuTriggerRef.current?.focus();
               }}
-              className="fixed z-[var(--z-popover)] w-[152px] overflow-hidden rounded-card border border-line bg-surface p-1 shadow-float animate-[kpop_0.16s_var(--ease-soft)]"
+              className="tone-menu-content fixed animate-[kpop_0.16s_var(--ease-soft)]"
               style={{ left: sessionMenu.left, top: sessionMenu.top }}
             >
               <button
@@ -6736,7 +6716,7 @@ export function AIChat({
                   setSessionMenu(null);
                   if (target) startRename(e, target);
                 }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sub text-fg-muted transition hover:bg-sunken hover:text-fg"
+                className="tone-menu-item"
               >
                 <svg
                   className="h-3.5 w-3.5"
@@ -6760,7 +6740,8 @@ export function AIChat({
                   setSessionMenu(null);
                   if (target) setConfirmSession(target);
                 }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sub text-danger transition hover:bg-danger/10"
+                className="tone-menu-item"
+                data-tone="destructive"
               >
                 <svg
                   className="h-3.5 w-3.5"
@@ -6832,7 +6813,7 @@ export function AIChat({
       {storageError && (
         <div
           role="alert"
-          className="fixed inset-x-3 top-3 z-[var(--z-toast)] mx-auto max-w-xl rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 shadow-lg dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100"
+ className="fixed inset-x-3 top-3 z-[var(--z-toast)] mx-auto max-w-xl rounded-lg border border-[var(--tone-warning-border)] bg-[var(--tone-warning-soft)] px-4 py-3 text-sm text-warning-strong shadow-lg dark:border-[var(--tone-warning-border)] dark:bg-[var(--tone-warning-soft)] dark:text-warning-strong"
         >
           <div className="flex items-start gap-3">
             <span className="flex-1">

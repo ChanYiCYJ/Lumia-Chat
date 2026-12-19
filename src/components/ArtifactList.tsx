@@ -246,7 +246,7 @@ export function ArtifactList({
       {/* 搜索：默认收起，展开时带轻微淡入 */}
       {searchOpen && (
         <div className="shrink-0 animate-[kfade_0.18s_var(--ease-soft)] px-3 pb-1.5 pt-1">
-          <div className="flex h-8 items-center gap-2 rounded-control bg-sunken px-2.5">
+          <div className="flex h-8 items-center gap-2 rounded-control border border-line bg-surface px-2.5">
             <svg
               className="h-3.5 w-3.5 shrink-0 text-fg-muted"
               viewBox="0 0 24 24"
@@ -281,6 +281,19 @@ export function ArtifactList({
       {/* 空态 / 无结果 */}
       {!items.length ? (
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-8 pb-10 text-center">
+          <span className="mb-3 grid h-10 w-10 place-items-center rounded-card border border-line bg-surface text-fg-faint">
+            <svg
+              className="h-4 w-4"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M4 7.5A1.5 1.5 0 015.5 6h4l1.8 2H18.5A1.5 1.5 0 0120 9.5v8A1.5 1.5 0 0118.5 19h-13A1.5 1.5 0 014 17.5v-10z" />
+            </svg>
+          </span>
           <p className="text-sub font-medium text-fg">还没有产物</p>
           <p className="mt-1.5 max-w-[220px] text-xs leading-relaxed text-fg-muted">
             在对话里生成的文章、文档或笔记，保存后会出现在这里。
@@ -315,7 +328,7 @@ export function ArtifactList({
                 key={a.id}
                 className={
                   "group relative transition-colors " +
-                  (active ? "bg-sunken/60" : "hover:bg-sunken/40")
+                  (active ? "bg-[var(--tone-bg-selected)]" : "hover:bg-[var(--tone-bg-hover)]")
                 }
               >
                 <button
@@ -381,7 +394,7 @@ export function ArtifactList({
           />
           <div
             role="menu"
-            className="fixed z-[var(--z-modal)] min-w-[132px] rounded-lg border border-line bg-surface p-1 shadow-[0_10px_28px_-10px_rgba(0,0,0,0.22)]"
+            className="fixed z-[var(--z-modal)] min-w-[132px] rounded-card border border-line bg-surface p-1 shadow-[var(--tone-shadow-popover)]"
             style={{ left: menu.left, top: menu.top }}
           >
             <button

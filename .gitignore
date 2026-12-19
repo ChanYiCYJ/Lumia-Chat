@@ -11,3 +11,10 @@ dist-ssr
 .cache
 .DS_Store
 *.log
+
+# Tone UI skill / 对齐计划属于本地工具产物，不进仓库
+.agents/
+.tone/
+.claude/
+agent/
+skills-lock.json

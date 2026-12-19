@@ -1,5 +1,6 @@
-// 聊天页的紧凑角色卡片：头像/占位 + 名称 + 当前状态，点击打开角色选择面板。
+// 聊天页的紧凑角色卡片：头像/占位 + 名称 + 当前状态，点击打开角色库面板。
 // 只占一行高度，放在消息区上方的正常文档流里，不覆盖消息与输入框。
+// 视觉对齐 Tone：hairline 边界（静置无阴影）+ 轻 hover 面，头像 6px 圆角。
 import { CharacterAvatar } from "./CharacterAvatar";
 
 export type CharacterCardTone = "accent" | "muted" | "warning" | "danger";
@@ -45,9 +46,9 @@ export function Live2DCharacterCard({
       data-testid="live2d-character-card"
       title={detail || `${name} · ${statusLabel} · 点击切换角色`}
       aria-label={`当前角色 ${name}，${statusLabel}，打开角色选择`}
-      className="group flex w-full min-w-0 items-center gap-2.5 rounded-card border border-line bg-surface px-2.5 py-2 text-left shadow-soft transition duration-[var(--dur-quick)] ease-out hover:border-line-strong hover:shadow-card active:scale-[0.995] sm:w-[268px]"
+      className="group flex w-full min-w-0 items-center gap-2.5 rounded-control border border-line bg-surface px-2.5 py-2 text-left transition duration-[var(--dur-quick)] ease-out hover:border-line-strong hover:bg-[var(--tone-bg-hover)] active:scale-[0.995] sm:w-[268px]"
     >
-      <span className="relative h-9 w-9 shrink-0 overflow-hidden rounded-[11px] border border-line/70 bg-sunken">
+      <span className="relative h-8 w-8 shrink-0 overflow-hidden rounded-[var(--tone-radius-sm)] border border-line bg-sunken">
         <CharacterAvatar name={name} model={model} src={avatarUrl} />
       </span>
       <span className="min-w-0 flex-1">

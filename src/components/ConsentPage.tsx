@@ -23,7 +23,7 @@ export function ConsentPage({
   const canContinue = privacyOk && contentOk;
 
   return (
-    <div className="flex h-full w-full flex-col bg-bg">
+    <div className="tone-app flex h-full w-full flex-col bg-bg">
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <div className="mx-auto w-full max-w-[34rem] animate-[kfade_0.3s_ease-out_both] px-6 pb-8 pt-[max(2.5rem,calc(env(safe-area-inset-top)+1.75rem))] sm:pt-16">
           {/* 品牌标识 */}
@@ -32,10 +32,10 @@ export function ConsentPage({
               <img
                 src={avatar}
                 alt=""
-                className="h-11 w-11 shrink-0 rounded-[14px] object-cover"
+                className="h-11 w-11 shrink-0 rounded-card object-cover"
               />
             ) : (
-              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-[14px] bg-brand text-on-brand">
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-card bg-brand text-on-brand">
                 <svg
                   className="h-5 w-5"
                   viewBox="0 0 24 24"
@@ -161,7 +161,7 @@ export function ConsentPage({
             </button>
             <div
               className={
-                "grid transition-all duration-[var(--dur-base)] ease-[cubic-bezier(.22,1,.36,1)] " +
+                "grid transition-[grid-template-rows] duration-[var(--dur-base)] ease-[var(--ease-soft)] " +
                 (policyOpen
                   ? "mt-3 grid-rows-[1fr] opacity-100"
                   : "grid-rows-[0fr] opacity-0")
@@ -198,13 +198,13 @@ export function ConsentPage({
       </div>
 
       {/* 底部操作：手机不滚动即可点，并避让安全区 */}
-      <div className="shrink-0 border-t border-line bg-bg/90 backdrop-blur-md">
+      <div className="shrink-0 border-t border-line bg-surface">
         <div className="mx-auto w-full max-w-[34rem] px-6 pb-[max(1rem,calc(env(safe-area-inset-bottom)+0.75rem))] pt-3">
           <button
             type="button"
             onClick={onAgree}
             disabled={!canContinue}
-            className="flex min-h-11 w-full items-center justify-center rounded-control bg-brand px-4 text-sm font-medium text-on-brand transition duration-[var(--dur-quick)] ease-out hover:opacity-90 active:scale-[0.995] disabled:cursor-not-allowed disabled:opacity-40"
+            className="flex min-h-10 w-full items-center justify-center rounded-control bg-brand px-4 text-sub font-medium text-on-brand transition duration-[var(--dur-quick)] ease-out hover:bg-[var(--tone-primary-hover)] active:scale-[0.995] disabled:cursor-not-allowed disabled:bg-[var(--tone-bg-disabled)] disabled:text-[var(--tone-ink-disabled)]"
           >
             同意并继续
           </button>

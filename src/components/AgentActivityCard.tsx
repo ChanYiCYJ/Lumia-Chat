@@ -215,7 +215,7 @@ export const AgentActivityCard = memo(function AgentActivityCard({
           {onOpen && phase === "done" && (
             <button
               onClick={onOpen}
-              className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-control px-1.5 text-xs text-fg-muted transition-colors duration-[var(--dur-quick)] hover:bg-sunken hover:text-fg"
+              className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-control px-1.5 text-xs text-fg-muted transition-colors duration-[var(--dur-quick)] hover:bg-[var(--tone-bg-hover)] hover:text-fg"
             >
               {openLabel}
               <svg
@@ -237,7 +237,7 @@ export const AgentActivityCard = memo(function AgentActivityCard({
           {onRetry && (
             <button
               onClick={onRetry}
-              className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-control px-1.5 text-xs text-fg-muted transition-colors duration-[var(--dur-quick)] hover:bg-sunken hover:text-fg"
+              className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-control px-1.5 text-xs text-fg-muted transition-colors duration-[var(--dur-quick)] hover:bg-[var(--tone-bg-hover)] hover:text-fg"
             >
               重新执行
             </button>

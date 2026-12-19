@@ -223,7 +223,7 @@ export function LocalApiForm({
     const p = detectProvider(saved.endpoint, saved.model);
     const name = PROVIDER_PRESETS.find((x) => x.id === p)?.name || "自定义";
     return (
-      <div className="rounded-control bg-sunken/70 px-3 py-2.5">
+      <div className="rounded-card border border-line bg-surface px-3 py-2.5">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <p className="truncate text-sub font-medium text-fg">
@@ -241,14 +241,14 @@ export function LocalApiForm({
                 setTestResult(null);
                 setFormError("");
               }}
-              className="rounded-md px-2 py-1 text-xs text-fg-muted transition hover:bg-surface hover:text-fg"
+              className="rounded-[6px] px-2 py-1 text-xs text-fg-muted transition hover:bg-[var(--tone-bg-hover)] hover:text-fg"
             >
               编辑
             </button>
             <button
               type="button"
               onClick={() => setConfirmDelete(true)}
-              className="rounded-md px-2 py-1 text-xs text-fg-muted transition hover:bg-surface hover:text-danger"
+              className="rounded-[6px] px-2 py-1 text-xs text-fg-muted transition hover:bg-[var(--tone-bg-hover)] hover:text-danger"
             >
               删除
             </button>
@@ -330,8 +330,8 @@ export function LocalApiForm({
                   className={
                     "flex min-h-10 items-center justify-between gap-2 rounded-control border px-3 py-2 text-left transition duration-[var(--dur-quick)] " +
                     (active
-                      ? "border-accent/25 bg-accent-soft text-fg"
-                      : "border-transparent text-fg-muted hover:bg-sunken hover:text-fg")
+                      ? "border-fg bg-[var(--tone-bg-selected)] text-fg"
+                      : "border-line bg-surface text-fg-muted hover:border-line-strong hover:bg-[var(--tone-bg-hover)] hover:text-fg")
                   }
                 >
                   <span className="truncate text-sub font-medium">
@@ -361,8 +361,8 @@ export function LocalApiForm({
               className={
                 "flex min-h-10 items-center justify-between gap-2 rounded-control border px-3 py-2 text-left transition duration-[var(--dur-quick)] " +
                 (selected === "other"
-                  ? "border-accent/25 bg-accent-soft text-fg"
-                  : "border-transparent text-fg-muted hover:bg-sunken hover:text-fg")
+                  ? "border-fg bg-[var(--tone-bg-selected)] text-fg"
+                  : "border-line bg-surface text-fg-muted hover:border-line-strong hover:bg-[var(--tone-bg-hover)] hover:text-fg")
               }
             >
               <span className="truncate text-sub font-medium">
@@ -478,7 +478,7 @@ export function LocalApiForm({
                       className={
                         "max-w-full truncate rounded-full border px-2.5 py-1 text-xs transition " +
                         (chosen
-                          ? "border-accent/30 bg-accent-soft text-accent"
+                          ? "border-fg bg-[var(--tone-bg-selected)] text-fg"
                           : "border-line bg-surface text-fg-muted hover:border-line-strong hover:text-fg")
                       }
                     >
