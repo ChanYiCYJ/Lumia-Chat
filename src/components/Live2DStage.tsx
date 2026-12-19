@@ -18,14 +18,12 @@ import {
   type Live2dCoreState,
 } from "../lib/live2dCore";
 import {
-  LIVE2D_MODEL_AUTO,
   addCustomModel,
   characterNameOf,
   loadCustomModels,
   loadLive2dModel,
-  randomLive2dModel,
+  persistResolvedLive2dModel,
   removeCustomModel,
-  requestAutoPick,
   resolveLive2dModel,
   saveLive2dModel,
 } from "../lib/live2d";
@@ -56,10 +54,6 @@ export function Live2DStage({ enabled = true }: { enabled?: boolean }) {
   const [hasFrame, setHasFrame] = useState(() => hasRenderedModel());
   /** 自定义导入模型（localStorage 持久化） */
   const [customs, setCustoms] = useState(() => loadCustomModels());
-  /** auto 模式：每次加载/切换都随机一个角色 */
-  const [isAuto, setIsAuto] = useState(
-    () => loadLive2dModel() === LIVE2D_MODEL_AUTO,
-  );
 
   // 订阅核心状态（加载/错误，与 AIChat 共享）
   useEffect(() => {
@@ -83,7 +77,8 @@ export function Live2DStage({ enabled = true }: { enabled?: boolean }) {
     }
     if (el.offsetParent === null) return; // 隐藏实例（移动 sheet）不初始化
     attach(el);
-    const name = resolveLive2dModel(settings.live2d_model);
+    // 恢复已保存角色并落盘（首次进入才选默认），避免刷新回到默认或重新随机
+    const name = persistResolvedLive2dModel(settings.live2d_model);
     const s = getState();
     if (
       s.status === "idle" ||
@@ -97,13 +92,6 @@ export function Live2DStage({ enabled = true }: { enabled?: boolean }) {
 
   const retry = () => {
     loadModel(resolveLive2dModel(settings.live2d_model)).catch(() => {});
-  };
-
-  const pickAuto = () => {
-    saveLive2dModel(LIVE2D_MODEL_AUTO);
-    setIsAuto(true);
-    loadModel(randomLive2dModel()).catch(() => {}); // 先随机兜底，随后 AIChat 让 AI 按记忆/知识库重新选角
-    requestAutoPick();
   };
 
   const importCustom = async (value: string): Promise<string | null> => {
@@ -126,19 +114,16 @@ export function Live2DStage({ enabled = true }: { enabled?: boolean }) {
     // 删除的正好是当前保存的选择时，先清掉选择再回到默认角色，避免下次启动加载已删除模型。
     if (loadLive2dModel() === model) saveLive2dModel("");
     if (core.modelName === model) {
-      loadModel(resolveLive2dModel(settings.live2d_model)).catch(() => {});
+      loadModel(persistResolvedLive2dModel(settings.live2d_model)).catch(
+        () => {},
+      );
     }
   };
 
-  /** 手机最早版换角色：保存选择并加载（auto 走随机 + 请求 AI 选角） */
+  /** 换角色：保存选择并加载（选择即持久化，刷新后仍还原该角色） */
   const pickCharacter = (model: string) => {
-    if (model === LIVE2D_MODEL_AUTO) {
-      pickAuto();
-      return;
-    }
     saveLive2dModel(model);
     loadModel(model).catch(() => {});
-    setIsAuto(false);
   };
 
   /** 手机最早版导入：成功后立即保存并加载该模型 */
@@ -148,7 +133,6 @@ export function Live2DStage({ enabled = true }: { enabled?: boolean }) {
     const m = value.trim();
     saveLive2dModel(m);
     loadModel(m).catch(() => {});
-    setIsAuto(false);
     return null;
   };
 
@@ -196,15 +180,11 @@ export function Live2DStage({ enabled = true }: { enabled?: boolean }) {
         className="relative m-2 min-h-0 min-w-0 flex-1 overflow-hidden rounded-card border border-line/60 bg-gradient-to-b from-surface via-sunken to-sunken"
       >
         {core.status === "loading" && !core.degraded && !hasFrame && (
-          <Live2DLoading
-            text={isAuto ? "正在随机挑选角色…" : "正在加载角色…"}
-          />
+          <Live2DLoading text="正在加载角色…" />
         )}
         {/* 切换角色：保留上一帧角色，仅给一个不遮挡画面的状态提示 */}
         {core.status === "loading" && !core.degraded && hasFrame && (
-          <Live2DSwitching
-            text={isAuto ? "正在随机挑选角色…" : "正在切换角色…"}
-          />
+          <Live2DSwitching text="正在切换角色…" />
         )}
         {/* 静态兜底：只展示“成功渲染后的角色帧”（data:image/...）；贴图集一律拒绝 */}
         {safePoster(core.poster) && core.degraded && core.status !== "error" && (
@@ -262,7 +242,6 @@ export function Live2DStage({ enabled = true }: { enabled?: boolean }) {
           activeModel={
             core.modelName || resolveLive2dModel(settings.live2d_model)
           }
-          isAuto={isAuto}
           customs={customs}
           onPick={pickCharacter}
           onImport={importLegacy}

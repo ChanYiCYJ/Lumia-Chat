@@ -183,13 +183,9 @@ import {
   detectEmotion,
   detectReplyEmotion,
   characterNameOf,
-  LIVE2D_CHARACTERS,
-  LIVE2D_MODEL_AUTO,
-  loadLive2dModel,
-  onAutoPickRequest,
   parseEmotionTag,
+  persistResolvedLive2dModel,
   resolveLive2dModel,
-  saveAutoPick,
   stripEmotionTag,
   type Emotion,
 } from "../lib/live2d";
@@ -263,7 +259,6 @@ import {
   type Live2dLoreDraft,
   type Live2dPersonaMode,
 } from "../lib/live2dLore";
-import { pickLive2dCharacter } from "../lib/ai";
 import { parseDelta, resolveMaxTokens } from "../lib/providerPresets";
 import { completeText } from "../lib/complete";
 import type { AgentSettingsProps } from "./SettingsTab";
@@ -1972,6 +1967,17 @@ export function AIChat({
     }
     l2dWasEnabledRef.current = l2dEnabled;
   }, [l2dEnabled]);
+
+  // Live2D 角色选择持久化：首次进入把默认角色落盘；之后一律沿用已保存角色，
+  // 刷新/重渲染/恢复会话都不会重新随机或覆盖用户上次选择。
+  useEffect(() => {
+    if (!l2dEnabled) return;
+    try {
+      persistResolvedLive2dModel(settings.live2d_model);
+    } catch {
+      /* 存储不可用时不阻塞渲染 */
+    }
+  }, [l2dEnabled, settings.live2d_model]);
   const [agentInitUrl, setAgentInitUrl] = useState<string | undefined>(() => {
     try {
       const s = JSON.parse(
@@ -2170,7 +2176,8 @@ export function AIChat({
   const [dialogResults, setDialogResults] = useState<
     { title: string; url: string; source: string }[]
   >([]);
-  const [kbText, setKbText] = useState("");
+  /** 知识库刷新钩子：KB 上下文按需实时读取，这里只保留变更后的重渲染（自动选角已下线） */
+  const [, setKbText] = useState("");
   const [chatFontSize, setChatFontSize] = useState<ChatFontSize>(() =>
     loadChatFontSize(),
   );
@@ -2599,42 +2606,6 @@ export function AIChat({
     },
     [handleFeedback],
   );
-
-  // Live2D auto 模式：让 AI 根据人设/记忆/人格笔记/知识库选一个最契合的角色
-  // 挂载时（auto 已开）与收到 requestAutoPick 时各选一次；缓存 saveAutoPick，避免反复换角
-  const autoPickBusyRef = useRef(false);
-  useEffect(() => {
-    const run = async () => {
-      if (!l2dEnabled || loadLive2dModel() !== LIVE2D_MODEL_AUTO) return;
-      if (autoPickBusyRef.current) return;
-      autoPickBusyRef.current = true;
-      // 延迟等知识库异步加载完成后再选角
-      await new Promise((r) => setTimeout(r, 1000));
-      try {
-        const model = await pickLive2dCharacter(
-          {
-            persona: effCfg.systemPrompt || "",
-            botName: effCfg.botName || "",
-            memory: memory || "",
-            personaKnowledge: personaKnowledge || "",
-            knowledge: kbText || "",
-          },
-          LIVE2D_CHARACTERS,
-        );
-        if (model && getState().modelName !== model) {
-          saveAutoPick(model);
-          loadModel(model).catch(() => {});
-        }
-      } catch {
-        /* AI 选角失败则保持当前（随机兜底）角色 */
-      }
-      autoPickBusyRef.current = false;
-    };
-    run();
-    const unsub = onAutoPickRequest(run);
-    return () => unsub();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [l2dEnabled, effCfg.systemPrompt, effCfg.botName]);
 
   // ---- Live2D 人格来源：默认「角色设定」（AI 以 Live2D 角色人格扮演）；无切换 UI，符合用户偏好 ----
   const [personaMode] = useState<Live2dPersonaMode>(() => loadPersonaMode());
@@ -5331,13 +5302,10 @@ export function AIChat({
           <Live2DBackground />
         </div>
       )}
-      {/* 手机沉浸：语音/思考/说话胶囊挂在角色头部锚点，状态由交互状态机推进 */}
+      {/* 手机沉浸：思考/说话胶囊挂在角色头部锚点，状态由交互状态机推进 */}
       {live2dImmersive && (
         <Live2DInteractionCapsules
           snapshot={interactionSnapshot}
-          ttsOn={ttsOn}
-          speaking={speakingIdx >= 0}
-          onToggleVoice={toggleTts}
           speechText={speechText}
           speechStreaming={streaming && speechVisible}
           speechVisible={speechVisible}
@@ -5493,42 +5461,6 @@ export function AIChat({
               </div>
             )}
             <div className="flex-1" />
-            {live2dImmersive && (
-              <button
-                onClick={() => setImmersiveFocus((v) => !v)}
-                className={`relative ${iconBtn}`}
-                title={immersiveFocus ? "显示消息" : "隐藏消息，看角色"}
-                aria-label={immersiveFocus ? "显示消息" : "隐藏消息，看角色"}
-                aria-pressed={immersiveFocus}
-              >
-                {immersiveFocus ? (
-                  <svg
-                    className="h-[18px] w-[18px]"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.7"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M3 3l18 18M10.5 10.7a2.5 2.5 0 003.4 3.4M9.9 5.2A10.4 10.4 0 0112 5c5 0 9 4.5 9 7 0 1.2-.7 2.6-2 3.9M6.2 6.4C3.9 8 2 10.8 2 12c0 2 3.3 7 10 7 1.5 0 2.9-.3 4.1-.8" />
-                  </svg>
-                ) : (
-                  <svg
-                    className="h-[18px] w-[18px]"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.7"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  >
-                    <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" />
-                    <circle cx="12" cy="12" r="2.6" />
-                  </svg>
-                )}
-              </button>
-            )}
             <button
               onClick={() => {
                 if (agentOpen) refreshKb();

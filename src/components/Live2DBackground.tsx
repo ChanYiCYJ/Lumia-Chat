@@ -13,7 +13,7 @@ import {
   subscribe,
   type Live2dCoreState,
 } from "../lib/live2dCore";
-import { resolveLive2dModel } from "../lib/live2d";
+import { persistResolvedLive2dModel, resolveLive2dModel } from "../lib/live2d";
 import { Live2DFallback, Live2DLoading, Live2DSwitching } from "./Live2DLoading";
 
 /** 只接受渲染帧 poster（data:image/...）；贴图集一律拒绝 */
@@ -53,9 +53,12 @@ export function Live2DBackground() {
     // 手机沉浸全屏：角色垂直居中（避免顶到导航栏/不居中）
     setLive2dVerticalCenter(true);
     attach(el);
+    // 恢复已保存角色并落盘（首次进入才选默认），刷新不会重新选角；
+    // 先落盘再判断加载态，避免别的加载路径已把状态推到 loading 时漏写。
+    const name = persistResolvedLive2dModel(settings.live2d_model);
     const s = getState();
     if (s.status === "idle" || s.status === "error") {
-      loadModel(resolveLive2dModel(settings.live2d_model)).catch(() => {});
+      loadModel(name).catch(() => {});
     }
     return () => {
       setLive2dVerticalCenter(false);

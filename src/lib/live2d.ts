@@ -1068,73 +1068,40 @@ export function randomLive2dModel(): string {
   return list[Math.floor(Math.random() * list.length)].model;
 }
 
-// ---- auto 模式：AI 按记忆/知识库选角（缓存最近一次 AI 选角，避免每次随机）----
-
-/** AI 选角缓存 key */
-export const LIVE2D_AUTO_PICK_KEY = "kimo_live2d_auto_pick";
-/** AI 选角缓存有效期（ms） */
-export const AUTO_PICK_TTL = 60 * 60 * 1000;
-
-export interface Live2dAutoPick {
-  model: string;
-  ts: number;
+/**
+ * 本地保存的角色选择是否仍然可用。
+ * `auto` 是已下线的旧值，与空值、已删除角色一样视为无效，需要回退。
+ */
+export function isValidLive2dModel(
+  model: string,
+  customs: CustomLive2dModel[] = loadCustomModels(),
+): boolean {
+  if (!model || model === LIVE2D_MODEL_AUTO) return false;
+  return (
+    LIVE2D_CHARACTERS.some((c) => c.model === model) ||
+    customs.some((c) => c.model === model)
+  );
 }
 
-export function saveAutoPick(model: string): void {
-  try {
-    lsSet(LIVE2D_AUTO_PICK_KEY, JSON.stringify({ model, ts: Date.now() }));
-  } catch {
-    /* 忽略 */
-  }
-}
-
-export function getAutoPick(): Live2dAutoPick | null {
-  const raw = lsGet(LIVE2D_AUTO_PICK_KEY);
-  if (!raw) return null;
-  try {
-    const p = JSON.parse(raw) as Live2dAutoPick;
-    if (
-      !p ||
-      typeof p.model !== "string" ||
-      !p.model ||
-      typeof p.ts !== "number" ||
-      Date.now() - p.ts > AUTO_PICK_TTL
-    )
-      return null;
-    return p;
-  } catch {
-    return null;
-  }
-}
-
-// ---- auto 选角请求（Live2DStage 开启 auto 时通知 AIChat 让 AI 重新选角）----
-
-type AutoPickListener = () => void;
-const autoPickListeners = new Set<AutoPickListener>();
-
-/** 订阅「auto 选角请求」事件（AIChat 用） */
-export function onAutoPickRequest(fn: AutoPickListener): () => void {
-  autoPickListeners.add(fn);
-  return () => {
-    autoPickListeners.delete(fn);
-  };
-}
-
-/** 发出「auto 选角请求」（Live2DStage 开启 auto 时调用） */
-export function requestAutoPick(): void {
-  autoPickListeners.forEach((fn) => fn());
-}
-
-/** 解析实际加载的模型名：本地 auto→优先用最近 AI 选角（无则随机）；本地指定→本地；否则站点默认/内置默认 */
+/**
+ * 解析实际加载的模型名：本地已保存且有效 → 本地；否则站点默认 → 内置默认。
+ * 纯读取，不做随机或 AI 推荐，刷新不应改变用户上次的选择。
+ */
 export function resolveLive2dModel(settingsModel?: string): string {
   const stored = loadLive2dModel();
-  if (stored === LIVE2D_MODEL_AUTO) {
-    const pick = getAutoPick();
-    if (pick) return pick.model;
-    return randomLive2dModel();
-  }
-  if (stored) return stored;
-  return (settingsModel || "").trim() || DEFAULT_LIVE2D_MODEL;
+  if (isValidLive2dModel(stored)) return stored;
+  const fallback = (settingsModel || "").trim() || DEFAULT_LIVE2D_MODEL;
+  return isValidLive2dModel(fallback) ? fallback : DEFAULT_LIVE2D_MODEL;
+}
+
+/**
+ * 初始化时把确定下来的角色写回本地：
+ * 首次进入落盘默认角色；已保存的有效角色原样保留；失效值回退后同样落盘。
+ */
+export function persistResolvedLive2dModel(settingsModel?: string): string {
+  const resolved = resolveLive2dModel(settingsModel);
+  if (loadLive2dModel() !== resolved) saveLive2dModel(resolved);
+  return resolved;
 }
 
 export interface Live2dPickerCache {

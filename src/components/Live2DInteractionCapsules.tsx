@@ -2,10 +2,10 @@
 // ------------------------------------------------------------------
 // 1. 思考胶囊：订阅角色交互状态机（thinking / searching / retrieving /
 //    tool_executing / speaking / error），只展示事实，不做关键词或定时推断；
-// 2. 语音/说话胶囊（仅手机沉浸传入 tts/说话参数时渲染）：桌面只走状态胶囊，
-//    不传参数时输出与旧版桌面完全一致；
+// 2. 说话胶囊（仅手机沉浸传入 speechText 时渲染）：桌面只走状态胶囊；
 // 3. 头部锚点：胶囊固定挂在角色头顶安全区（顶栏下方、五官上方），
 //    既不遮挡角色表情，也给悬浮层一个统一挂载点。
+// 语音开关入口已移除（TTS 由设置页控制），头顶不再渲染语音胶囊。
 import { memo, useEffect, useRef, useState, type RefObject } from "react";
 import type { CharacterInteractionSnapshot } from "../lib/character/interaction";
 import {
@@ -102,62 +102,11 @@ function WarningIcon() {
   );
 }
 
-/** 语音胶囊文案：朗读中 > 已开 > 已关 */
-export function voiceCapsuleLabel(ttsOn: boolean, speaking: boolean): string {
-  if (speaking) return "朗读中";
-  return ttsOn ? "语音已开" : "语音已关";
-}
-
-function VoiceIcon({ on, speaking }: { on: boolean; speaking: boolean }) {
-  if (speaking) {
-    return (
-      <svg
-        className="h-3.5 w-3.5 shrink-0"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-      >
-        <path d="M11 5L6 9H3v6h3l5 4V5z" />
-        <path d="M15.5 8.5a5 5 0 010 7M18.5 5.5a9 9 0 010 13" />
-      </svg>
-    );
-  }
-  return (
-    <svg
-      className="h-3.5 w-3.5 shrink-0"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M11 5L6 9H3v6h3l5 4V5z" />
-      {on ? (
-        <path d="M15.5 8.5a5 5 0 010 7" />
-      ) : (
-        <path d="M16 9l5 6M21 9l-5 6" />
-      )}
-    </svg>
-  );
-}
-
 export interface Live2DInteractionCapsulesProps {
   /** 交互状态机快照（AIChat 订阅后透传） */
   snapshot: CapsuleSnapshot;
   /** 模型坐标不可用时的兜底比例（默认值见 DEFAULT_CHARACTER_HEAD_ANCHOR_RATIOS） */
   fallbackAnchor?: CharacterHeadAnchorRatios;
-  /** 手机沉浸：TTS 是否开启（不传则不渲染语音胶囊，桌面保持纯状态胶囊） */
-  ttsOn?: boolean;
-  /** 手机沉浸：当前是否有 TTS 正在播放（speakingIdx >= 0） */
-  speaking?: boolean;
-  /** 手机沉浸：点击语音胶囊开/关朗读 */
-  onToggleVoice?: () => void;
   /** 手机沉浸：当前 AI 文本（说话胶囊）；为空时不渲染 */
   speechText?: string;
   /** 是否仍在流式填充 */
@@ -223,9 +172,6 @@ export const Live2DInteractionCapsules = memo(
   function Live2DInteractionCapsules({
     snapshot,
     fallbackAnchor = DEFAULT_CHARACTER_HEAD_ANCHOR_RATIOS,
-    ttsOn,
-    speaking,
-    onToggleVoice,
     speechText,
     speechStreaming = false,
     speechVisible = true,
@@ -283,7 +229,7 @@ export const Live2DInteractionCapsules = memo(
         data-head-anchor-height={anchor ? Math.round(anchor.height) : undefined}
         className="pointer-events-none absolute inset-0 z-[var(--z-content)]"
       >
-        {anchor && (status || onToggleVoice) && (
+        {anchor && status && (
           <div
             className="absolute flex w-max -translate-x-1/2 flex-wrap items-center justify-center gap-1.5"
             style={{
@@ -292,47 +238,21 @@ export const Live2DInteractionCapsules = memo(
               maxWidth: statusMaxWidth,
             }}
           >
-            {status && (
-              <div
-                role="status"
-                aria-live="polite"
-                data-interaction-state={snapshot.state}
-                title={tooltip}
-                className={
-                  "inline-flex max-w-full items-center gap-1.5 rounded-pill border px-3 py-1.5 text-xs shadow-soft backdrop-blur " +
-                  (isError
-                    ? "border-warning/40 bg-surface/90 text-warning-strong"
-                    : "border-line bg-surface/85 text-fg-muted")
-                }
-              >
-                {isError ? <WarningIcon /> : <Spinner />}
-                <span className="truncate">{status}</span>
-              </div>
-            )}
-            {onToggleVoice && (
-              <button
-                type="button"
-                onClick={onToggleVoice}
-                aria-pressed={!!ttsOn}
-                data-voice-state={speaking ? "speaking" : ttsOn ? "on" : "off"}
-                title={ttsOn ? "关闭语音朗读" : "开启语音朗读"}
-                className={
-                  "pointer-events-auto inline-flex h-8 items-center gap-1.5 rounded-pill border bg-surface/85 px-3 text-xs shadow-soft backdrop-blur transition duration-[var(--dur-quick)] ease-out hover:border-line-strong hover:text-fg active:scale-[0.98] " +
-                  (speaking
-                    ? "border-accent/50 text-accent"
-                    : "border-line text-fg-muted")
-                }
-              >
-                <VoiceIcon on={!!ttsOn} speaking={!!speaking} />
-                <span>{voiceCapsuleLabel(!!ttsOn, !!speaking)}</span>
-                {speaking && (
-                  <span
-                    className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-accent"
-                    aria-hidden="true"
-                  />
-                )}
-              </button>
-            )}
+            <div
+              role="status"
+              aria-live="polite"
+              data-interaction-state={snapshot.state}
+              title={tooltip}
+              className={
+                "inline-flex max-w-full items-center gap-1.5 rounded-pill border px-3 py-1.5 text-xs shadow-soft backdrop-blur " +
+                (isError
+                  ? "border-warning/40 bg-surface/90 text-warning-strong"
+                  : "border-line bg-surface/85 text-fg-muted")
+              }
+            >
+              {isError ? <WarningIcon /> : <Spinner />}
+              <span className="truncate">{status}</span>
+            </div>
           </div>
         )}
         {anchor && hasSpeech && (

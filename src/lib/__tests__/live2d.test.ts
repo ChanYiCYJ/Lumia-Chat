@@ -23,7 +23,8 @@ import {
   LIVE2D_CHARACTERS,
   LIVE2D_MODEL_AUTO,
   addCustomModel,
-  getAutoPick,
+  isValidLive2dModel,
+  persistResolvedLive2dModel,
   absoluteLive2dProxyUrl,
   isThirdPartyModelInput,
   live2dProxyUrl,
@@ -32,7 +33,6 @@ import {
   randomLive2dModel,
   removeCustomModel,
   resolveLive2dModel,
-  saveAutoPick,
   type BuildData,
   type HitRegion,
   pickTapReaction,
@@ -228,19 +228,14 @@ describe("live2d · 情感动作映射 + 角色名", () => {
   });
 });
 
-describe("live2d · auto 随机角色", () => {
+describe("live2d · 角色选择的持久化与回退", () => {
   it("randomLive2dModel 总是返回精选角色列表里的模型", () => {
     for (let i = 0; i < 50; i++) {
       const m = randomLive2dModel();
       expect(LIVE2D_CHARACTERS.some((c) => c.model === m)).toBe(true);
     }
   });
-  it("resolveLive2dModel: 本地 auto → 随机精选角色", () => {
-    saveLive2dModel(LIVE2D_MODEL_AUTO);
-    const m = resolveLive2dModel("011_casual");
-    expect(LIVE2D_CHARACTERS.some((c) => c.model === m)).toBe(true);
-  });
-  it("resolveLive2dModel: 本地指定优先于站点默认", () => {
+  it("resolveLive2dModel: 本地有效选择优先于站点默认", () => {
     saveLive2dModel("011_casual");
     expect(resolveLive2dModel("001_casual")).toBe("011_casual");
   });
@@ -248,16 +243,33 @@ describe("live2d · auto 随机角色", () => {
     expect(resolveLive2dModel("015_casual")).toBe("015_casual");
     expect(resolveLive2dModel("")).toBe(DEFAULT_LIVE2D_MODEL);
   });
-  it("auto 模式优先用最近 AI 选角缓存", () => {
+  it("resolveLive2dModel: 旧 auto 值视为无效，回退且不再随机", () => {
     saveLive2dModel(LIVE2D_MODEL_AUTO);
-    saveAutoPick("021_casual");
-    expect(getAutoPick()?.model).toBe("021_casual");
-    expect(resolveLive2dModel("001_casual")).toBe("021_casual");
+    expect(resolveLive2dModel("011_casual")).toBe("011_casual");
+    expect(resolveLive2dModel("")).toBe(DEFAULT_LIVE2D_MODEL);
+    expect(resolveLive2dModel("001_casual")).toBe("001_casual");
   });
-  it("auto 模式无缓存时回退随机精选角色", () => {
-    saveLive2dModel(LIVE2D_MODEL_AUTO);
-    const m = resolveLive2dModel("001_casual");
-    expect(LIVE2D_CHARACTERS.some((c) => c.model === m)).toBe(true);
+  it("resolveLive2dModel: 已删除/不存在的模型回退到默认", () => {
+    saveLive2dModel("999_missing");
+    expect(isValidLive2dModel("999_missing")).toBe(false);
+    expect(resolveLive2dModel("015_casual")).toBe("015_casual");
+  });
+  it("persistResolvedLive2dModel: 首次进入落盘默认角色", () => {
+    expect(loadLive2dModel()).toBe("");
+    expect(persistResolvedLive2dModel("")).toBe(DEFAULT_LIVE2D_MODEL);
+    expect(loadLive2dModel()).toBe(DEFAULT_LIVE2D_MODEL);
+  });
+  it("persistResolvedLive2dModel: 已保存角色保持不变，刷新不重新选角", () => {
+    saveLive2dModel("011_casual");
+    for (let i = 0; i < 3; i++) {
+      expect(persistResolvedLive2dModel("001_casual")).toBe("011_casual");
+      expect(loadLive2dModel()).toBe("011_casual");
+    }
+  });
+  it("persistResolvedLive2dModel: 失效值回退后同样落盘", () => {
+    saveLive2dModel("999_missing");
+    expect(persistResolvedLive2dModel("015_casual")).toBe("015_casual");
+    expect(loadLive2dModel()).toBe("015_casual");
   });
 });
 
