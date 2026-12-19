@@ -332,6 +332,8 @@ interface Session {
   title: string;
   messages: Message[];
   createdAt: number;
+  /** 最近一次消息变更时间：会话列表用于展示活跃时间（旧数据缺省时回落到 createdAt） */
+  updatedAt?: number;
 }
 
 /**
@@ -1302,9 +1304,30 @@ async function streamChat(
 /** TTS 朗读文本 */
 const SESSION_STORAGE = (pageId: number) =>
   STORAGE_PREFIX + "sessions_" + pageId;
+/** 当前主对话会话：刷新后继续上次打开的会话 */
+const ACTIVE_SESSION_STORAGE = (pageId: number) =>
+  STORAGE_PREFIX + "active_session_" + pageId;
 
 function uid() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+}
+
+/** 会话列表时间：今天显示时:分，昨天显示「昨天」，同年显示月/日，跨年显示年月日 */
+function formatSessionTime(ts?: number): string {
+  if (!ts || !Number.isFinite(ts)) return "";
+  const d = new Date(ts);
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) {
+    return `${String(d.getHours()).padStart(2, "0")}:${String(
+      d.getMinutes(),
+    ).padStart(2, "0")}`;
+  }
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (d.toDateString() === yesterday.toDateString()) return "昨天";
+  if (d.getFullYear() === now.getFullYear())
+    return `${d.getMonth() + 1}/${d.getDate()}`;
+  return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`;
 }
 
 /** 用 AI 从对话上下文提炼 1 个搜索关键词（避免把闲聊/追问当关键词），失败返回空串 */
@@ -1638,9 +1661,26 @@ export function AIChat({
       { id: uid(), title: "新对话", messages: [], createdAt: Date.now() },
     ];
   });
-  const [activeId, setActiveId] = useState<string>(() => sessions[0]?.id || "");
+  const [activeId, setActiveId] = useState<string>(() => {
+    try {
+      const saved = localStorage.getItem(ACTIVE_SESSION_STORAGE(pageId));
+      if (saved && sessions.some((s) => s.id === saved)) return saved;
+    } catch {}
+    return sessions[0]?.id || "";
+  });
   const [input, setInput] = useState("");
+  /** 会话草稿：切换会话时各自保留输入内容，避免把 A 会话的草稿带进 B 会话 */
+  const sessionDraftsRef = useRef<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
+  /** 生成中的会话 id：切到其他会话时不把「生成中」错误显示在当前会话上 */
+  const [generatingId, setGeneratingId] = useState<string | null>(null);
+  // 刷新后继续上次打开的主对话会话（会话被删除时上面的校验会回落到最新会话）
+  useEffect(() => {
+    if (!activeId) return;
+    try {
+      localStorage.setItem(ACTIVE_SESSION_STORAGE(pageId), activeId);
+    } catch {}
+  }, [activeId, pageId]);
   /**
    * 流式进行中标记：用于「流式期间最后一条消息走轻量纯文本渲染，完成后切回 Markdown」，
    * 避免每条 stream chunk 触发 ReactMarkdown 解析 + 语法高亮拖垮低端设备。
@@ -1713,9 +1753,8 @@ export function AIChat({
   /** 顶栏高度（全屏页从顶栏下方开始，不遮挡顶栏） */
   const [headerH, setHeaderH] = useState(56);
   const headerRef = useRef<HTMLDivElement>(null);
-  /** 会话搜索：默认收起，点击会话标题旁的搜索图标才展开 */
+  /** 会话搜索：常驻顶部搜索框，按标题过滤 */
   const [wsQuery, setWsQuery] = useState("");
-  const [sessionSearchOpen, setSessionSearchOpen] = useState(false);
   /** 触摸长按（移动端会话管理入口）：500ms 后打开上下文菜单 */
   const longPressRef = useRef<{
     timer: number;
@@ -1737,6 +1776,8 @@ export function AIChat({
     left: number;
     top: number;
   } | null>(null);
+  /** 菜单关闭后把焦点还给触发按钮（键盘可达） */
+  const sessionMenuTriggerRef = useRef<HTMLElement | null>(null);
   /** 删除会话前的确认（复用 ConfirmDialog） */
   const [confirmSession, setConfirmSession] = useState<Session | null>(null);
   const [articleOpen, setArticleOpen] = useState(false);
@@ -2690,7 +2731,7 @@ export function AIChat({
             s.title === "新对话" && msgs.length && msgs[0].role === "user"
               ? msgs[0].content.slice(0, 20)
               : s.title;
-          return { ...s, messages: msgs, title };
+          return { ...s, messages: msgs, title, updatedAt: Date.now() };
         });
         persistSessions(next);
         return next;
@@ -2798,6 +2839,8 @@ export function AIChat({
   );
 
   const newSession = useCallback(() => {
+    // 切走前保留当前会话草稿；新会话从空输入开始
+    sessionDraftsRef.current[activeId] = input;
     const s: Session = {
       id: uid(),
       title: "新对话",
@@ -2806,6 +2849,8 @@ export function AIChat({
     };
     saveSessions([s, ...sessions]);
     setActiveId(s.id);
+    setInput("");
+    setKbAttachments([]);
     setStick(true);
     setSidebarOpen(false);
     setLimitReached(false);
@@ -2821,35 +2866,62 @@ export function AIChat({
     setKbPickerOpen(false);
     setArtifacts([]);
     setActiveArtifactId(undefined);
-  }, [sessions, saveSessions]);
+  }, [activeId, input, sessions, saveSessions]);
 
-  const selectSession = useCallback((id: string) => {
-    setActiveId(id);
-    setStick(true);
-    setSidebarOpen(false);
-    setMainView("chat"); // 点击会话 → 无论当前在哪个全屏页都回到对话
-    setAgentOpen(false);
-  }, []);
+  const selectSession = useCallback(
+    (id: string) => {
+      if (id !== activeId) {
+        // 每个会话保留自己的草稿；知识库附件属于当前待发消息，不跨会话带走
+        sessionDraftsRef.current[activeId] = input;
+        setInput(sessionDraftsRef.current[id] || "");
+        setKbAttachments([]);
+        // 清理上一会话的临时工具/检索状态，避免串到另一个会话
+        setToolCalls([]);
+        setDialogResults([]);
+        setAgentKbOpen(undefined);
+        setAgentEditContent(undefined);
+        setAgentInitUrl(undefined);
+        setKbPickerOpen(false);
+      }
+      setActiveId(id);
+      setStick(true);
+      setSidebarOpen(false);
+      setMainView("chat"); // 点击会话 → 无论当前在哪个全屏页都回到对话
+      setAgentOpen(false);
+    },
+    [activeId, input],
+  );
 
   const deleteSession = useCallback(
     (id: string) => {
       const rest = sessions.filter((s) => s.id !== id);
-      saveSessions(
-        rest.length
-          ? rest
-          : [
-              {
-                id: uid(),
-                title: "新对话",
-                messages: [],
-                createdAt: Date.now(),
-              },
-            ],
-      );
-      if (id === activeId) setActiveId((rest[0] || sessions[0]).id);
+      // 删掉最后一个会话时立即补一个空会话，避免 activeId 指向已删除项
+      const next = rest.length
+        ? rest
+        : [
+            {
+              id: uid(),
+              title: "新对话",
+              messages: [],
+              createdAt: Date.now(),
+            },
+          ];
+      saveSessions(next);
+      delete sessionDraftsRef.current[id];
+      // 删除正在生成的会话：中止本轮请求，避免后台继续写已删除的会话
+      if (id === generatingId) {
+        abortRef.current?.abort();
+        abortRef.current = null;
+      }
+      if (id === activeId) {
+        const nextId = next[0].id;
+        setActiveId(nextId);
+        setInput(sessionDraftsRef.current[nextId] || "");
+        setKbAttachments([]);
+      }
       clearSessionArtifacts(pageId, id);
     },
-    [sessions, activeId, saveSessions, pageId],
+    [sessions, activeId, generatingId, saveSessions, pageId],
   );
 
   // 侧边栏会话拖拽排序（HTML5 DnD，桌面端）：拖动卡片重排，顺序随 sessions 持久化；重命名中禁止拖拽
@@ -3440,6 +3512,7 @@ export function AIChat({
     setInput("");
     setKbAttachments([]);
     setLoading(true);
+    setGeneratingId(activeId);
     // Live2D 预判：先按用户消息情绪做出反应（听到你开心/难过就相应表情）；中性时按消息类型随机回应
     if (l2dEnabled) {
       const reacted = detectEmotion(t);
@@ -4032,6 +4105,7 @@ export function AIChat({
       if (abortRef.current === ctrl) abortRef.current = null;
       endStreaming();
       setLoading(false);
+      setGeneratingId(null);
       // 中断/失败立即收尾胶囊；成功在整轮结束（含搜索重答）后统一收尾
       if (abortedRun) settleInteraction("cancelled");
       else if (failed) settleInteraction("failed");
@@ -4998,6 +5072,14 @@ export function AIChat({
   const iconBtn =
     "grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-control text-fg-muted transition duration-[var(--dur-quick)] ease-out hover:bg-sunken hover:text-fg active:bg-line/60";
 
+  /** 当前会话是否在生成：切到别的会话后不把生成态错挂到当前会话上 */
+  const busyHere = loading && (generatingId === null || generatingId === activeId);
+  /** 另一个会话正在生成：顶部给出可跳回的提示，避免误以为当前会话卡住 */
+  const generatingElsewhere =
+    loading && !!generatingId && generatingId !== activeId
+      ? sessions.find((s) => s.id === generatingId)
+      : undefined;
+
   const chatBody = (
     <div
       className={
@@ -5319,6 +5401,27 @@ export function AIChat({
         )}
       </div>
 
+      {/* 另一会话正在生成：明确提示并提供一键跳回，当前会话不误显示生成中 */}
+      {generatingElsewhere && (
+        <div className="relative z-[var(--z-sticky)] mx-auto flex w-full max-w-3xl shrink-0 px-3 pb-1.5 sm:px-6">
+          <div className="flex min-w-0 flex-1 items-center gap-2 rounded-control bg-sunken/70 px-3 py-1.5 text-xs text-fg-muted">
+            <span
+              className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-accent"
+              aria-hidden
+            />
+            <span className="min-w-0 flex-1 truncate">
+              「{generatingElsewhere.title}」正在生成…
+            </span>
+            <button
+              onClick={() => selectSession(generatingElsewhere.id)}
+              className="shrink-0 cursor-pointer rounded-md px-1.5 py-0.5 font-medium text-accent transition hover:bg-accent-soft"
+            >
+              查看
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* 角色舞台：占据顶栏与消息区之间的剩余空间，角色在这里完整展示；
           消息区独立放在它下方，不再叠在角色主体上 */}
       {live2dImmersive && (
@@ -5440,7 +5543,7 @@ export function AIChat({
                             onOpenAgent={handleOpenAgent}
                             feedbackRating={feedbackRatingMap[i] || 0}
                             onFeedback={handleMessageFeedback}
-                            busy={loading}
+                            busy={busyHere}
                             onStudyAsk={handleStudyAsk}
                             onOpenStudy={handleOpenStudy}
                             bubble={live2dImmersive}
@@ -5448,7 +5551,7 @@ export function AIChat({
                             onOpenSettings={openSettingsPage}
                             thinkingMs={cachedThinkMs}
                             thinkingStreaming={
-                              isStreamingThis && liveThinking && loading
+                              isStreamingThis && liveThinking && busyHere
                             }
                             sessionId={activeId}
                             choiceOptions={
@@ -5482,7 +5585,7 @@ export function AIChat({
                         </div>
                       )}
                     {/* 桌面：沿用极简状态行（搜索/生成 + 当前动作 + 条数） */}
-                    {!live2dImmersive && loading && (
+                    {!live2dImmersive && busyHere && (
                       <SearchStatusLine
                         isSearch={!!(searchPlan || searching)}
                         activity={liveActivities[liveActivities.length - 1]}
@@ -5547,6 +5650,35 @@ export function AIChat({
               </div>
             </div>
           </div>
+
+      {/* 长会话：用户上翻离开底部后，提供不占布局的「回到底部」 */}
+      {!live2dImmersive && !stick && messages.length > 0 && (
+        <div className="pointer-events-none relative z-[var(--z-sticky)] -mt-9 flex shrink-0 justify-center">
+          <button
+            onClick={() => {
+              setStick(true);
+              stickRef.current = true;
+              const el = msgListRef.current;
+              if (el) el.scrollTop = el.scrollHeight;
+            }}
+            className="pointer-events-auto inline-flex cursor-pointer items-center gap-1 rounded-full border border-line bg-surface/95 px-3 py-1.5 text-xs text-fg-muted shadow-soft transition duration-[var(--dur-quick)] hover:text-fg"
+            aria-label="回到底部"
+          >
+            <svg
+              className="h-3.5 w-3.5"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M12 5v14m0 0l-6-6m6 6l6-6" />
+            </svg>
+            回到底部
+          </button>
+        </div>
+      )}
 
       {live2dImmersive && immersiveFocus && (
         <div className="relative z-[var(--z-sticky)] flex shrink-0 justify-center pb-1">
@@ -5767,7 +5899,13 @@ export function AIChat({
                   send();
                 }
               }}
-              placeholder={`向 ${config.botName || "AI"} 发送消息…`}
+              placeholder={
+                loading
+                  ? generatingElsewhere
+                    ? `「${generatingElsewhere.title}」正在生成…`
+                    : "正在生成回复…"
+                  : `向 ${config.botName || "AI"} 发送消息…`
+              }
               disabled={loading || (loreLoading && !live2dImmersive)}
               rows={1}
               enterKeyHint="send"
@@ -5817,46 +5955,39 @@ export function AIChat({
     </div>
   );
 
+  /** 会话过滤：保留原始索引，拖动排序仍作用于完整列表 */
+  const sessionQuery = wsQuery.trim().toLowerCase();
+  const visibleSessions = sessions
+    .map((s, idx) => ({ s, idx }))
+    .filter(({ s }) => !sessionQuery || s.title.toLowerCase().includes(sessionQuery));
+
   const sidebar = (
     <div className="flex h-full w-full flex-col bg-bg pt-[env(safe-area-inset-top)]">
-      {/* 顶部操作：新建会话（主操作）+ 会话搜索，始终同一行 */}
+      {/* 顶部：新建会话（主操作）+ 常驻搜索；窄屏抽屉提供显式收起 */}
       <div className="px-3 pb-1.5 pt-3">
         <div className="flex items-center gap-2">
-        <button
-          onClick={newSession}
-          className="flex h-10 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-control bg-brand px-3 text-sub font-medium text-on-brand transition duration-[var(--dur-quick)] ease-out hover:opacity-90 active:bg-brand/90"
-        >
-          <svg
-            className="h-3.5 w-3.5"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
+          <button
+            onClick={newSession}
+            className="flex h-10 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-control bg-brand px-3 text-sub font-medium text-on-brand transition duration-[var(--dur-quick)] ease-out hover:opacity-90 active:scale-[0.99] active:bg-brand/90"
           >
-            <path strokeLinecap="round" d="M12 5v14m7-7H5" />
-          </svg>
-          新建会话
-        </button>
-        <button
-          onClick={() => {
-            if (sessionSearchOpen) {
-              setWsQuery("");
-              setSessionSearchOpen(false);
-            } else {
-              setSessionSearchOpen(true);
-            }
-          }}
-          className={
-            "grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-control transition-colors duration-[var(--dur-quick)] " +
-            (sessionSearchOpen
-              ? "bg-accent-soft text-accent"
-              : "text-fg-faint hover:bg-sunken hover:text-fg")
-          }
-          title={sessionSearchOpen ? "关闭搜索" : "搜索会话"}
-          aria-label={sessionSearchOpen ? "关闭会话搜索" : "搜索会话"}
-          aria-expanded={sessionSearchOpen}
-        >
-          {sessionSearchOpen ? (
+            <svg
+              className="h-3.5 w-3.5"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+            >
+              <path strokeLinecap="round" d="M12 5v14m7-7H5" />
+            </svg>
+            新建会话
+          </button>
+          {/* 窄屏抽屉：显式收起；桌面端用顶栏菜单按钮折叠 */}
+          <button
+            onClick={() => setSidebarOpen(false)}
+            className="grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-control text-fg-faint transition-colors duration-[var(--dur-quick)] hover:bg-sunken hover:text-fg lg:hidden"
+            title="收起会话列表"
+            aria-label="收起会话列表"
+          >
             <svg
               className="h-4 w-4"
               viewBox="0 0 24 24"
@@ -5867,20 +5998,50 @@ export function AIChat({
             >
               <path d="M6 18L18 6M6 6l12 12" />
             </svg>
-          ) : (
-            <svg
-              className="h-4 w-4"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.7"
-              strokeLinecap="round"
+          </button>
+        </div>
+        {/* 搜索常驻：按标题过滤，Enter 直接打开第一条匹配会话 */}
+        <div className="mt-2 flex h-9 items-center gap-2 rounded-control bg-sunken/70 px-3 transition duration-[var(--dur-quick)] focus-within:bg-surface focus-within:ring-1 focus-within:ring-accent/25">
+          <svg
+            className="h-3.5 w-3.5 shrink-0 text-fg-faint"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.7"
+            strokeLinecap="round"
+          >
+            <circle cx="11" cy="11" r="7" />
+            <path d="M21 21l-4.35-4.35" />
+          </svg>
+          <input
+            value={wsQuery}
+            onChange={(e) => setWsQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") setWsQuery("");
+              if (e.key === "Enter" && visibleSessions[0])
+                selectSession(visibleSessions[0].s.id);
+            }}
+            placeholder="搜索会话…"
+            aria-label="搜索会话"
+            className="min-w-0 flex-1 bg-transparent text-meta text-fg outline-none placeholder:text-fg-faint"
+          />
+          {wsQuery && (
+            <button
+              onClick={() => setWsQuery("")}
+              className="shrink-0 cursor-pointer rounded p-0.5 text-fg-faint transition hover:text-fg"
+              aria-label="清空搜索"
             >
-              <circle cx="11" cy="11" r="7" />
-              <path d="M21 21l-4.35-4.35" />
-            </svg>
+              <svg
+                className="h-3 w-3"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+              >
+                <path strokeLinecap="round" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
           )}
-        </button>
         </div>
         {syncStatus.state === "syncing" && (
           <div className="mt-2 flex items-center justify-center gap-1.5 rounded-control bg-surface px-3 py-1.5 text-xs text-fg-muted">
@@ -5907,60 +6068,19 @@ export function AIChat({
           </div>
         )}
       </div>
-      {/* 历史会话：无标题/计数，列表独占中部剩余空间并独立滚动 */}
-
-      {/* 搜索展开：淡入 + 高度自然撑开，不挤压下方列表结构 */}
-      {sessionSearchOpen && (
-        <div className="animate-[kfade_0.18s_ease-out] px-3 pb-2 pt-1">
-          <div className="flex h-9 items-center gap-2 rounded-control bg-sunken/70 px-3 transition duration-[var(--dur-quick)] focus-within:bg-surface focus-within:ring-1 focus-within:ring-accent/25">
-            <svg
-              className="h-3.5 w-3.5 shrink-0 text-fg-faint"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.7"
-              strokeLinecap="round"
-            >
-              <circle cx="11" cy="11" r="7" />
-              <path d="M21 21l-4.35-4.35" />
-            </svg>
-            <input
-              autoFocus
-              value={wsQuery}
-              onChange={(e) => setWsQuery(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") {
-                  setWsQuery("");
-                  setSessionSearchOpen(false);
-                }
-              }}
-              placeholder="搜索历史会话…"
-              className="min-w-0 flex-1 bg-transparent text-meta text-fg outline-none placeholder:text-fg-faint"
-            />
-            {wsQuery && (
-              <button
-                onClick={() => setWsQuery("")}
-                className="shrink-0 rounded p-0.5 text-fg-faint transition hover:text-fg"
-                aria-label="清空搜索"
-              >
-                <svg
-                  className="h-3 w-3"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                >
-                  <path strokeLinecap="round" d="M6 18L18 6M6 6l12 12" />
-                </svg>
-              </button>
-            )}
-          </div>
-        </div>
-      )}
+      {/* 会话区标题：与底部功能导航区分，避免把知识库/设置误当成会话 */}
+      <div className="flex shrink-0 items-baseline justify-between px-4 pb-1 pt-1 text-xs text-fg-faint">
+        <span className="font-medium">对话</span>
+        <span className="tabular-nums" title="会话数量">
+          {sessionQuery
+            ? `${visibleSessions.length}/${sessions.length}`
+            : sessions.length}
+        </span>
+      </div>
       <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain px-3 pb-2">
         {sessions.length === 0 && (
           <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
-            <span className="grid h-9 w-9 place-items-center rounded-full bg-sunken/70 text-fg-faint">
+            <span className="grid h-10 w-10 place-items-center rounded-full bg-sunken/70 text-fg-faint">
               <svg
                 className="h-4 w-4"
                 viewBox="0 0 24 24"
@@ -5975,161 +6095,230 @@ export function AIChat({
                 />
               </svg>
             </span>
+            <p className="text-sub font-medium text-fg">还没有会话</p>
             <p className="text-xs leading-relaxed text-fg-faint">
-              暂无会话
-              <br />
-              点击上方「新建会话」开始对话
+              新建会话后即可开始对话，历史记录保存在本机。
             </p>
+            <button
+              onClick={newSession}
+              className="mt-1 inline-flex cursor-pointer items-center gap-1 rounded-control px-2.5 py-1.5 text-xs font-medium text-accent transition hover:bg-accent-soft"
+            >
+              <svg
+                className="h-3 w-3"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+              >
+                <path strokeLinecap="round" d="M12 5v14m7-7H5" />
+              </svg>
+              新建会话
+            </button>
           </div>
         )}
-        {sessions.length > 0 &&
-          wsQuery.trim() &&
-          !sessions.some((s) =>
-            s.title.toLowerCase().includes(wsQuery.trim().toLowerCase()),
-          ) && (
-            <p className="px-2 py-8 text-center text-xs text-fg-faint">
-              没有匹配的会话
+        {sessions.length > 0 && sessionQuery && visibleSessions.length === 0 && (
+          <div className="flex flex-col items-center gap-2 px-4 py-8 text-center">
+            <span className="grid h-9 w-9 place-items-center rounded-full bg-sunken/70 text-fg-faint">
+              <svg
+                className="h-4 w-4"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.7"
+                strokeLinecap="round"
+              >
+                <circle cx="11" cy="11" r="7" />
+                <path d="M21 21l-4.35-4.35" />
+              </svg>
+            </span>
+            <p className="text-sub font-medium text-fg">没有匹配的会话</p>
+            <p className="text-xs leading-relaxed text-fg-faint">
+              试试其他关键词，或清空搜索查看全部会话。
             </p>
-          )}
-        {sessions
-          .map((s, idx) => ({ s, idx }))
-          .filter(
-            ({ s }) =>
-              !wsQuery.trim() ||
-              s.title.toLowerCase().includes(wsQuery.trim().toLowerCase()),
-          )
-          .map(({ s, idx }) => {
-            const active = s.id === activeId;
-            const isDragging = dragIdx === idx;
-            const isDragOver =
-              dragOverIdx === idx && dragIdx !== null && dragIdx !== idx;
-            return (
-              <div
-                key={s.id}
-                role="button"
-                tabIndex={0}
-                onClick={() => {
-                  if (suppressSessionClickRef.current === s.id) {
-                    suppressSessionClickRef.current = null;
-                    return;
+            <button
+              onClick={() => setWsQuery("")}
+              className="mt-1 cursor-pointer rounded-control px-2.5 py-1.5 text-xs font-medium text-accent transition hover:bg-accent-soft"
+            >
+              清空搜索
+            </button>
+          </div>
+        )}
+        {visibleSessions.map(({ s, idx }) => {
+          const active = s.id === activeId;
+          const generating = s.id === generatingId;
+          const isDragging = dragIdx === idx;
+          const isDragOver =
+            dragOverIdx === idx && dragIdx !== null && dragIdx !== idx;
+          const editing = s.id === editingSessionId;
+          return (
+            <div
+              key={s.id}
+              onContextMenu={(e) => {
+                if (editing) return;
+                e.preventDefault();
+                openSessionMenuAt(
+                  s.id,
+                  (e.currentTarget as HTMLElement).getBoundingClientRect(),
+                );
+              }}
+              onPointerDown={(e) => {
+                if (e.pointerType === "mouse" || editing) return;
+                const el = e.currentTarget as HTMLElement;
+                if (longPressRef.current)
+                  window.clearTimeout(longPressRef.current.timer);
+                const timer = window.setTimeout(() => {
+                  if (!longPressRef.current) return;
+                  longPressRef.current.fired = true;
+                  suppressSessionClickRef.current = s.id;
+                  openSessionMenuAt(s.id, el.getBoundingClientRect());
+                }, 500);
+                longPressRef.current = {
+                  timer,
+                  fired: false,
+                  x: e.clientX,
+                  y: e.clientY,
+                };
+              }}
+              onPointerMove={(e) => {
+                // 滑动超过 10px 视为滚动，取消长按；轻微抖动不误伤
+                if (longPressRef.current && !longPressRef.current.fired) {
+                  const dx = e.clientX - longPressRef.current.x;
+                  const dy = e.clientY - longPressRef.current.y;
+                  if (dx * dx + dy * dy > 100) {
+                    window.clearTimeout(longPressRef.current.timer);
+                    longPressRef.current = null;
                   }
-                  selectSession(s.id);
-                }}
-                onKeyDown={(e) => {
-                  if (s.id === editingSessionId) return;
-                  if (
-                    e.key === "ContextMenu" ||
-                    (e.shiftKey && e.key === "F10")
-                  ) {
-                    e.preventDefault();
+                }
+              }}
+              onPointerUp={() => {
+                if (longPressRef.current) {
+                  window.clearTimeout(longPressRef.current.timer);
+                  longPressRef.current = null;
+                }
+              }}
+              onPointerCancel={() => {
+                if (longPressRef.current) {
+                  window.clearTimeout(longPressRef.current.timer);
+                  longPressRef.current = null;
+                }
+              }}
+              onPointerLeave={() => {
+                if (longPressRef.current) {
+                  window.clearTimeout(longPressRef.current.timer);
+                  longPressRef.current = null;
+                }
+              }}
+              draggable={!editingSessionId}
+              onDragStart={(e) => handleSessionDragStart(e, idx)}
+              onDragOver={(e) => handleSessionDragOver(e, idx)}
+              onDrop={(e) => handleSessionDrop(e, idx)}
+              onDragEnd={handleSessionDragEnd}
+              className={`group relative flex h-10 max-sm:h-11 items-center rounded-xl pr-0.5 transition-colors duration-[var(--dur-quick)] ease-out ${active ? "bg-accent-soft/80 font-medium text-fg" : "text-fg-muted hover:bg-sunken/60 hover:text-fg"} ${isDragging ? "opacity-50" : ""} ${isDragOver ? "ring-1 ring-inset ring-accent/25" : ""}`}
+            >
+              {/* 激活态左侧竖条：明确但克制 */}
+              {active && (
+                <span className="absolute left-0 top-1/2 h-3.5 w-[2px] -translate-y-1/2 rounded-full bg-accent/80" />
+              )}
+              {editing ? (
+                <input
+                  autoFocus
+                  value={editTitle}
+                  onChange={(e) => setEditTitle(e.target.value)}
+                  onBlur={commitRename}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") commitRename();
+                    if (e.key === "Escape") setEditingSessionId(null);
+                  }}
+                  onClick={(e) => e.stopPropagation()}
+                  className="mx-3 h-7 min-w-0 flex-1 rounded-md border border-border-control bg-surface px-1.5 py-0.5 text-xs text-fg outline-none"
+                />
+              ) : (
+                <button
+                  type="button"
+                  draggable={false}
+                  onClick={() => {
+                    if (suppressSessionClickRef.current === s.id) {
+                      suppressSessionClickRef.current = null;
+                      return;
+                    }
+                    selectSession(s.id);
+                  }}
+                  onKeyDown={(e) => {
+                    if (
+                      e.key === "ContextMenu" ||
+                      (e.shiftKey && e.key === "F10")
+                    ) {
+                      e.preventDefault();
+                      openSessionMenuAt(
+                        s.id,
+                        e.currentTarget.getBoundingClientRect(),
+                      );
+                    }
+                  }}
+                  title={active ? `${s.title}（当前会话）` : s.title}
+                  className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-xl px-3 text-left outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent/40"
+                >
+                  {generating && (
+                    <span
+                      className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-accent"
+                      title="正在生成"
+                    />
+                  )}
+                  <span className="min-w-0 flex-1 truncate">{s.title}</span>
+                  <span
+                    className={`w-9 shrink-0 text-right text-xs tabular-nums transition-opacity duration-[var(--dur-quick)] group-hover:opacity-0 max-sm:hidden ${
+                      active ? "text-accent/70" : "text-fg-faint"
+                    }`}
+                    title={formatSessionTime(s.updatedAt || s.createdAt)}
+                  >
+                    {formatSessionTime(s.updatedAt || s.createdAt)}
+                  </span>
+                </button>
+              )}
+              {!editing && (
+                <button
+                  type="button"
+                  draggable={false}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    sessionMenuTriggerRef.current = e.currentTarget;
                     openSessionMenuAt(
                       s.id,
-                      (e.currentTarget as HTMLElement).getBoundingClientRect(),
+                      e.currentTarget.getBoundingClientRect(),
                     );
-                    return;
-                  }
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    selectSession(s.id);
-                  }
-                }}
-                onContextMenu={(e) => {
-                  if (s.id === editingSessionId) return;
-                  e.preventDefault();
-                  openSessionMenuAt(
-                    s.id,
-                    (e.currentTarget as HTMLElement).getBoundingClientRect(),
-                  );
-                }}
-                onPointerDown={(e) => {
-                  if (e.pointerType === "mouse" || s.id === editingSessionId)
-                    return;
-                  const el = e.currentTarget as HTMLElement;
-                  if (longPressRef.current)
-                    window.clearTimeout(longPressRef.current.timer);
-                  const timer = window.setTimeout(() => {
-                    if (!longPressRef.current) return;
-                    longPressRef.current.fired = true;
-                    suppressSessionClickRef.current = s.id;
-                    openSessionMenuAt(s.id, el.getBoundingClientRect());
-                  }, 500);
-                  longPressRef.current = {
-                    timer,
-                    fired: false,
-                    x: e.clientX,
-                    y: e.clientY,
-                  };
-                }}
-                onPointerMove={(e) => {
-                  // 滑动超过 10px 视为滚动，取消长按；轻微抖动不误伤
-                  if (longPressRef.current && !longPressRef.current.fired) {
-                    const dx = e.clientX - longPressRef.current.x;
-                    const dy = e.clientY - longPressRef.current.y;
-                    if (dx * dx + dy * dy > 100) {
-                      window.clearTimeout(longPressRef.current.timer);
-                      longPressRef.current = null;
-                    }
-                  }
-                }}
-                onPointerUp={() => {
-                  if (longPressRef.current) {
-                    window.clearTimeout(longPressRef.current.timer);
-                    longPressRef.current = null;
-                  }
-                }}
-                onPointerCancel={() => {
-                  if (longPressRef.current) {
-                    window.clearTimeout(longPressRef.current.timer);
-                    longPressRef.current = null;
-                  }
-                }}
-                onPointerLeave={() => {
-                  if (longPressRef.current) {
-                    window.clearTimeout(longPressRef.current.timer);
-                    longPressRef.current = null;
-                  }
-                }}
-                draggable={!editingSessionId}
-                onDragStart={(e) => handleSessionDragStart(e, idx)}
-                onDragOver={(e) => handleSessionDragOver(e, idx)}
-                onDrop={(e) => handleSessionDrop(e, idx)}
-                onDragEnd={handleSessionDragEnd}
-                title={
-                  active
-                    ? "当前会话 · 右键/长按管理 · 可拖动排序"
-                    : "点击打开 · 右键/长按管理 · 可拖动排序"
-                }
-                className={`group relative flex h-10 max-sm:h-11 cursor-pointer items-center gap-2 rounded-xl px-3 text-sub transition-colors duration-[var(--dur-quick)] ease-out ${active ? "bg-accent-soft/80 font-medium text-fg" : "text-fg-muted hover:bg-sunken/60 hover:text-fg"} ${isDragging ? "opacity-50" : ""} ${isDragOver ? "ring-1 ring-inset ring-accent/25" : ""}`}
-              >
-                {/* 激活态左侧竖条 */}
-                {active && (
-                  <span className="absolute left-0 top-1/2 h-3.5 w-[2px] -translate-y-1/2 rounded-full bg-accent/80" />
-                )}
-                {s.id === editingSessionId ? (
-                  <input
-                    autoFocus
-                    value={editTitle}
-                    onChange={(e) => setEditTitle(e.target.value)}
-                    onBlur={commitRename}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") commitRename();
-                      if (e.key === "Escape") setEditingSessionId(null);
-                    }}
-                    onClick={(e) => e.stopPropagation()}
-                    className="min-w-0 flex-1 rounded-md border border-border-control bg-surface px-1.5 py-0.5 text-xs text-fg outline-none"
-                  />
-                ) : (
-                  <span className="min-w-0 flex-1 truncate">{s.title}</span>
-                )}
-              </div>
-            );
-          })}
+                  }}
+                  aria-label={`会话操作：${s.title}`}
+                  aria-haspopup="menu"
+                  aria-expanded={sessionMenu?.id === s.id}
+                  title="会话操作"
+                  className="relative z-[1] grid h-7 w-7 shrink-0 cursor-pointer place-items-center rounded-lg text-fg-faint opacity-0 transition duration-[var(--dur-quick)] hover:bg-sunken hover:text-fg group-hover:opacity-100 focus-visible:opacity-100 max-sm:opacity-100"
+                >
+                  <svg
+                    className="h-4 w-4"
+                    viewBox="0 0 24 24"
+                    fill="currentColor"
+                  >
+                    <circle cx="5" cy="12" r="1.5" />
+                    <circle cx="12" cy="12" r="1.5" />
+                    <circle cx="19" cy="12" r="1.5" />
+                  </svg>
+                </button>
+              )}
+            </div>
+          );
+        })}
       </div>
-      {/* 底部导航：知识库 → 学习库 → 设置（两端共享同一份配置与顺序） */}
+      {/* 底部固定导航：主对话 / 知识库 / 学习库 / 设置（与上方会话列表分区） */}
       <div className="shrink-0 px-3 pb-1 pt-1.5">
         <nav className="space-y-0.5">
           {(
             [
+              {
+                id: "chat",
+                label: "主对话",
+                d: "M8 10.5h8M8 14h5M21 12c0 4.14-4.03 7.5-9 7.5-1.02 0-2-.14-2.9-.4L4 21l1.2-3.4C3.83 16.23 3 14.2 3 12c0-4.14 4.03-7.5 9-7.5s9 3.36 9 7.5z",
+              },
               {
                 id: "kb",
                 label: "知识库",
@@ -6188,12 +6377,17 @@ export function AIChat({
           </div>
         )}
         {/* 主题切换：Auto / 亮 / 暗 三态（默认 Auto 跟随系统） */}
-        <div className="mt-1.5 flex items-center gap-1 rounded-control bg-sunken/70 p-1">
+        <div
+          role="group"
+          aria-label="主题"
+          className="mt-1.5 flex items-center gap-1 rounded-control bg-sunken/70 p-1"
+        >
           <button
             onClick={() => setThemeMode("auto")}
             title="自动（跟随系统）"
             aria-label="自动主题"
-            className={`flex flex-1 items-center justify-center rounded-lg p-1.5 transition duration-[var(--dur-quick)] ${themeMode === "auto" ? "bg-surface text-fg shadow-[0_1px_2px_rgba(0,0,0,0.05)]" : "text-fg-faint hover:text-fg"}`}
+            aria-pressed={themeMode === "auto"}
+            className={`flex flex-1 cursor-pointer items-center justify-center rounded-lg p-1.5 transition duration-[var(--dur-quick)] ${themeMode === "auto" ? "bg-surface text-fg shadow-[0_1px_2px_rgba(0,0,0,0.05)]" : "text-fg-faint hover:text-fg"}`}
           >
             <svg
               className="h-3.5 w-3.5"
@@ -6210,7 +6404,8 @@ export function AIChat({
             onClick={() => setThemeMode("light")}
             title="亮色"
             aria-label="亮色主题"
-            className={`flex flex-1 items-center justify-center rounded-lg p-1.5 transition duration-[var(--dur-quick)] ${themeMode === "light" ? "bg-surface text-fg shadow-[0_1px_2px_rgba(0,0,0,0.05)]" : "text-fg-faint hover:text-fg"}`}
+            aria-pressed={themeMode === "light"}
+            className={`flex flex-1 cursor-pointer items-center justify-center rounded-lg p-1.5 transition duration-[var(--dur-quick)] ${themeMode === "light" ? "bg-surface text-fg shadow-[0_1px_2px_rgba(0,0,0,0.05)]" : "text-fg-faint hover:text-fg"}`}
           >
             <svg
               className="h-3.5 w-3.5"
@@ -6230,7 +6425,8 @@ export function AIChat({
             onClick={() => setThemeMode("dark")}
             title="暗色"
             aria-label="暗色主题"
-            className={`flex flex-1 items-center justify-center rounded-lg p-1.5 transition duration-[var(--dur-quick)] ${themeMode === "dark" ? "bg-surface text-fg shadow-[0_1px_2px_rgba(0,0,0,0.05)]" : "text-fg-faint hover:text-fg"}`}
+            aria-pressed={themeMode === "dark"}
+            className={`flex flex-1 cursor-pointer items-center justify-center rounded-lg p-1.5 transition duration-[var(--dur-quick)] ${themeMode === "dark" ? "bg-surface text-fg shadow-[0_1px_2px_rgba(0,0,0,0.05)]" : "text-fg-faint hover:text-fg"}`}
           >
             <svg
               className="h-3.5 w-3.5"
@@ -6493,11 +6689,17 @@ export function AIChat({
             <div
               role="menu"
               aria-label="会话操作"
+              onKeyDown={(e) => {
+                if (e.key !== "Escape") return;
+                setSessionMenu(null);
+                sessionMenuTriggerRef.current?.focus();
+              }}
               className="fixed z-[var(--z-popover)] w-[152px] overflow-hidden rounded-card border border-line bg-surface p-1 shadow-float animate-[kpop_0.16s_var(--ease-soft)]"
               style={{ left: sessionMenu.left, top: sessionMenu.top }}
             >
               <button
                 role="menuitem"
+                autoFocus
                 onClick={(e) => {
                   const target = sessions.find((s) => s.id === sessionMenu.id);
                   setSessionMenu(null);
