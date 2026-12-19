@@ -538,9 +538,6 @@ const MessageItem = memo(function MessageItem({
   avatar,
   botName,
   fontSizeCls,
-  speakingIdx,
-  ttsOn,
-  onSpeak,
   onOpenAgent,
   feedbackRating,
   onFeedback,
@@ -563,10 +560,6 @@ const MessageItem = memo(function MessageItem({
   avatar?: string;
   botName: string;
   fontSizeCls: string;
-  speakingIdx: number;
-  /** TTS 总开关：关闭时隐藏「朗读」按钮 */
-  ttsOn: boolean;
-  onSpeak: (text: string, idx: number) => void;
   onOpenAgent: (url: string | undefined) => void;
   feedbackRating: 0 | 1 | -1;
   onFeedback: (index: number, rating: 1 | -1) => void;
@@ -618,10 +611,10 @@ const MessageItem = memo(function MessageItem({
       <div
         className={`min-w-0 ${
           m.role === "user"
-            ? `max-w-[85%] rounded-[20px] rounded-br-md bg-accent-soft px-4 py-2.5 leading-relaxed text-fg sm:max-w-[70%] ${fontSizeCls}`
-            : `max-w-[72ch] flex-1 leading-relaxed text-fg ${fontSizeCls} ${
+            ? `max-w-[85%] break-words rounded-[20px] rounded-br-md bg-accent-soft px-4 py-2.5 leading-[1.75] text-fg sm:max-w-[68%] ${fontSizeCls}`
+            : `min-w-0 max-w-[72ch] flex-1 break-words leading-[1.75] text-fg ${fontSizeCls} ${
                 bubble
-                  ? "rounded-[18px] rounded-tl-md border border-line/60 bg-surface px-3.5 py-2.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
+                  ? "rounded-[18px] rounded-tl-md border border-line/60 bg-surface px-4 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
                   : ""
               }`
         }`}
@@ -805,7 +798,7 @@ const MessageItem = memo(function MessageItem({
 
         {m.role === "assistant" && (
           <div
-            className={`mt-1 flex items-center gap-1 opacity-0 transition group-hover:opacity-100 max-sm:opacity-100 ${speakingIdx === index ? "opacity-100" : ""}`}
+            className={`mt-1 flex items-center gap-1 opacity-0 transition group-hover:opacity-100 max-sm:opacity-100`}
           >
             <button
               onClick={() => {
@@ -828,27 +821,6 @@ const MessageItem = memo(function MessageItem({
                 />
               </svg>
             </button>
-            {ttsOn && (
-              <button
-                onClick={() => onSpeak(m.content, index)}
-                className={`rounded-md p-1 transition ${speakingIdx === index ? "text-blue-600 dark:text-blue-400" : "text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"}`}
-                title="朗读"
-              >
-                <svg
-                  className="h-4 w-4"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M19.114 5.636a9 9 0 010 12.728M16.463 8.288a5.25 5.25 0 010 7.424M6.75 8.25l4.72-4.72a.75.75 0 011.28.53v15.88a.75.75 0 01-1.28.53l-4.72-4.72H4.51c-.88 0-1.704-.507-1.938-1.354A9.01 9.01 0 012.25 12c0-.83.112-1.633.322-2.396C2.806 8.756 3.63 8.25 4.51 8.25H6.75z"
-                  />
-                </svg>
-              </button>
-            )}
             <button
               onClick={() => {
                 const urls = m.content.match(
@@ -1669,8 +1641,6 @@ export function AIChat({
   const [activeId, setActiveId] = useState<string>(() => sessions[0]?.id || "");
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
-  /** 生成中的会话 id：切到其他会话时不再错误显示“正在思考” */
-  const [generatingId, setGeneratingId] = useState<string | null>(null);
   /**
    * 流式进行中标记：用于「流式期间最后一条消息走轻量纯文本渲染，完成后切回 Markdown」，
    * 避免每条 stream chunk 触发 ReactMarkdown 解析 + 语法高亮拖垮低端设备。
@@ -2607,21 +2577,6 @@ export function AIChat({
   const [currentModel, setCurrentModel] = useState<string>(
     () => getState().modelName || resolveLive2dModel(settings.live2d_model),
   );
-  /** 切换角色后旧的说话胶囊立即丢弃，等新角色的新回复到达再显示 */
-  const [speechDismissed, setSpeechDismissed] = useState(false);
-  const prevSpeechModel = useRef(currentModel);
-  const lastMessageId = messages[messages.length - 1]?.id || "";
-  useEffect(() => {
-    const prev = prevSpeechModel.current;
-    if (prev && currentModel && prev !== currentModel) {
-      setSpeechDismissed(true);
-    }
-    if (currentModel) prevSpeechModel.current = currentModel;
-  }, [currentModel]);
-  useEffect(() => {
-    // 新一轮消息（用户发送或 AI 回复）到达后恢复显示
-    setSpeechDismissed(false);
-  }, [lastMessageId]);
   useEffect(() => {
     const unsub = subscribe(() => {
       const st = getState();
@@ -2992,7 +2947,8 @@ export function AIChat({
   useEffect(() => {
     if (!live2dImmersive) return;
     const el = msgListRef.current;
-    const content = el?.firstElementChild;
+    // 滚动容器首个子节点是顶部渐隐层，真正的消息内容在最后
+    const content = el?.lastElementChild;
     if (!el || !content || typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(() => {
       if (stickRef.current) autoScroll();
@@ -3484,7 +3440,6 @@ export function AIChat({
     setInput("");
     setKbAttachments([]);
     setLoading(true);
-    setGeneratingId(activeId);
     // Live2D 预判：先按用户消息情绪做出反应（听到你开心/难过就相应表情）；中性时按消息类型随机回应
     if (l2dEnabled) {
       const reacted = detectEmotion(t);
@@ -4077,7 +4032,6 @@ export function AIChat({
       if (abortRef.current === ctrl) abortRef.current = null;
       endStreaming();
       setLoading(false);
-      setGeneratingId(null);
       // 中断/失败立即收尾胶囊；成功在整轮结束（含搜索重答）后统一收尾
       if (abortedRun) settleInteraction("cancelled");
       else if (failed) settleInteraction("failed");
@@ -5044,71 +4998,13 @@ export function AIChat({
   const iconBtn =
     "grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-control text-fg-muted transition duration-[var(--dur-quick)] ease-out hover:bg-sunken hover:text-fg active:bg-line/60";
 
-  const lastMsg = messages[messages.length - 1];
-  /** AI 回复首个字到达前：在消息位置显示轻量生成态，而不是独立 Loading 卡 */
-  const showGenerating =
-    loading &&
-    generatingId === activeId &&
-    !(lastMsg?.role === "assistant" && lastMsg.content.trim());
-
-  /** 说话胶囊：当前 AI 文本（流式中随消息增长；结束后保持可见） */
-  const speechMessage = (() => {
-    for (let i = messages.length - 1; i >= 0; i--) {
-      const m = messages[i];
-      // 失败消息由原位错误卡承载，不占用角色说话胶囊
-      if (m.role === "assistant" && !m.error && m.content.trim()) return m;
-    }
-    return undefined;
-  })();
-  const speechText = speechMessage ? stripToolCmds(speechMessage.content) : "";
-  /** 工作态淡出旧回复，首个正文 token 到达后淡入新回复 */
-  const speechWorking =
-    interactionSnapshot.state === "listening" ||
-    interactionSnapshot.state === "thinking" ||
-    interactionSnapshot.state === "searching" ||
-    interactionSnapshot.state === "retrieving" ||
-    interactionSnapshot.state === "tool_executing";
-  const speechVisible =
-    !!speechText.trim() && !speechWorking && !speechDismissed;
-  /**
-   * Live2D 对话页的消息卡：AI 正文由说话胶囊承载，不再渲染大消息卡。
-   * 仅保留用户消息与需要原位交互的特殊状态（失败重试 / 学习卡 / 待选选项）。
-   */
-  const immersiveMessageCards = (() => {
-    const last = messages[messages.length - 1];
-    if (!last) return [] as Message[];
-    if (last.role === "user") return [last];
-    if (last.error || last.studyCards?.length) return [last];
-    if (pendingChoiceForUi) return [last];
-    return [] as Message[];
-  })();
-
   const chatBody = (
     <div
       className={
         "relative flex h-full min-h-0 flex-col " +
-        (live2dImmersive ? "bg-transparent" : "bg-surface")
+        (live2dImmersive ? "bg-bg" : "bg-surface")
       }
     >
-      {/* 手机沉浸：Live2D 铺满整个页面作为背景层，消息与卡片浮在其前方、自然遮挡下半身 */}
-      {live2dImmersive && (
-        <div className="absolute inset-0 z-[var(--z-base)] overflow-hidden">
-          <Live2DBackground />
-        </div>
-      )}
-      {/* Live2D 对话页：语音/思考/说话胶囊挂在角色头部锚点，状态由交互状态机推进 */}
-      {live2dImmersive && (
-        <Live2DInteractionCapsules
-          snapshot={interactionSnapshot}
-          ttsOn={ttsOn}
-          speaking={speakingIdx >= 0}
-          onToggleVoice={toggleTts}
-          speechText={speechText}
-          speechStreaming={streaming && speechVisible}
-          speechVisible={speechVisible}
-          speechMessageId={speechMessage?.id || `speech-${messages.length - 1}`}
-        />
-      )}
       {/* 顶栏：菜单 / 品牌 / Agent 入口（无硬边框，随内容自然过渡） */}
       <div
         ref={headerRef}
@@ -5423,13 +5319,16 @@ export function AIChat({
         )}
       </div>
 
-      {/* 手机沉浸：Live2D 已铺满背景；这里只留出可穿透的空白，让角色露出并接收点按/拖拽 */}
+      {/* 角色舞台：占据顶栏与消息区之间的剩余空间，角色在这里完整展示；
+          消息区独立放在它下方，不再叠在角色主体上 */}
       {live2dImmersive && (
-        <div className="pointer-events-none min-h-0 flex-1" aria-hidden />
+        <div className="relative min-h-0 flex-1 overflow-hidden">
+          <Live2DBackground />
+          <Live2DInteractionCapsules snapshot={interactionSnapshot} />
+        </div>
       )}
 
-      {/* 消息区：桌面为常规列表；手机沉浸只展示最新一条，内容超高时可滚动。
-          沉浸区最大高度按角色人脸安全区限制（36dvh），保证角色头部不被消息卡片盖住 */}
+      {/* 消息区：沉浸态固定在角色下方并可独立滚动；常规态占满剩余空间 */}
       <div
         ref={live2dImmersive ? msgListRef : null}
         onScroll={live2dImmersive ? onScroll : undefined}
@@ -5438,16 +5337,22 @@ export function AIChat({
           (live2dImmersive
             ? immersiveFocus
               ? "hidden"
-              : "no-scrollbar max-h-[36dvh] shrink overflow-y-auto overscroll-contain touch-pan-y landscape:max-h-[32dvh]"
+              : "no-scrollbar h-[34dvh] max-h-[340px] min-h-[120px] shrink-0 touch-pan-y overflow-y-auto overscroll-contain rounded-t-sheet border-t border-line/60 bg-surface"
             : "flex-1")
         }
       >
+        {live2dImmersive && (
+          /* 上沿渐隐：历史消息滚到边界时自然淡出，不出现被硬切的半行气泡 */
+          <div className="pointer-events-none sticky top-0 z-[1] h-0" aria-hidden>
+            <div className="h-3 bg-gradient-to-b from-surface to-transparent" />
+          </div>
+        )}
         <div
           ref={live2dImmersive ? null : msgListRef}
           onScroll={live2dImmersive ? undefined : onScroll}
           className={
             live2dImmersive
-              ? "px-3 pb-2 pt-1"
+              ? "mx-auto flex min-h-full w-full max-w-3xl flex-col justify-end px-3 pb-2 pt-3"
               : "absolute inset-0 z-[var(--z-sticky)] overflow-y-auto"
           }
         >
@@ -5507,16 +5412,10 @@ export function AIChat({
                       </div>
                     ) : (
                       messages.length > 0 &&
-                      !(live2dImmersive && showGenerating) &&
-                      (live2dImmersive
-                        ? learning.status === "idle"
-                          ? immersiveMessageCards
-                          : []
+                      (live2dImmersive && learning.status !== "idle"
+                        ? []
                         : messages
-                      ).map((m, idx) => {
-                        const i = live2dImmersive
-                          ? messages.length - 1
-                          : idx;
+                      ).map((m, i) => {
                         const isStreamingThis =
                           streaming &&
                           i === messages.length - 1 &&
@@ -5527,7 +5426,7 @@ export function AIChat({
                             : undefined;
                         return (
                           <MessageItem
-                            key={live2dImmersive ? `latest-${i}` : i}
+                            key={live2dImmersive ? `immersive-${i}` : i}
                             m={m}
                             index={i}
                             isStreamingMsg={
@@ -5538,16 +5437,12 @@ export function AIChat({
                             avatar={avatar}
                             botName={config.botName || "AI"}
                             fontSizeCls={fontSizeCls}
-                            speakingIdx={speakingIdx}
-                            ttsOn={ttsOn}
-                            onSpeak={playTTS}
                             onOpenAgent={handleOpenAgent}
                             feedbackRating={feedbackRatingMap[i] || 0}
                             onFeedback={handleMessageFeedback}
                             busy={loading}
                             onStudyAsk={handleStudyAsk}
                             onOpenStudy={handleOpenStudy}
-                            collapsible={live2dImmersive}
                             bubble={live2dImmersive}
                             onRetry={retryAssistant}
                             onOpenSettings={openSettingsPage}
@@ -5680,10 +5575,10 @@ export function AIChat({
         className={
           "relative z-[var(--z-sticky)] shrink-0 px-3 pt-2 sm:px-6 " +
           (live2dImmersive
-            ? "bg-gradient-to-t from-bg via-bg/95 to-transparent " +
+            ? "bg-surface " +
               (inputFocused
                 ? "pb-2"
-                : "pb-[max(1.25rem,calc(env(safe-area-inset-bottom)+1rem))]")
+                : "pb-[max(1rem,calc(env(safe-area-inset-bottom)+0.75rem))]")
             : "bg-surface pb-3 sm:pb-5")
         }
       >
@@ -5802,7 +5697,7 @@ export function AIChat({
               )}
             </div>
           )}
-          <div className="flex items-end gap-1 rounded-sheet border border-line bg-surface-raised p-1.5 pl-2 shadow-soft transition duration-[var(--dur-quick)] ease-out focus-within:border-accent/45 focus-within:shadow-card">
+          <div className="flex items-end gap-1.5 rounded-sheet border border-line bg-surface-raised p-1.5 pl-2 shadow-soft transition duration-[var(--dur-quick)] ease-out focus-within:border-accent/45 focus-within:shadow-card">
             {/* 原有收缩菜单：模式 / Live2D / 知识库入口 */}
             <div className="relative">
               <button
@@ -5872,16 +5767,20 @@ export function AIChat({
                   send();
                 }
               }}
-              placeholder={`向 ${config.botName || "AI"} 发送消息...`}
+              placeholder={`向 ${config.botName || "AI"} 发送消息…`}
               disabled={loading || (loreLoading && !live2dImmersive)}
               rows={1}
+              enterKeyHint="send"
               style={{ resize: "none" }}
-              className="no-scrollbar max-h-40 min-h-[38px] flex-1 self-center bg-transparent px-1.5 py-2 text-sm leading-6 text-fg outline-none placeholder:text-fg-faint disabled:opacity-50 sm:text-body"
+              className="no-scrollbar max-h-40 min-h-[38px] min-w-0 flex-1 self-center bg-transparent px-2 py-2 text-sm leading-6 text-fg outline-none placeholder:text-fg-faint disabled:opacity-50 sm:text-body"
             />
             <button
               onClick={() => {
                 void send();
               }}
+              type="button"
+              title="发送消息"
+              aria-label="发送消息"
               disabled={
                 loading ||
                 (loreLoading && !live2dImmersive) ||
