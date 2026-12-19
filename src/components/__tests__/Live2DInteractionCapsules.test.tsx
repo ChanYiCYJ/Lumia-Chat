@@ -2,15 +2,17 @@
 /**
  * Live2D 对话页胶囊 UI：
  * - 思考胶囊只读交互状态机快照，不在组件里推断关键词或时间；
+ * - 手机沉浸传入语音/说话参数时恢复语音胶囊与说话胶囊，桌面不传则只有状态胶囊；
  * - 胶囊挂在角色头部锚点上，不覆盖角色主体。
  */
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CHARACTER_HEAD_ANCHOR,
   Live2DInteractionCapsules,
   interactionStatusLabel,
+  voiceCapsuleLabel,
   type CapsuleSnapshot,
 } from "../Live2DInteractionCapsules";
 import type { CharacterInteractionState } from "../../lib/character/interaction";
@@ -72,6 +74,18 @@ describe("interactionStatusLabel：状态 → 胶囊文案", () => {
         }),
       ),
     ).toBe("正在联网搜索 · 2");
+  });
+});
+
+describe("voiceCapsuleLabel：朗读优先级", () => {
+  it("朗读中优先于开关状态", () => {
+    expect(voiceCapsuleLabel(true, true)).toBe("朗读中");
+    expect(voiceCapsuleLabel(false, true)).toBe("朗读中");
+  });
+
+  it("未朗读时反映开关", () => {
+    expect(voiceCapsuleLabel(true, false)).toBe("语音已开");
+    expect(voiceCapsuleLabel(false, false)).toBe("语音已关");
   });
 });
 
@@ -160,5 +174,53 @@ describe("Live2DInteractionCapsules 渲染", () => {
     const status = host.querySelector('[role="status"]');
     expect(status?.textContent).toBe("这次没有完成");
     expect(status?.querySelector(".animate-spin")).toBeNull();
+  });
+
+  it("传入语音参数时渲染语音胶囊，点击切换朗读开关", () => {
+    const onToggleVoice = vi.fn();
+    act(() =>
+      root.render(
+        <Live2DInteractionCapsules
+          snapshot={snapshot("idle")}
+          ttsOn={true}
+          speaking={true}
+          onToggleVoice={onToggleVoice}
+          speechText=""
+        />,
+      ),
+    );
+
+    const button = host.querySelector("button");
+    expect(button?.getAttribute("aria-pressed")).toBe("true");
+    expect(button?.getAttribute("data-voice-state")).toBe("speaking");
+    expect(button?.textContent).toContain("朗读中");
+
+    act(() => button?.click());
+    expect(onToggleVoice).toHaveBeenCalledTimes(1);
+  });
+
+  it("不传语音/说话参数时保持桌面纯状态胶囊输出", () => {
+    act(() =>
+      root.render(<Live2DInteractionCapsules snapshot={snapshot("idle")} />),
+    );
+
+    expect(host.querySelector("button")).toBeNull();
+    expect(host.querySelector("[data-character-speech-capsule]")).toBeNull();
+  });
+
+  it("传入说话文本时在头部锚点下方渲染说话胶囊", () => {
+    act(() =>
+      root.render(
+        <Live2DInteractionCapsules
+          snapshot={snapshot("idle")}
+          speechText="今天想吃点什么？"
+          speechVisible
+        />,
+      ),
+    );
+
+    const capsule = host.querySelector("[data-character-speech-capsule]");
+    expect(capsule).not.toBeNull();
+    expect(capsule?.textContent).toContain("今天想吃点什么？");
   });
 });

@@ -31,6 +31,7 @@ import {
 } from "../lib/live2d";
 import { loadLore } from "../lib/live2dLore";
 import { CharacterGallery } from "./CharacterGallery";
+import { Live2DCharacterPanelLegacy } from "./Live2DCharacterPanelLegacy";
 
 /**
  * 只接受渲染帧 poster（data:image/...）。
@@ -158,6 +159,18 @@ export function Live2DStage({
   const [isAuto, setIsAuto] = useState(
     () => loadLive2dModel() === LIVE2D_MODEL_AUTO,
   );
+  /**
+   * 手机断点（≤768px）：恢复最早的页面切换实现（底部「换角色」胶囊 + 下拉面板）。
+   * 桌面继续走当前「换角色 → CharacterGallery」实现，不受影响。
+   */
+  const [isMobilePane, setIsMobilePane] = useState(() =>
+    typeof window === "undefined" ? false : window.innerWidth <= 768,
+  );
+  useEffect(() => {
+    const onR = () => setIsMobilePane(window.innerWidth <= 768);
+    window.addEventListener("resize", onR);
+    return () => window.removeEventListener("resize", onR);
+  }, []);
 
   // 订阅核心状态（加载/错误，与 AIChat 共享）
   useEffect(() => {
@@ -226,6 +239,28 @@ export function Live2DStage({
     if (core.modelName === model) {
       loadModel(resolveLive2dModel(settings.live2d_model)).catch(() => {});
     }
+  };
+
+  /** 手机最早版换角色：保存选择并加载（auto 走随机 + 请求 AI 选角） */
+  const pickCharacter = (model: string) => {
+    if (model === LIVE2D_MODEL_AUTO) {
+      pickAuto();
+      return;
+    }
+    saveLive2dModel(model);
+    loadModel(model).catch(() => {});
+    setIsAuto(false);
+  };
+
+  /** 手机最早版导入：成功后立即保存并加载该模型 */
+  const importLegacy = async (value: string): Promise<string | null> => {
+    const err = await importCustom(value);
+    if (err) return err;
+    const m = value.trim();
+    saveLive2dModel(m);
+    loadModel(m).catch(() => {});
+    setIsAuto(false);
+    return null;
   };
 
   // 未开启 Live2D：空态提示（tab 常显，避免空白突兀）
@@ -333,9 +368,22 @@ export function Live2DStage({
             detail="正在恢复角色画面…"
           />
         )}
+        {/* 手机（≤768px）：恢复最早的页面切换 —— 底部「换角色」胶囊 + 下拉面板 */}
+        {isMobilePane && (
+          <Live2DCharacterPanelLegacy
+            activeModel={
+              core.modelName || resolveLive2dModel(settings.live2d_model)
+            }
+            isAuto={isAuto}
+            customs={customs}
+            onPick={pickCharacter}
+            onImport={importLegacy}
+            onRemoveCustom={removeCustom}
+          />
+        )}
         {/* 换角色：舞台内只保留一个入口胶囊；点击打开紧凑选择面板（桌面对话框 / 窄屏 Sheet），
             不再用全屏角色目录替换整个页面。 */}
-        {!panelOpen && (
+        {!isMobilePane && !panelOpen && (
           <div className="absolute inset-x-0 bottom-6 z-[var(--z-dropdown)] flex flex-col items-center px-3">
             <button
               onClick={() => setPanelOpen(true)}
@@ -365,7 +413,7 @@ export function Live2DStage({
           </div>
         )}
 
-        {panelOpen && panelView === "gallery" && (
+        {!isMobilePane && panelOpen && panelView === "gallery" && (
           <CharacterGallery
             activeModel={
               core.modelName || resolveLive2dModel(settings.live2d_model)
@@ -394,7 +442,7 @@ export function Live2DStage({
           />
         )}
 
-        {panelOpen && panelView === "lore" && (
+        {!isMobilePane && panelOpen && panelView === "lore" && (
           <div className="fixed inset-0 z-[var(--z-modal)] flex flex-col bg-surface">
             <div className="flex shrink-0 items-center gap-2 border-b border-line/70 px-4 py-3 sm:px-6">
               <div className="mx-auto flex w-full max-w-[1080px] items-center gap-2">

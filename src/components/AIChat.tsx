@@ -276,6 +276,8 @@ import type { AgentSettingsProps } from "./SettingsTab";
 import { useToast } from "../lib/toast";
 import { CharacterGallery } from "./CharacterGallery";
 import { Live2DCharacterCard } from "./Live2DCharacterCard";
+import { Live2DBackground } from "./Live2DBackground";
+import { Live2DInteractionCapsules } from "./Live2DInteractionCapsules";
 import {
   createCharacterAgentInteractionSource,
   createCharacterInteractionMachine,
@@ -1735,6 +1737,14 @@ export function AIChat({
       source: createCharacterAgentInteractionSource({ machine }),
     };
   }, []);
+  /** 手机沉浸：胶囊订阅状态机快照（桌面不渲染胶囊，值不参与桌面任何布局） */
+  const [interactionSnapshot, setInteractionSnapshot] = useState(() =>
+    interaction.machine.getSnapshot(),
+  );
+  useEffect(
+    () => interaction.machine.subscribe((snap) => setInteractionSnapshot(snap)),
+    [interaction],
+  );
   /** 朗读播放 token：新朗读/停止会使 in-flight 异步合成作废（防旧的缓存命中后覆盖新朗读） */
   const ttsPlayRef = useRef(0);
   const [stick, setStick] = useState(true);
@@ -1883,6 +1893,59 @@ export function AIChat({
     window.addEventListener("resize", onR);
     return () => window.removeEventListener("resize", onR);
   }, []);
+  /**
+   * 手机断点（≤768px）：恢复旧版沉浸式 Live2D 舞台。
+   * 桌面（>768px）保持当前紧凑角色卡片 + 常规消息列表，不受影响。
+   */
+  const [isMobileLive2D, setIsMobileLive2D] = useState(() =>
+    typeof window === "undefined" ? false : window.innerWidth <= 768,
+  );
+  useEffect(() => {
+    const onR = () => setIsMobileLive2D(window.innerWidth <= 768);
+    window.addEventListener("resize", onR);
+    return () => window.removeEventListener("resize", onR);
+  }, []);
+  /**
+   * 手机沉浸 Live2D：角色铺满对话页作为舞台，消息与输入浮在其前方。
+   * 关闭 Live2D / 打开 Agent 面板 / 非手机断点时回到当前布局。
+   */
+  const live2dImmersive = l2dEnabled && !agentOpen && isMobileLive2D;
+  /**
+   * 沉浸态「看角色」：收起消息区，把躯干/手部点按区还给角色。
+   * 默认仍显示最新消息，用户可一键切换。
+   */
+  const [immersiveFocus, setImmersiveFocus] = useState(false);
+  useEffect(() => {
+    if (!live2dImmersive) setImmersiveFocus(false);
+  }, [live2dImmersive]);
+  /** 手机沉浸：输入框聚焦（键盘弹出）时减少底部安全区留白，避免对话栏下方出现大块空白 */
+  const [inputFocused, setInputFocused] = useState(false);
+  /**
+   * 手机沉浸可视高度：跟随 visualViewport 变化（Android 地址栏 / 软键盘），
+   * 让「角色区 + 消息区 + 输入区」整体收缩，输入框始终在可视区域内。
+   */
+  const [viewportH, setViewportH] = useState<number | null>(null);
+  useEffect(() => {
+    if (!live2dImmersive) {
+      setViewportH(null);
+      return;
+    }
+    const vv = window.visualViewport;
+    const update = () => {
+      const h = vv?.height ?? window.innerHeight;
+      // 仅在软键盘明显压缩可视区时才锁定高度；地址栏收起/展开交给 100dvh，
+      // 避免滚动过程中页面高度来回变化造成跳动。
+      const keyboardOpen = window.innerHeight - h > 120;
+      setViewportH(keyboardOpen && h > 0 ? Math.round(h) : null);
+    };
+    update();
+    vv?.addEventListener("resize", update);
+    window.addEventListener("resize", update);
+    return () => {
+      vv?.removeEventListener("resize", update);
+      window.removeEventListener("resize", update);
+    };
+  }, [live2dImmersive]);
   // 加载失败/无 WebGL 时，错误态提供“仅文字对话”出口，保证对话主路径不被角色阻断
   useEffect(() => {
     const onTextOnly = () => setLive2dOn(false);
@@ -2605,6 +2668,10 @@ export function AIChat({
   );
   /** live2dCore 状态镜像：卡片需要显示加载/失败/就绪，不再只关心模型名 */
   const [live2dCore, setLive2dCore] = useState(() => getState());
+  /** 切换角色后旧的说话胶囊立即丢弃，等新角色的新回复到达再显示 */
+  const [speechDismissed, setSpeechDismissed] = useState(false);
+  const prevSpeechModel = useRef(currentModel);
+  const lastMessageId = messages[messages.length - 1]?.id || "";
   useEffect(() => {
     const unsub = subscribe(() => {
       const st = getState();
@@ -2614,6 +2681,17 @@ export function AIChat({
     });
     return unsub;
   }, []);
+  useEffect(() => {
+    const prev = prevSpeechModel.current;
+    if (prev && currentModel && prev !== currentModel) {
+      setSpeechDismissed(true);
+    }
+    if (currentModel) prevSpeechModel.current = currentModel;
+  }, [currentModel]);
+  useEffect(() => {
+    // 新一轮消息（用户发送或 AI 回复）到达后恢复显示
+    setSpeechDismissed(false);
+  }, [lastMessageId]);
   /** 当前角色设定档案（role 模式作为人格来源；无档案/非 role 为 null） */
   const lore = useMemo(
     () =>
@@ -3116,7 +3194,10 @@ export function AIChat({
   const isNearBottom = () => {
     const el = msgListRef.current;
     if (!el) return true;
-    return el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+    // 沉浸模式消息区只有 ~300px 高，120px 阈值会把一次上滑仍判成"在底部"并强行拉回，
+    // 表现为滚不动/跳动；这里用更小的阈值，保证用户轻微上滑就能脱离自动跟随。
+    const threshold = live2dImmersive ? 16 : 120;
+    return el.scrollHeight - el.scrollTop - el.clientHeight < threshold;
   };
   // stick 的 ref 副本：让 autoScroll 回调保持稳定（不随 stick 重建），避免 focus effect 反复重绑定
   const stickRef = useRef(stick);
@@ -3134,24 +3215,47 @@ export function AIChat({
     // 用户回到底部附近时恢复自动跟随；离开底部则停止跟随。
     const near = isNearBottom();
     setStick((prev) => (prev === near ? prev : near));
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [live2dImmersive]);
   useEffect(() => {
     if (stick) autoScroll();
     // 学习卡片作为消息流的一部分：开始/揭晓/推进时同样跟随到底部，
     // 保证卡片展开后操作区仍在视野内（列表位置保持由 stick 控制）
-  }, [messages, stick, autoScroll, learning.status, learning.index, learning.revealed]);
+  }, [
+    messages,
+    stick,
+    autoScroll,
+    learning.status,
+    learning.index,
+    learning.revealed,
+    live2dImmersive,
+  ]);
+
+  // 手机沉浸：展开/收起全文、卡内容变化时高度会变，保持底部对齐（用户上滑阅读时不打扰）
+  useEffect(() => {
+    if (!live2dImmersive) return;
+    const el = msgListRef.current;
+    const content = el?.firstElementChild;
+    if (!el || !content || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      if (stickRef.current) autoScroll();
+    });
+    ro.observe(content);
+    return () => ro.disconnect();
+  }, [live2dImmersive, autoScroll]);
 
   // 手机键盘（依赖数组：autoScroll 稳定后只绑定一次，不再每次渲染重新绑定/解绑）
   useEffect(() => {
     const el = inputRef.current;
     if (!el) return;
     const onFocus = () => {
+      if (live2dImmersive) return;
       setStick(true);
       setTimeout(autoScroll, 300);
     };
     el.addEventListener("focus", onFocus);
     return () => el.removeEventListener("focus", onFocus);
-  }, [autoScroll]);
+  }, [autoScroll, live2dImmersive]);
 
   useEffect(() => {
     if (cooldown <= 0) {
@@ -3462,7 +3566,7 @@ export function AIChat({
   const send = async (overrideText?: string, opts?: { retry?: boolean }) => {
     const t = (overrideText ?? input).trim();
     // 手机沉浸模式：角色资料生成在后台静默进行，不阻止手机聊天
-    if (!t || loading || loreLoading || cooldown > 0)
+    if (!t || loading || (loreLoading && !live2dImmersive) || cooldown > 0)
       return;
 
     // AI→Agent 语音触发：仅 Deep 模式（browseAgentOn）下，用户明确「打开/浏览 浏览器/网页/网站」
@@ -5268,12 +5372,81 @@ export function AIChat({
       ? sessions.find((s) => s.id === generatingSessionId)
       : undefined;
 
+  /** 沉浸态：AI 回复首个字到达前的生成态仍占用原位，不重复渲染大消息卡 */
+  const showGenerating =
+    busyHere &&
+    !(
+      messages.length > 0 &&
+      messages[messages.length - 1].role === "assistant" &&
+      messages[messages.length - 1].content.trim()
+    );
+  /** 说话胶囊：当前 AI 文本（流式中随消息增长；结束后保持可见） */
+  const speechMessage = (() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i];
+      // 失败消息由原位错误卡承载，不占用角色说话胶囊
+      if (m.role === "assistant" && !m.error && m.content.trim()) return m;
+    }
+    return undefined;
+  })();
+  const speechText = speechMessage ? stripToolCmds(speechMessage.content) : "";
+  /** 工作态淡出旧回复，首个正文 token 到达后淡入新回复 */
+  const speechWorking =
+    interactionSnapshot.state === "listening" ||
+    interactionSnapshot.state === "thinking" ||
+    interactionSnapshot.state === "searching" ||
+    interactionSnapshot.state === "retrieving" ||
+    interactionSnapshot.state === "tool_executing";
+  const speechVisible =
+    !!speechText.trim() && !speechWorking && !speechDismissed;
+  /**
+   * 沉浸态消息卡：AI 正文由说话胶囊承载，不再渲染大消息卡。
+   * 仅保留用户消息与需要原位交互的特殊状态（失败重试 / 学习卡 / 待选选项）。
+   */
+  const immersiveMessageCards = (() => {
+    const last = messages[messages.length - 1];
+    if (!last) return [] as Message[];
+    if (last.role === "user") return [last];
+    if (last.error || last.studyCards?.length) return [last];
+    if (pendingChoiceForUi) return [last];
+    return [] as Message[];
+  })();
+
   const chatBody = (
-    <div className="relative flex h-full min-h-0 flex-col bg-surface">
+    <div
+      className={
+        "relative flex h-full min-h-0 flex-col " +
+        (live2dImmersive ? "bg-transparent" : "bg-surface")
+      }
+    >
+      {/* 手机沉浸：Live2D 铺满整个对话页作为舞台背景，消息与输入浮在其前方 */}
+      {live2dImmersive && (
+        <div className="absolute inset-0 z-[var(--z-base)] overflow-hidden">
+          <Live2DBackground />
+        </div>
+      )}
+      {/* 手机沉浸：语音/思考/说话胶囊挂在角色头部锚点，状态由交互状态机推进 */}
+      {live2dImmersive && (
+        <Live2DInteractionCapsules
+          snapshot={interactionSnapshot}
+          ttsOn={ttsOn}
+          speaking={speakingIdx >= 0}
+          onToggleVoice={toggleTts}
+          speechText={speechText}
+          speechStreaming={streaming && speechVisible}
+          speechVisible={speechVisible}
+          speechMessageId={speechMessage?.id || `speech-${messages.length - 1}`}
+        />
+      )}
       {/* 顶栏：菜单 / 品牌 / Agent 入口（无硬边框，随内容自然过渡） */}
       <div
         ref={headerRef}
-        className="relative z-[var(--z-sticky)] flex shrink-0 items-center gap-1 bg-surface/80 pb-2 pl-2 pr-2 pt-[max(0.5rem,env(safe-area-inset-top))] backdrop-blur-md transition-colors duration-[var(--dur-base)] sm:pl-3 sm:pr-3"
+        className={
+          "relative z-[var(--z-sticky)] flex shrink-0 items-center gap-1 pb-2 pl-2 pr-2 pt-[max(0.5rem,env(safe-area-inset-top))] transition-colors duration-[var(--dur-base)] sm:pl-3 sm:pr-3 " +
+          (live2dImmersive
+            ? "bg-transparent"
+            : "bg-surface/80 backdrop-blur-md")
+        }
       >
         {/* 左侧：历史按钮（桌面切换侧边栏收起/展开，移动端打开抽屉） */}
         <button
@@ -5414,6 +5587,42 @@ export function AIChat({
               </div>
             )}
             <div className="flex-1" />
+            {live2dImmersive && (
+              <button
+                onClick={() => setImmersiveFocus((v) => !v)}
+                className={`relative ${iconBtn}`}
+                title={immersiveFocus ? "显示消息" : "隐藏消息，看角色"}
+                aria-label={immersiveFocus ? "显示消息" : "隐藏消息，看角色"}
+                aria-pressed={immersiveFocus}
+              >
+                {immersiveFocus ? (
+                  <svg
+                    className="h-[18px] w-[18px]"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.7"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M3 3l18 18M10.5 10.7a2.5 2.5 0 003.4 3.4M9.9 5.2A10.4 10.4 0 0112 5c5 0 9 4.5 9 7 0 1.2-.7 2.6-2 3.9M6.2 6.4C3.9 8 2 10.8 2 12c0 2 3.3 7 10 7 1.5 0 2.9-.3 4.1-.8" />
+                  </svg>
+                ) : (
+                  <svg
+                    className="h-[18px] w-[18px]"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.7"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" />
+                    <circle cx="12" cy="12" r="2.6" />
+                  </svg>
+                )}
+              </button>
+            )}
             <button
               onClick={() => {
                 if (agentOpen) refreshKb();
@@ -5564,8 +5773,13 @@ export function AIChat({
         </div>
       )}
 
-      {/* 角色卡片：紧凑入口，放在消息区上方的正常文档流中，不覆盖消息与输入框 */}
-      {l2dEnabled && (
+      {/* 手机沉浸：Live2D 已铺满舞台；这里只留出可穿透的空白，让角色露出并接收点按/拖拽 */}
+      {live2dImmersive && (
+        <div className="pointer-events-none min-h-0 flex-1" aria-hidden />
+      )}
+
+      {/* 角色卡片：紧凑入口，放在消息区上方的正常文档流中，不覆盖消息与输入框（桌面/非沉浸） */}
+      {l2dEnabled && !live2dImmersive && (
         <div className="relative z-[var(--z-sticky)] shrink-0 px-3 pt-1 sm:px-6">
           <div className="mx-auto flex w-full max-w-3xl justify-end">
             <Live2DCharacterCard
@@ -5585,14 +5799,36 @@ export function AIChat({
         </div>
       )}
 
-      {/* 消息区：占满角色卡片与输入栏之间的剩余空间，独立滚动 */}
-      <div className="relative z-[var(--z-sticky)] min-h-0 flex-1">
+      {/* 消息区：桌面为常规列表；手机沉浸只展示最新一条，内容超高时可滚动。
+          沉浸区最大高度按角色人脸安全区限制（36dvh），保证角色头部不被消息卡片盖住 */}
+      <div
+        ref={live2dImmersive ? msgListRef : null}
+        onScroll={live2dImmersive ? onScroll : undefined}
+        className={
+          "relative z-[var(--z-sticky)] min-h-0 " +
+          (live2dImmersive
+            ? immersiveFocus
+              ? "hidden"
+              : "no-scrollbar max-h-[36dvh] shrink overflow-y-auto overscroll-contain touch-pan-y landscape:max-h-[32dvh]"
+            : "flex-1")
+        }
+      >
         <div
-          ref={msgListRef}
-          onScroll={onScroll}
-          className="absolute inset-0 z-[var(--z-sticky)] overflow-y-auto"
+          ref={live2dImmersive ? null : msgListRef}
+          onScroll={live2dImmersive ? undefined : onScroll}
+          className={
+            live2dImmersive
+              ? "px-3 pb-2 pt-1"
+              : "absolute inset-0 z-[var(--z-sticky)] overflow-y-auto"
+          }
         >
-          <div className="mx-auto w-full max-w-3xl px-4 py-5 sm:px-8 sm:py-8">
+          <div
+            className={
+              live2dImmersive
+                ? "mx-auto w-full max-w-3xl"
+                : "mx-auto w-full max-w-3xl px-4 py-5 sm:px-8 sm:py-8"
+            }
+          >
                 {/* 角色设定生成中：加载过程（阻止聊天，输入/发送已禁用） */}
                 {loreLoading && (
                   <LoreLoadingCard
@@ -5600,6 +5836,18 @@ export function AIChat({
                   />
                 )}
                 {messages.length === 0 ? (
+                  live2dImmersive ? (
+                    learning.status === "idle" ? (
+                      <div className="flex animate-[kfade_0.3s_ease-out] flex-col items-center gap-1 pb-3 text-center">
+                        <p className="text-sub text-fg-muted">
+                          和 {config.botName || "Lumia"} 说点什么
+                        </p>
+                        <p className="text-xs text-fg-faint">
+                          角色已经在这里了，随时可以开始
+                        </p>
+                      </div>
+                    ) : null
+                  ) : (
                   <div className="view-enter flex flex-col items-center pt-[14vh] text-center">
                     {avatar && (
                       <img
@@ -5621,6 +5869,7 @@ export function AIChat({
                       }}
                     />
                   </div>
+                  )
                 ) : (
                   <>
                     {needsMarkdown && !markdownReady ? (
@@ -5628,7 +5877,15 @@ export function AIChat({
                         正在加载消息…
                       </div>
                     ) : (
-                      messages.map((m, i) => {
+                      messages.length > 0 &&
+                      !(live2dImmersive && showGenerating) &&
+                      (live2dImmersive
+                        ? learning.status === "idle"
+                          ? immersiveMessageCards
+                          : []
+                        : messages
+                      ).map((m, idx) => {
+                        const i = live2dImmersive ? messages.length - 1 : idx;
                         const isStreamingThis =
                           streaming &&
                           i === messages.length - 1 &&
@@ -5639,7 +5896,7 @@ export function AIChat({
                             : undefined;
                         return (
                           <MessageItem
-                            key={i}
+                            key={live2dImmersive ? `latest-${i}` : i}
                             m={m}
                             index={i}
                             isStreamingMsg={
@@ -5656,7 +5913,8 @@ export function AIChat({
                             busy={busyHere}
                             onStudyAsk={handleStudyAsk}
                             onOpenStudy={handleOpenStudy}
-                            bubble={false}
+                            collapsible={live2dImmersive}
+                            bubble={live2dImmersive}
                             onRetry={retryAssistant}
                             onOpenSettings={openSettingsPage}
                             thinkingMs={cachedThinkMs}
@@ -5679,8 +5937,10 @@ export function AIChat({
                           />
                         );
                       }))}
+                    {/* 沉浸：生成态由头部胶囊承载，大消息卡不再出现 */}
                     {/* 思考先到、正文未到：只给一行「正在思考…」，不展示模型原文 */}
-                    {liveThinking &&
+                    {!live2dImmersive &&
+                      liveThinking &&
                       streaming &&
                       !(
                         messages.length > 0 &&
@@ -5691,7 +5951,7 @@ export function AIChat({
                         </div>
                       )}
                     {/* 桌面：沿用极简状态行（搜索/生成 + 当前动作 + 条数） */}
-                    {busyHere && (
+                    {!live2dImmersive && busyHere && (
                       <SearchStatusLine
                         isSearch={!!(searchPlan || searching)}
                         activity={liveActivities[liveActivities.length - 1]}
@@ -5734,7 +5994,12 @@ export function AIChat({
                 )}
                 {/* Anki 学习：作为消息流里的一种特殊消息，原地更新，不另起面板/弹窗 */}
                 {learning.status !== "idle" && (
-                  <div className="group flex chat-message-enter gap-3 py-3 sm:py-4">
+                  <div
+                    className={
+                      "group flex chat-message-enter gap-3 " +
+                      (live2dImmersive ? "py-1" : "py-3 sm:py-4")
+                    }
+                  >
                     {avatar && (
                       <img
                         src={avatar}
@@ -5752,8 +6017,31 @@ export function AIChat({
             </div>
           </div>
 
+      {/* 沉浸「看角色」：消息区收起后给出恢复入口 */}
+      {live2dImmersive && immersiveFocus && (
+        <div className="relative z-[var(--z-sticky)] flex shrink-0 justify-center pb-1">
+          <button
+            onClick={() => setImmersiveFocus(false)}
+            className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface/95 px-3 py-1.5 text-xs text-fg-muted shadow-soft backdrop-blur transition hover:text-fg"
+          >
+            <svg
+              className="h-3.5 w-3.5"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M4 6h16M4 12h16M4 18h10" />
+            </svg>
+            显示消息
+          </button>
+        </div>
+      )}
+
       {/* 长会话：用户上翻离开底部后，提供不占布局的「回到底部」 */}
-      {!stick && messages.length > 0 && (
+      {!live2dImmersive && !stick && messages.length > 0 && (
         <div className="pointer-events-none relative z-[var(--z-sticky)] -mt-9 flex shrink-0 justify-center">
           <button
             onClick={() => {
@@ -5781,8 +6069,18 @@ export function AIChat({
         </div>
       )}
 
-      {/* 输入栏：ChatGPT 风格整合，按钮统一尺寸 */}
-      <div className="relative z-[var(--z-sticky)] shrink-0 bg-surface px-3 pb-3 pt-2 sm:px-6 sm:pb-5">
+      {/* 输入栏：ChatGPT 风格整合，按钮统一尺寸；手机沉浸浮在角色舞台之上 */}
+      <div
+        className={
+          "relative z-[var(--z-sticky)] shrink-0 px-3 pt-2 sm:px-6 " +
+          (live2dImmersive
+            ? "bg-gradient-to-t from-bg via-bg/95 to-transparent " +
+              (inputFocused
+                ? "pb-2"
+                : "pb-[max(1.25rem,calc(env(safe-area-inset-bottom)+1rem))]")
+            : "bg-surface pb-3 sm:pb-5")
+        }
+      >
         <div className="mx-auto w-full max-w-3xl">
           {/* 可关闭的圆角小卡片（网络模式 search/view / 附加文件 / 搜索中） */}
 
@@ -5810,10 +6108,10 @@ export function AIChat({
             </div>
           )}
 
-          {(attachedFile || searching || searchPlan) && (
+          {(attachedFile || (!live2dImmersive && (searching || searchPlan))) && (
             <div className="mb-2 flex flex-wrap gap-1.5">
-              {/* 分段搜索进度 */}
-              {searchPlan && (
+              {/* 分段搜索进度：沉浸态由头部状态胶囊承载，不再漂浮在此 */}
+              {!live2dImmersive && searchPlan && (
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-gray-50 px-3 py-1.5 text-xs text-gray-500 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300">
                   <svg
                     className="h-3.5 w-3.5 animate-spin"
@@ -5838,7 +6136,7 @@ export function AIChat({
                 </span>
               )}
               {/* searching 通用卡：已有 searchPlan 分段进度卡时不再重复渲染（避免两个"正在搜索…"） */}
-              {searching && !searchPlan && (
+              {!live2dImmersive && searching && !searchPlan && (
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-gray-50 px-3 py-1.5 text-xs text-gray-500 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300">
                   <svg
                     className="h-3.5 w-3.5 animate-spin"
@@ -5938,6 +6236,8 @@ export function AIChat({
               ref={inputRef}
               value={input}
               onChange={(e) => setInput(e.target.value)}
+              onFocus={() => setInputFocused(true)}
+              onBlur={() => setInputFocused(false)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();
@@ -5951,7 +6251,7 @@ export function AIChat({
                     : "正在生成回复…"
                   : `向 ${config.botName || "AI"} 发送消息…`
               }
-              disabled={loading || loreLoading}
+              disabled={loading || (loreLoading && !live2dImmersive)}
               rows={1}
               enterKeyHint="send"
               style={{ resize: "none" }}
@@ -5966,7 +6266,7 @@ export function AIChat({
               aria-label="发送消息"
               disabled={
                 loading ||
-                loreLoading ||
+                (loreLoading && !live2dImmersive) ||
                 !input.trim() ||
                 cooldown > 0
               }
@@ -5985,13 +6285,16 @@ export function AIChat({
               )}
             </button>
           </div>
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1 text-xs leading-4 text-fg-faint">
-            <span className="shrink-0">Shift+Enter 换行 · AI 生成内容仅供参考</span>
-            <PowerlineFooter
-              model={effCfg.model}
-              usage={agentUsage}
-            />
-          </div>
+          {/* 手机沉浸不展示键盘快捷键提示，把垂直空间留给角色与消息 */}
+          {!live2dImmersive && (
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1 text-xs leading-4 text-fg-faint">
+              <span className="shrink-0">Shift+Enter 换行 · AI 生成内容仅供参考</span>
+              <PowerlineFooter
+                model={effCfg.model}
+                usage={agentUsage}
+              />
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -6626,7 +6929,18 @@ export function AIChat({
 
   const layout = (
     <div
-      className={"flex h-full min-h-0 overflow-hidden bg-bg " + fontSizeCls}
+      className={
+        "flex h-full min-h-0 overflow-hidden " +
+        fontSizeCls +
+        " " +
+        (live2dImmersive ? "" : "bg-bg")
+      }
+      // 手机沉浸：跟随 visualViewport（地址栏/软键盘）收缩，输入框不被顶出屏幕
+      style={
+        live2dImmersive && viewportH
+          ? { height: `${viewportH}px` }
+          : undefined
+      }
     >
       {desktopSidebar}
       <div className="relative z-[var(--z-sticky)] flex min-h-0 min-w-0 flex-1 flex-col">
