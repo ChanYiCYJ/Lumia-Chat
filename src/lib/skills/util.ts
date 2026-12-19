@@ -63,4 +63,10 @@ export interface SkillContext {
   agentNative?: boolean;
   /** 本会话产物清单（id/类型/标题），原生模式下注入 */
   artifactsBrief?: string;
+  /** 当前会话绑定的角色 id（内部定位用；回复中禁止出现） */
+  characterId?: string;
+  /** 当前会话绑定的角色名 */
+  characterName?: string;
+  /** 角色人格版本（内部定位用；回复中禁止出现） */
+  characterVersion?: string;
 }

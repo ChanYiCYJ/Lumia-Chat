@@ -116,11 +116,11 @@ describe("selectRelevantMemory", () => {
 });
 
 describe("buildMemorySection", () => {
-  it("输出带来源标记的记忆段，空结果为空串", () => {
+  it("输出用户记忆段（不注入内部来源 ID）", () => {
     expect(buildMemorySection([])).toBe("");
     ingestUserMemory(1, "我叫林知夏", "msg_1");
     const section = buildMemorySection(selectRelevantMemory("故事", 1));
     expect(section).toContain("[fact] 林知夏");
-    expect(section).toContain("msg_1");
+    expect(section).not.toContain("msg_1");
   });
 });

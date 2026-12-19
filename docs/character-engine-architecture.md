@@ -94,7 +94,10 @@
   无档案时 AIChat 用「你是『角色名』…」的兜底段（`AIChat.tsx:2625-2633`）。
 - Live2D 段仅在 `ctx.l2dEnabled` 时注入（`skills/registry.ts:56`），内容为表情标签 + 动作指令说明（`skills/live2dSkill.ts:4-45`）。
 - `pureRole`（role 模式）会跳过记忆与人格笔记（`skills/memorySkill.ts:3-20`），避免提示词打架。
-- 上下文：`buildRecentMessages`（`context/messages.ts:52`）、`fitMessages`、跨会话摘要 `buildCrossSessionDigest`（`crossSession.ts:31`）。
+- 上下文：`buildChatContext`（`context/messages.ts`，窗口 + 确定性早期摘要）、`fitMessages`（`contextMode.ts`，保留 system 与 tool 配对）。
+  主对话不再注入「其他会话的消息摘要」（会话必须彻底隔离）；跨会话只保留 `context/memory.ts` 里用户本人的长期记忆。
+- 角色身份：请求时按会话绑定解析角色（`character/chatBinding.ts`），显式注入角色 id/名称/版本（`skills/personaSkill.ts`），
+  界面 Live2D、会话绑定与提示词人格保持同源。
 - 会话消息里不存角色 id：`Message` 只有 role/content/attachments/studyCards 等（`AIChat.tsx:289-330`）。
 
 ### 1.6 会话创建、切换、持久化与恢复

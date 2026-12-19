@@ -115,7 +115,9 @@ describe("buildLorePrompt", () => {
     expect(p).toContain("世界观");
     expect(p).toContain("性格");
     expect(p).toContain("背景故事");
-    expect(p).toContain("补充资料（可信设定）");
+    expect(p).toContain("补充资料（AI 整理的扮演参考，未经核实）");
+    expect(p).toContain("绝不编造");
+    expect(p).not.toContain("可信设定");
   });
   it("空档案返回空串", () => {
     expect(buildLorePrompt(null as unknown as Live2dLore)).toBe("");

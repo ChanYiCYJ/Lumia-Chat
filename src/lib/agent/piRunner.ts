@@ -23,7 +23,8 @@ import { decideLadder, decideRuntimeDepth, withDepth } from "./orchestrator/poli
 import type { DepthTransition, RuntimeState } from "./orchestrator/policy";
 import { looksEmptyResult } from "./orchestrator/shadow";
 import type { FinalizeLadder, FinalizeReason } from "./orchestrator/types";
-import { fitMessages } from "../contextMode";
+import { fitMessages, messagesChars, type FitTrace } from "../contextMode";
+import { logContextDiagnostic } from "../context/diagnostics";
 
 /**
  * 工具/轮次预算：按模式放宽。
@@ -151,6 +152,8 @@ export interface RunAgentResult {
   turns: number;
   toolCalls: number;
   usage: TokenUsage;
+  /** 上下文装配诊断：历史规模 + 每轮裁剪累计（只含计数） */
+  contextTrace: RunContextTrace;
   /** P3：本次运行实际触发的收尾阶梯与原因（未触发则为 undefined = completed） */
   finalize?: {
     ladder: FinalizeLadder;
@@ -164,6 +167,23 @@ export interface RunAgentResult {
   depth?: string;
 }
 
+/** 一次运行的上下文统计（不记录正文，可安全写入轮次日志/控制台） */
+export interface RunContextTrace {
+  /** 初始 history 条数 / 字符数 */
+  historyMessages: number;
+  historyChars: number;
+  /** 每次模型请求前执行的裁剪次数（= 请求轮数） */
+  requests: number;
+  /** 触发裁剪的请求次数 */
+  trims: number;
+  droppedMessages: number;
+  droppedChars: number;
+  /** 最近一次请求的摘要字符数 */
+  summaryChars: number;
+  maxRequestChars: number;
+  truncated: boolean;
+}
+
 function extractText(message: AssistantMessage): string {
   return message.content
     .map((block) => (block.type === "text" ? block.text : ""))
@@ -174,21 +194,6 @@ function extractText(message: AssistantMessage): string {
 const UNCERTAIN_RE = /信息不足|无法确定|不确定|没有找到|无法获取/;
 /** 工具失败里属于「配置/权限」而非「这条路该更深」的原因 */
 const CONFIG_ERROR_RE = /未配置|未设置|缺少|没有权限|无权限|API ?Key|token/i;
-
-function contentChars(content: unknown): number {
-  if (typeof content === "string") return content.length;
-  if (Array.isArray(content)) {
-    return content.reduce<number>((sum, part) => {
-      const text = (part as { text?: unknown } | null)?.text;
-      return sum + (typeof text === "string" ? text.length : 0);
-    }, 0);
-  }
-  return 0;
-}
-
-function totalChars(messages: readonly { content?: unknown }[]): number {
-  return messages.reduce((sum, m) => sum + contentChars(m.content), 0);
-}
 
 function safeText(value: unknown): string {
   try {
@@ -206,13 +211,21 @@ function extractThinking(message: AssistantMessage): string {
 }
 
 function toAgentMessages(history: AgentHistoryMessage[]): AgentMessage[] {
-  return history
-    .filter((m) => !!m.content?.trim())
-    .map((m) => ({
-      role: m.role,
-      content: m.content,
-      timestamp: Date.now(),
-    })) as AgentMessage[];
+  const out: { role: "user" | "assistant"; content: string; timestamp: number }[] =
+    [];
+  for (const m of history) {
+    const content = (m.content || "").trim();
+    if (!content) continue;
+    const last = out[out.length - 1];
+    // 角色必须交替：连续同角色合并（上一轮失败后用户重发会产生连续 user，
+    // 部分 provider（如 deepseek-reasoner）会直接拒绝这种 transcript）
+    if (last && last.role === m.role) {
+      last.content = `${last.content}\n\n${content}`;
+      continue;
+    }
+    out.push({ role: m.role, content, timestamp: Date.now() });
+  }
+  return out as AgentMessage[];
 }
 
 /** 写操作类工具：只读权限下统一拦截（名字必须与插件注册表一致） */
@@ -312,6 +325,20 @@ export async function runAgentTurn(
     cacheRead: 0,
     totalTokens: 0,
   };
+  /** 上下文诊断：累计每次模型请求前的裁剪计数（只含计数，不含正文） */
+  const contextTrace: RunContextTrace = {
+    historyMessages: history.length,
+    historyChars: messagesChars(
+      history.map((m) => ({ role: m.role, content: m.content })),
+    ),
+    requests: 0,
+    trims: 0,
+    droppedMessages: 0,
+    droppedChars: 0,
+    summaryChars: 0,
+    maxRequestChars: limits.maxRequestChars,
+    truncated: false,
+  };
 
   let toolsUnsupported = false;
   /** 每次构建都读最新注册表：AI 自建插件（forge）创建后可立即生效 */
@@ -361,13 +388,44 @@ export async function runAgentTurn(
     sessionId: toolContext.sessionId,
     toolExecution: "sequential",
     identity: { attribution: null },
-    /** context-mode：每次请求前按字符预算裁剪 transcript（保留 tool 结果与最近消息） */
+    /** context-mode：每次请求前按字符预算裁剪 transcript（保留 system 指令与最近对话） */
     transformContext: async (messages) => {
-      const before = totalChars(messages);
-      const fitted = fitMessages(messages, limits.maxRequestChars);
-      // 只剩最近消息 / 首条 system 之外的被丢弃 → 记一次「上下文被裁」信号
-      if (fitted.length < messages.length || before > limits.maxRequestChars) {
+      let trace: FitTrace | undefined;
+      const fitted = fitMessages(
+        messages,
+        limits.maxRequestChars,
+        Date.now(),
+        (result) => {
+          trace = result;
+        },
+      );
+      contextTrace.requests += 1;
+      contextTrace.maxRequestChars = limits.maxRequestChars;
+      if (trace?.truncated) {
         turnContextTrimmed = true;
+        contextTrace.truncated = true;
+        contextTrace.trims += 1;
+        // 单次请求的丢弃量取最大值：不同轮次从同一份 transcript 裁剪，不是累加关系
+        contextTrace.droppedMessages = Math.max(
+          contextTrace.droppedMessages,
+          trace.dropped,
+        );
+        contextTrace.droppedChars = Math.max(
+          contextTrace.droppedChars,
+          trace.droppedChars,
+        );
+        contextTrace.summaryChars = trace.summaryChars;
+        logContextDiagnostic("context.trim", {
+          request: contextTrace.requests,
+          limit: trace.limit,
+          total: trace.total,
+          kept: trace.kept,
+          dropped: trace.dropped,
+          droppedChars: trace.droppedChars,
+          summaryChars: trace.summaryChars,
+          systemKept: trace.systemKept,
+          toolResultsKept: trace.toolResultsKept,
+        });
       }
       return fitted;
     },
@@ -577,6 +635,7 @@ export async function runAgentTurn(
       turns: 0,
       toolCalls: 0,
       usage,
+      contextTrace,
     };
   }
   signal.addEventListener("abort", onAbort, { once: true });
@@ -698,6 +757,14 @@ export async function runAgentTurn(
     errorMessage = agent.state.errorMessage;
   }
 
+  logContextDiagnostic("context.agent.run", {
+    ...contextTrace,
+    turns: turnCount,
+    toolCalls: toolCallCount,
+    aborted: signal.aborted,
+    failed: !!errorMessage,
+  });
+
   return {
     content,
     toolsUnsupported:
@@ -708,6 +775,7 @@ export async function runAgentTurn(
     turns: turnCount,
     toolCalls: toolCallCount,
     usage,
+    contextTrace,
     finalize: finalizeInfo,
     transitions,
     depth: currentPolicy?.depth,

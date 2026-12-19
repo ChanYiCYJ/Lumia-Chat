@@ -333,145 +333,124 @@ export function Live2DStage({
             detail="正在恢复角色画面…"
           />
         )}
-        {/* 换角色：舞台内只保留一个入口胶囊；打开后是**全屏 Explorer 页**，
-            不再用 320×267 浮层压住角色下半身（移动端原遮挡 33.9%）。 */}
-        <div
-          className={
-            panelOpen
-              ? "fixed inset-0 z-[var(--z-modal)] flex flex-col bg-surface"
-              : "absolute inset-x-0 bottom-6 z-[var(--z-sticky)] flex flex-col items-center px-3"
-          }
-        >
-          {panelOpen && (
-            <div className="relative flex h-full min-h-0 w-full animate-[kfade_0.18s_ease-out] flex-col overflow-hidden bg-surface">
-              {panelView === "gallery" ? (
-                <CharacterGallery
-                  activeModel={
-                    core.modelName ||
-                    (isAuto ? "" : resolveLive2dModel(settings.live2d_model))
-                  }
-                  isAuto={isAuto}
-                  loading={core.status === "loading"}
-                  error={core.status === "error" ? core.error : undefined}
-                  live2dStatus={core.status}
-                  sessionId={sessionId}
-                  customs={customs}
-                  onAuto={pickAuto}
-                  onClose={() => {
+        {/* 换角色：舞台内只保留一个入口胶囊；点击打开紧凑选择面板（桌面对话框 / 窄屏 Sheet），
+            不再用全屏角色目录替换整个页面。 */}
+        {!panelOpen && (
+          <div className="absolute inset-x-0 bottom-6 z-[var(--z-dropdown)] flex flex-col items-center px-3">
+            <button
+              onClick={() => setPanelOpen(true)}
+              className="group flex max-w-full animate-[kfade_0.3s_ease-out] items-center gap-1.5 rounded-full border border-line bg-surface/95 px-3 py-2 text-sub text-fg-muted shadow-soft backdrop-blur transition hover:border-line-strong hover:text-fg active:scale-[0.98]"
+              title="换角色 / 角色资料"
+            >
+              <svg
+                className="h-4 w-4 shrink-0 text-fg-faint transition group-hover:text-fg-muted"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M15 19.128a9.38 9.38 0 002.625.372 9.337 9.337 0 004.121-.952 4.125 4.125 0 00-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 018.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0111.964-3.07M12 6.375a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zm8.25 2.25a2.625 2.625 0 11-5.25 0 2.625 2.625 0 015.25 0z"
+                />
+              </svg>
+              {isAuto && (
+                <span className="shrink-0 rounded-full bg-accent-soft px-1.5 py-0.5 text-meta leading-none text-accent">
+                  自动
+                </span>
+              )}
+              <span>换角色</span>
+            </button>
+          </div>
+        )}
+
+        {panelOpen && panelView === "gallery" && (
+          <CharacterGallery
+            activeModel={
+              core.modelName || resolveLive2dModel(settings.live2d_model)
+            }
+            isAuto={isAuto}
+            loading={core.status === "loading"}
+            error={core.status === "error" ? core.error : undefined}
+            live2dStatus={core.status}
+            sessionId={sessionId}
+            customs={customs}
+            onAuto={pickAuto}
+            onClose={() => {
+              setPanelOpen(false);
+              setPanelView("gallery");
+            }}
+            onOpenLore={() => setPanelView("lore")}
+            onStartChat={() => {
+              setIsAuto(false);
+              setPanelView("gallery");
+              if (onStartChat) onStartChat();
+              else setPanelOpen(false);
+            }}
+            showManage
+            onImport={importCustom}
+            onRemoveCustom={removeCustom}
+          />
+        )}
+
+        {panelOpen && panelView === "lore" && (
+          <div className="fixed inset-0 z-[var(--z-modal)] flex flex-col bg-surface">
+            <div className="flex shrink-0 items-center gap-2 border-b border-line/70 px-4 py-3 sm:px-6">
+              <div className="mx-auto flex w-full max-w-[1080px] items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPanelView("gallery")}
+                  title="返回角色列表"
+                  className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-meta text-fg-muted transition hover:bg-sunken hover:text-fg"
+                >
+                  <svg
+                    className="h-3.5 w-3.5"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M15.75 19.5L8.25 12l7.5-7.5"
+                    />
+                  </svg>
+                  返回
+                </button>
+                <h2 className="min-w-0 flex-1 truncate text-title-sm font-semibold tracking-[-0.01em] text-fg">
+                  角色资料
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => {
                     setPanelOpen(false);
                     setPanelView("gallery");
                   }}
-                  onOpenLore={() => setPanelView("lore")}
-                  onStartChat={() => {
-                    setIsAuto(false);
-                    if (onStartChat) onStartChat();
-                    else setPanelOpen(false);
-                  }}
-                  onImport={importCustom}
-                  onRemoveCustom={removeCustom}
-                />
-              ) : (
-                <div className="flex h-full min-h-0 w-full flex-col bg-surface">
-                  <div className="flex shrink-0 items-center gap-2 border-b border-line/70 px-4 py-3 sm:px-6">
-                    <div className="mx-auto flex w-full max-w-[1080px] items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setPanelView("gallery")}
-                        title="返回角色列表"
-                        className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-meta text-fg-muted transition hover:bg-sunken hover:text-fg"
-                      >
-                        <svg
-                          className="h-3.5 w-3.5"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="1.8"
-                        >
-                          <path
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            d="M15.75 19.5L8.25 12l7.5-7.5"
-                          />
-                        </svg>
-                        返回
-                      </button>
-                      <h2 className="min-w-0 flex-1 truncate text-title-sm font-semibold tracking-[-0.01em] text-fg">
-                        角色资料
-                      </h2>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPanelOpen(false);
-                          setPanelView("gallery");
-                        }}
-                        title="关闭角色资料"
-                        aria-label="关闭角色资料"
-                        className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-fg-muted transition hover:bg-sunken hover:text-fg"
-                      >
-                        <svg
-                          className="h-4 w-4"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="1.8"
-                        >
-                          <path strokeLinecap="round" d="M6 18L18 6M6 6l12 12" />
-                        </svg>
-                      </button>
-                    </div>
-                  </div>
-                  <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-                    <div className="mx-auto w-full max-w-[760px]">
-                      <LoreDetail />
-                    </div>
-                  </div>
-                </div>
-              )}
+                  title="关闭角色资料"
+                  aria-label="关闭角色资料"
+                  className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-fg-muted transition hover:bg-sunken hover:text-fg"
+                >
+                  <svg
+                    className="h-4 w-4"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                  >
+                    <path strokeLinecap="round" d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                </button>
+              </div>
             </div>
-          )}
-          {!panelOpen && (
-          <button
-            onClick={() => setPanelOpen((v) => !v)}
-            className="group flex max-w-full animate-[kfade_0.3s_ease-out] items-center gap-1.5 rounded-full border border-gray-200/80 bg-white/95 px-3 py-2 text-sm text-gray-600 shadow-sm backdrop-blur transition hover:border-gray-300 hover:bg-white hover:shadow active:scale-[0.98] dark:border-gray-700 dark:bg-gray-800/95 dark:text-gray-300"
-            title="切换角色 / 角色资料"
-          >
-            <svg
-              className="h-4 w-4 shrink-0 text-gray-400 transition group-hover:text-gray-600 dark:text-gray-500"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M15 19.128a9.38 9.38 0 002.625.372 9.337 9.337 0 004.121-.952 4.125 4.125 0 00-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 018.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0111.964-3.07M12 6.375a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zm8.25 2.25a2.625 2.625 0 11-5.25 0 2.625 2.625 0 015.25 0z"
-              />
-            </svg>
-            {isAuto && (
-              <span className="shrink-0 rounded-full bg-gray-100 px-1.5 py-0.5 text-xs leading-none text-gray-500 dark:bg-gray-700 dark:text-gray-300">
-                自动
-              </span>
-            )}
-            <svg
-              className={
-                "h-4 w-4 shrink-0 text-gray-400 transition-transform group-hover:text-gray-600 dark:text-gray-500 " +
-                (panelOpen ? "rotate-180" : "")
-              }
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M19.5 8.25l-7.5 7.5-7.5-7.5"
-              />
-            </svg>
-          </button>
-          )}
-        </div>
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+              <div className="mx-auto w-full max-w-[760px]">
+                <LoreDetail />
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
