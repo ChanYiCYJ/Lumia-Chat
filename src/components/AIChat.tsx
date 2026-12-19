@@ -2656,7 +2656,8 @@ export function AIChat({
   // 避免「界面是 B、会话绑定还是 A、提示词用 A 的设定」。
   useEffect(() => {
     if (personaMode !== "role" || !activeId || !currentModel) return;
-    if (characterRestoreRef.current) return;
+    // 只挡「正在恢复的那一个模型」；恢复窗口内的用户/AI 选角是新的意图，必须继续落绑定
+    if (characterRestoreRef.current === currentModel) return;
     const bound = resolveChatCharacter(activeId, currentModel);
     if (bound?.bound && bound.model === currentModel) return;
     if (bound?.bound) {
