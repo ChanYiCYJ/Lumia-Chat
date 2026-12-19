@@ -205,4 +205,96 @@ describe("runAgentTurn 工具循环", () => {
     expect(res.aborted).toBe(true);
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it("超长历史裁剪时保留 system 指令与当前问题，并回传上下文 trace", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      sse([
+        '{"choices":[{"delta":{"content":"好"}}]}',
+        '{"choices":[{"delta":{},"finish_reason":"stop"}]}',
+      ]),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const history = Array.from({ length: 20 }, (_, i) => ({
+      role: (i % 2 === 0 ? "user" : "assistant") as "user" | "assistant",
+      content: `第${i}段历史` + "x".repeat(2_000),
+    }));
+
+    const res = await runAgentTurn({
+      cfg,
+      systemPrompt: "你是助手，必须遵守系统指令",
+      history,
+      userText: "现在这个问题最重要",
+      signal: new AbortController().signal,
+      toolContext: { pageId: 9, sessionId: "s-run" },
+      contextMaxChars: 3_000,
+    });
+
+    const body = JSON.parse(
+      (fetchMock.mock.calls[0][1] as { body: string }).body,
+    ) as {
+      messages: { role: string; content: string | { text?: string }[] }[];
+    };
+    const textOf = (value: string | { text?: string }[]) =>
+      typeof value === "string"
+        ? value
+        : value.map((part) => part.text || "").join("");
+    // 系统指令（含裁剪摘要）仍在最前面
+    expect(body.messages[0].role).toBe("system");
+    const systemText = textOf(body.messages[0].content);
+    expect(systemText).toContain("你是助手");
+    expect(systemText).toContain("上下文裁剪");
+    // 当前问题一定保留
+    const last = body.messages[body.messages.length - 1];
+    expect(last.role).toBe("user");
+    const lastText = textOf(last.content);
+    expect(lastText).toContain("现在这个问题最重要");
+    // 早期原文不再整段出现（被摘要替代，不是静默丢弃）
+    expect(lastText.length).toBeLessThan(2_000);
+    // trace 可观测
+    expect(res.contextTrace.requests).toBeGreaterThanOrEqual(1);
+    expect(res.contextTrace.truncated).toBe(true);
+    expect(res.contextTrace.droppedMessages).toBeGreaterThan(0);
+  });
+
+  it("连续同角色历史会被合并，避免 provider 拒绝非交替 transcript", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      sse([
+        '{"choices":[{"delta":{"content":"在"}}]}',
+        '{"choices":[{"delta":{},"finish_reason":"stop"}]}',
+      ]),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await runAgentTurn({
+      cfg,
+      systemPrompt: "你是助手",
+      history: [
+        { role: "user", content: "上一轮失败的问题" },
+        // 失败后用户重新输入：历史里出现连续 user
+        { role: "user", content: "重新问一次" },
+        { role: "assistant", content: "上一次的回答" },
+      ],
+      userText: "当前问题",
+      signal: new AbortController().signal,
+      toolContext: { pageId: 9, sessionId: "s-run" },
+    });
+
+    const body = JSON.parse(
+      (fetchMock.mock.calls[0][1] as { body: string }).body,
+    ) as {
+      messages: { role: string; content: string | { text?: string }[] }[];
+    };
+    const roles = body.messages.map((m) => m.role);
+    for (let i = 1; i < roles.length; i += 1) {
+      if (roles[i] === "user") expect(roles[i - 1]).not.toBe("user");
+    }
+    const merged = body.messages.some((m) =>
+      (typeof m.content === "string"
+        ? m.content
+        : m.content.map((part) => part.text || "").join("")
+      ).includes("重新问一次"),
+    );
+    expect(merged).toBe(true);
+  });
 });

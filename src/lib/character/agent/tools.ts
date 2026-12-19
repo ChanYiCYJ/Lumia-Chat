@@ -47,13 +47,14 @@ function formatCandidates(value: unknown): string {
   const rows = value
     .filter(isRecord)
     .map((item, index) => {
-      const id = asString(item["characterId"]);
       const name = asString(item["name"]) || "(未命名)";
       const source = asString(item["source"]);
       const series = asString(item["series"]);
-      return `${index + 1}. ${name}（${id}）${source ? ` · ${source}` : ""}${series ? ` · ${series}` : ""}`;
+      return `${index + 1}. ${name}${source ? ` · ${source}` : ""}${series ? ` · ${series}` : ""}`;
     });
-  return rows.length > 0 ? `\n候选角色：\n${rows.join("\n")}\n请把候选原样告诉用户，请其确认后再用 characterId 调用。` : "";
+  return rows.length > 0
+    ? `\n候选角色：\n${rows.join("\n")}\n请只用角色名向用户确认（不要展示任何编号或内部标识），确认后再按名字调用。`
+    : "";
 }
 
 /**
@@ -143,8 +144,8 @@ function formatProfile(data: ReturnType<typeof service.getCharacterProfile>): st
   const character = data.character;
   const profile = character.profile;
   const rows: string[] = [
-    `【角色档案】${character.identity.name}（${character.identity.characterId}）`,
-    `来源：${character.identity.source}；人格版本：${character.identity.version || "1.0.0"}${profile.series ? `；系列：${profile.series}` : ""}`,
+    `【角色档案】${character.identity.name}`,
+    `来源：${character.identity.source}${profile.series ? `；系列：${profile.series}` : ""}`,
   ];
   if (profile.tagline) rows.push(`一句话简介：${profile.tagline}`);
   if (profile.description) rows.push(`简介：${profile.description}`);
@@ -159,30 +160,32 @@ function formatProfile(data: ReturnType<typeof service.getCharacterProfile>): st
   ].filter(Boolean);
   if (facts.length > 0) rows.push(facts.join("；"));
   if (profile.tags && profile.tags.length > 0) rows.push(`标签：${profile.tags.join("、")}`);
-  rows.push(`外观模型：${character.appearance.models.length} 个`);
-  if (data.knowledgeVersion) rows.push(`角色知识版本：${data.knowledgeVersion}`);
+  // 事实边界：档案没写的资料不要补，也不要引用内部编号
+  rows.push(
+    "（以上是本地角色库现有资料；没有列出的信息视为未知，直接说不知道或问用户，不要编造。）",
+  );
   return rows.join("\n");
 }
 
 function formatLore(data: service.CharacterLoreResult): string {
-  const rows = [
-    `【角色设定 L2】${data.character.identity.name}（${data.character.identity.characterId}）`,
-    `数据来源：${data.dataSource === "knowledge" ? "character_knowledge" : "CharacterRecord 派生"}；知识版本：${data.record.knowledgeVersion}`,
-  ];
+  const rows = [`【角色设定】${data.character.identity.name}`];
   for (const item of data.items.slice(0, 12)) {
-    rows.push(`- ${item.title}（${item.source}）：${item.content.slice(0, 600)}`);
+    rows.push(`- ${item.title}：${item.content.slice(0, 600)}`);
   }
   if (data.items.length > 12) rows.push(`…其余 ${data.items.length - 12} 条已省略`);
+  rows.push(
+    "（以上设定供角色扮演参考，未经过核实；缺项不要编造，也不要提及任何内部编号或字段。）",
+  );
   return rows.join("\n");
 }
 
 function formatRelationships(data: ReturnType<typeof service.getCharacterRelationships>): string {
-  const rows = [`【角色关系】${data.characterName || data.characterId}`];
+  const rows = [`【角色关系】${data.characterName || "当前角色"}`];
   for (const relation of data.relations) {
-    const target = relation.targetName ?? relation.targetCharacterId;
+    const target = relation.targetName ?? "未命名角色";
     const label = relation.label ? ` / ${relation.label}` : "";
     const mutual = relation.mutual ? "（双向）" : "";
-    rows.push(`- ${target}（${relation.targetCharacterId}）— ${relation.type}${label}${mutual}`);
+    rows.push(`- ${target} — ${relation.type}${label}${mutual}`);
     if (relation.description) rows.push(`  ${relation.description}`);
   }
   if (data.warnings.length > 0) rows.push(`注意：${data.warnings.join("；")}`);
@@ -193,10 +196,9 @@ function formatSearch(data: ReturnType<typeof service.searchCharacters>): string
   const rows = [`找到 ${data.total} 个角色${data.items.length < data.total ? `（显示前 ${data.items.length} 个）` : ""}：`];
   for (const item of data.items) {
     const extra = [item.series, item.tagline].filter(Boolean).join(" / ");
-    rows.push(
-      `- ${item.name}（${item.characterId}）${extra ? `— ${extra}` : ""}${item.matchedBy.length > 0 ? ` [命中：${item.matchedBy.join(",")}]` : ""}`,
-    );
+    rows.push(`- ${item.name}${extra ? ` — ${extra}` : ""}`);
   }
+  rows.push("（回复里只提角色名，不要带编号；需要精确切换时按名字调用即可。）");
   return rows.join("\n");
 }
 
@@ -337,7 +339,7 @@ export function createCharacterTools(ctx: ToolContext): AgentTool[] {
       name: "switch_character",
       label: "切换角色",
       description:
-        "真实切换当前会话角色并写入 activeCharacterId / previousCharacterId / personaVersion。必须提供 characterId 或 characterName；重名/模糊匹配会返回候选，不擅自切换。未拿到本工具成功结果前，不要用自然语言声称已切换。",
+        "真实切换当前会话角色。必须提供角色 id 或角色名；重名/模糊匹配会返回候选，不擅自切换。未拿到本工具成功结果前，不要用自然语言声称已切换。",
       parameters: {
         type: "object",
         properties: TARGET_PROPERTIES,
@@ -355,8 +357,8 @@ export function createCharacterTools(ctx: ToolContext): AgentTool[] {
           );
           return {
             text: data.changed
-              ? `已切换角色：${data.character.identity.name}（${data.character.identity.characterId}）；previous=${data.state.previousCharacterId || "（无）"}；personaVersion=${data.state.personaVersion}`
-              : `当前角色已是：${data.character.identity.name}（${data.character.identity.characterId}）；未发生切换；personaVersion=${data.state.personaVersion}`,
+              ? `已切换角色：${data.character.identity.name}。接下来请以该角色的身份继续对话。`
+              : `当前角色已经是：${data.character.identity.name}，无需重复切换。`,
             details: {
               activeCharacterId: data.state.activeCharacterId,
               previousCharacterId: data.state.previousCharacterId,
@@ -374,7 +376,7 @@ export function createCharacterTools(ctx: ToolContext): AgentTool[] {
       name: "get_current_character",
       label: "当前角色",
       description:
-        "读取当前会话角色（activeCharacterId、previousCharacterId、personaVersion）。用户问「你是谁/现在是谁」时先调用。",
+        "读取当前会话绑定的角色。用户问「你是谁/现在是谁」时先调用；回答只给角色名，不要提编号或内部字段。",
       parameters: {
         type: "object",
         properties: {},
@@ -384,7 +386,7 @@ export function createCharacterTools(ctx: ToolContext): AgentTool[] {
         runCharacterTool(ctx, "get_current_character", raw, () => {
           const data = service.getCurrentCharacter(ctx.sessionId);
           return {
-            text: `当前角色：${data.character.identity.name}（${data.character.identity.characterId}）；personaVersion=${data.personaVersion}；previous=${data.previousCharacterId || "（无）"}；来源=${data.source}`,
+            text: `当前角色：${data.character.identity.name}。这就是本轮与你对话的角色身份。`,
             details: {
               characterId: data.character.identity.characterId,
               name: data.character.identity.name,
@@ -401,7 +403,7 @@ export function createCharacterTools(ctx: ToolContext): AgentTool[] {
     {
       name: "list_available_characters",
       label: "角色列表",
-      description: "列出本地可用角色（id、名字、来源、系列、人格版本），用于「有哪些角色/角色列表」。",
+      description: "列出本地可用角色（名字、来源、系列），用于「有哪些角色/角色列表」；回复只提名字。",
       parameters: {
         type: "object",
         properties: {
@@ -422,10 +424,9 @@ export function createCharacterTools(ctx: ToolContext): AgentTool[] {
           const rows = [`可用角色 ${characters.length} 个：`];
           for (const character of characters) {
             const series = character.profile.series ? ` — ${character.profile.series}` : "";
-            rows.push(
-              `- ${character.identity.name}（${character.identity.characterId}）· ${character.identity.source} · v${character.identity.version || "1.0.0"}${series}`,
-            );
+            rows.push(`- ${character.identity.name} · ${character.identity.source}${series}`);
           }
+          rows.push("（回复只提角色名，不要带编号或版本号。）");
           return {
             text: rows.join("\n"),
             details: {

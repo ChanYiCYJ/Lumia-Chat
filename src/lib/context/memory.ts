@@ -214,15 +214,14 @@ export function selectRelevantMemory(
   return picked;
 }
 
-/** 记忆段注入文本（带来源标记，便于排查） */
+/**
+ * 记忆段注入文本。
+ * 注意：只给模型「可用的用户资料」，不注入 sourceMessageId 等内部标识，
+ * 避免模型把内部编号复述到回复里。
+ */
 export function buildMemorySection(selected: SelectedMemory[]): string {
   if (!selected.length) return "";
-  return selected
-    .map(
-      ({ item }) =>
-        `- [${item.kind}] ${item.text}（来源 ${item.sourceMessageId}）`,
-    )
-    .join("\n");
+  return selected.map(({ item }) => `- [${item.kind}] ${item.text}`).join("\n");
 }
 
 export function listMemory(): MemoryItem[] {

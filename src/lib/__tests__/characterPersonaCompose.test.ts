@@ -100,7 +100,7 @@ describe("Persona Engine · 分层与复用", () => {
     expect(result.layers.system).toContain("工具使用说明");
     expect(result.layers.character).toContain("【角色设定】");
     expect(result.layers.character).toContain("香澄");
-    expect(result.layers.session).toContain("跨会话累积的记忆");
+    expect(result.layers.session).toContain("关于「用户本人」的长期记忆");
     expect(result.layers.session).toContain("【会话状态】");
     expect(result.layers.session).toContain("【关系状态】");
     expect(result.layers.session).toContain("【会话记忆】");

@@ -7,7 +7,7 @@ export function memorySection(ctx: SkillContext): SkillSection {
     id: "memory",
     text:
       !ctx.pureRole && cap
-        ? `\n\n以下是跨会话累积的记忆（来自之前的对话，包含用户说过的事实、偏好与其他会话聊过的内容）。需要时自然地衔接，不要逐条复述或声称“我记得所有细节”：\n${cap}`
+        ? `\n\n以下是关于「用户本人」的长期记忆（来自用户明确说过的话；属于用户资料，不是你的经历，也不是角色设定）。需要时自然地衔接，不要逐条复述或声称“我记得所有细节”：\n${cap}`
         : "",
   };
 }
@@ -19,7 +19,7 @@ export function personaNotesSection(ctx: SkillContext): SkillSection {
     id: "personaNotes",
     text:
       !ctx.pureRole && cap
-        ? `\n\n【auto-knowledge 人格笔记】以下是你越聊越懂用户、越贴合人设的自动学习笔记（每条为一段对话后提炼）。请自然地融入你的性格与回答，不要提及这些笔记本身：\n${cap}`
+        ? `\n\n【auto-knowledge 用户笔记】以下是从过往对话中提炼的、关于用户本人的观察笔记（不是你的角色设定，也不要当成已确认事实）。请自然地调整相处方式，不要提及这些笔记本身：\n${cap}`
         : "",
   };
 }

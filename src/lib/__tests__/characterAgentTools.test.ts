@@ -198,6 +198,10 @@ describe("Character Agent · 查询工具", () => {
     expect(profile.details["name"]).toBe("香澄");
     expect(profile.details["knowledgeVersion"]).toBe("2.0.0");
     expect((profile.content[0] as { text: string }).text).toContain("元气主唱");
+    // 模型可见文本不含内部角色 ID
+    expect((profile.content[0] as { text: string }).text).not.toContain(
+      "official-001",
+    );
 
     const lore = await run("get_character_lore", { characterId: "official-001" });
     expect(lore.details["dataSource"]).toBe("knowledge");
@@ -247,6 +251,11 @@ describe("Character Agent · 切换与回滚", () => {
       previousCharacterId: "official-001",
       personaVersion: "1.2.0",
     });
+    // 切换成功文本同样不暴露 previous/ID/版本
+    const switchText = (second.content[0] as { text: string }).text;
+    expect(switchText).toContain("多惠");
+    expect(switchText).not.toContain("previous");
+    expect(switchText).not.toContain("official-002");
 
     const current = await run("get_current_character", {});
     expect(current.details).toMatchObject({
@@ -256,6 +265,12 @@ describe("Character Agent · 切换与回滚", () => {
       runtimeStatus: "degraded",
       modelLoadingStatus: "missing",
     });
+    // 模型可见文本只给角色名：previous / 角色 ID / 版本字段不得进入回复素材
+    const currentText = (current.content[0] as { text: string }).text;
+    expect(currentText).toContain("多惠");
+    expect(currentText).not.toContain("official-002");
+    expect(currentText).not.toContain("previous");
+    expect(currentText).not.toContain("personaVersion");
   });
 
   it("切换失败（不存在/重名）不破坏原角色，并返回候选", async () => {

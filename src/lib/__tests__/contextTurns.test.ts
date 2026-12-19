@@ -60,6 +60,22 @@ describe("turn 记录", () => {
     expect(loadRecentTurns(2)).toEqual([]);
   });
 
+  it("同一页面下的不同 session 分桶，轮次不串", () => {
+    const a = createTurn(1, { userMessageId: "ua", sessionId: "sA" });
+    const b = createTurn(1, { userMessageId: "ub", sessionId: "sB" });
+    completeTurn(a, { assistantMessageId: "aa" });
+    completeTurn(b, { assistantMessageId: "ab" });
+    const turnsA = loadRecentTurns(1, 20, "sA");
+    const turnsB = loadRecentTurns(1, 20, "sB");
+    expect(turnsA.map((turn) => turn.userMessageId)).toEqual(["ua"]);
+    expect(turnsB.map((turn) => turn.userMessageId)).toEqual(["ub"]);
+    // 未指定 session 的旧 key 不受影响
+    expect(loadRecentTurns(1)).toEqual([]);
+    clearTurns(1, "sA");
+    expect(loadRecentTurns(1, 20, "sA")).toEqual([]);
+    expect(loadRecentTurns(1, 20, "sB")).toHaveLength(1);
+  });
+
   it("日志有上限，只保留最近 50 轮", () => {
     for (let i = 0; i < 60; i += 1) {
       createTurn(1, { userMessageId: `u${i}` });
