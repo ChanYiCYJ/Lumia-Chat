@@ -11,3 +11,9 @@ dist-ssr
 .cache
 .DS_Store
 *.log
+
+# 验证截图（本地产物，不入库）
+/preview/
+
+# 用户上传附件（临时，不入库）
+/.attachments/

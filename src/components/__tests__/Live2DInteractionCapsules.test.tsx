@@ -2,6 +2,7 @@
 /**
  * Live2D 对话页胶囊 UI：
  * - 思考胶囊只读交互状态机快照，不在组件里推断关键词或时间；
+ * - 头顶只有思考胶囊（语音开关胶囊已移除），说话胶囊在头部锚点下方；
  * - 胶囊挂在角色头部锚点上，不覆盖角色主体。
  */
 import { act } from "react";
@@ -160,5 +161,30 @@ describe("Live2DInteractionCapsules 渲染", () => {
     const status = host.querySelector('[role="status"]');
     expect(status?.textContent).toBe("这次没有完成");
     expect(status?.querySelector(".animate-spin")).toBeNull();
+  });
+
+  it("头顶不渲染语音开关按钮，只保留状态胶囊", () => {
+    act(() =>
+      root.render(<Live2DInteractionCapsules snapshot={snapshot("idle")} />),
+    );
+
+    expect(host.querySelector("button")).toBeNull();
+    expect(host.querySelector("[data-character-speech-capsule]")).toBeNull();
+  });
+
+  it("传入说话文本时在头部锚点下方渲染说话胶囊", () => {
+    act(() =>
+      root.render(
+        <Live2DInteractionCapsules
+          snapshot={snapshot("idle")}
+          speechText="今天想吃点什么？"
+          speechVisible
+        />,
+      ),
+    );
+
+    const capsule = host.querySelector("[data-character-speech-capsule]");
+    expect(capsule).not.toBeNull();
+    expect(capsule?.textContent).toContain("今天想吃点什么？");
   });
 });

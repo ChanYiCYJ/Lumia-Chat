@@ -135,8 +135,6 @@ export function AgentPanel({
   initEditContent,
   lastAssistantContent,
   pageId,
-  sessionId,
-  onClose,
   onKbChanged,
   settings,
   kbOpen,
@@ -160,8 +158,6 @@ export function AgentPanel({
   initEditContent?: string;
   lastAssistantContent?: string;
   pageId: number;
-  /** 当前聊天会话 id；Live2D 角色切换事务使用。 */
-  sessionId?: string;
   onKbChanged?: () => void;
   settings?: AgentSettingsProps;
   /** Live2D 开关（由 AIChat「/」弹窗控制；开启才显示 Live2D tab） */
@@ -1577,13 +1573,7 @@ export function AgentPanel({
         )}
 
         {/* TAB: Live2D（AI 化身；未开启时显示空态提示） */}
-        {tab === "live2d" && (
-          <Live2DStage
-            enabled={live2dOn}
-            sessionId={sessionId}
-            onStartChat={onClose}
-          />
-        )}
+        {tab === "live2d" && <Live2DStage enabled={live2dOn} />}
 
         {/* TAB 4: Settings（用户设置迁入 Agent 面板） */}
         {tab === "settings" &&

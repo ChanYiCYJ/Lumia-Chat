@@ -2,8 +2,10 @@
 // ------------------------------------------------------------------
 // 1. 思考胶囊：订阅角色交互状态机（thinking / searching / retrieving /
 //    tool_executing / speaking / error），只展示事实，不做关键词或定时推断；
-// 2. 头部锚点：胶囊固定挂在角色头顶安全区（顶栏下方、五官上方），
+// 2. 说话胶囊（仅手机沉浸传入 speechText 时渲染）：桌面只走状态胶囊；
+// 3. 头部锚点：胶囊固定挂在角色头顶安全区（顶栏下方、五官上方），
 //    既不遮挡角色表情，也给悬浮层一个统一挂载点。
+// 语音开关入口已移除（TTS 由设置页控制），头顶不再渲染语音胶囊。
 import { memo, useEffect, useRef, useState, type RefObject } from "react";
 import type { CharacterInteractionSnapshot } from "../lib/character/interaction";
 import {
@@ -16,6 +18,7 @@ import {
   type CharacterHeadAnchor,
   type CharacterHeadAnchorRatios,
 } from "../lib/live2dAnchor";
+import { CharacterSpeechCapsule } from "./CharacterSpeechCapsule";
 
 export type CapsuleSnapshot = Pick<
   CharacterInteractionSnapshot,
@@ -104,6 +107,14 @@ export interface Live2DInteractionCapsulesProps {
   snapshot: CapsuleSnapshot;
   /** 模型坐标不可用时的兜底比例（默认值见 DEFAULT_CHARACTER_HEAD_ANCHOR_RATIOS） */
   fallbackAnchor?: CharacterHeadAnchorRatios;
+  /** 手机沉浸：当前 AI 文本（说话胶囊）；为空时不渲染 */
+  speechText?: string;
+  /** 是否仍在流式填充 */
+  speechStreaming?: boolean;
+  /** 淡入淡出开关（工作态淡出，结束保持可见） */
+  speechVisible?: boolean;
+  /** 消息标识：变化时说话胶囊淡入替换 */
+  speechMessageId?: string;
 }
 
 /**
@@ -161,6 +172,10 @@ export const Live2DInteractionCapsules = memo(
   function Live2DInteractionCapsules({
     snapshot,
     fallbackAnchor = DEFAULT_CHARACTER_HEAD_ANCHOR_RATIOS,
+    speechText,
+    speechStreaming = false,
+    speechVisible = true,
+    speechMessageId,
   }: Live2DInteractionCapsulesProps) {
     const hostRef = useRef<HTMLDivElement>(null);
     const anchor = useCharacterHeadAnchor(hostRef, fallbackAnchor);
@@ -170,8 +185,9 @@ export const Live2DInteractionCapsules = memo(
       snapshot.state === "tool_executing" && snapshot.lastToolName
         ? snapshot.lastToolName
         : status ?? undefined;
-    // 状态胶囊放头顶上方；按内容宽度布局，避免 left 定位把可用宽度压窄导致换行压到脸上
+    // 状态/语音胶囊放头顶上方；说话胶囊放下巴下方（都不覆盖五官）
     const statusTop = anchor ? Math.max(anchor.y - 40, 8) : 8;
+    // 头顶行同样按内容宽度布局，避免 left 定位把可用宽度压窄导致换行压到脸上
     const statusMaxWidth = anchor
       ? Math.max(160, anchor.containerWidth - 24)
       : 320;
@@ -181,6 +197,22 @@ export const Live2DInteractionCapsules = memo(
           Math.max(
             anchor.containerWidth - statusMaxWidth / 2 - 12,
             statusMaxWidth / 2 + 12,
+          ),
+        )
+      : 0;
+    const hasSpeech = speechText !== undefined;
+    const speechTop = anchor ? anchor.y + anchor.height + 10 : 0;
+    // 最大宽度 78%（要求 75–80%），桌面再收敛到 520px 保证阅读行长
+    const speechMaxWidth = anchor
+      ? Math.max(200, Math.min(anchor.containerWidth * 0.78, 520))
+      : 320;
+    // 水平方向按锚点居中，同时把胶囊夹在容器内，避免角色被拖到边缘时溢出
+    const speechLeft = anchor
+      ? Math.min(
+          Math.max(anchor.x, speechMaxWidth / 2 + 12),
+          Math.max(
+            anchor.containerWidth - speechMaxWidth / 2 - 12,
+            speechMaxWidth / 2 + 12,
           ),
         )
       : 0;
@@ -222,6 +254,16 @@ export const Live2DInteractionCapsules = memo(
               <span className="truncate">{status}</span>
             </div>
           </div>
+        )}
+        {anchor && hasSpeech && (
+          <CharacterSpeechCapsule
+            key={speechMessageId || "speech"}
+            text={speechText || ""}
+            streaming={speechStreaming}
+            visible={speechVisible}
+            maxWidth={speechMaxWidth}
+            style={{ left: speechLeft, top: speechTop }}
+          />
         )}
       </div>
     );
