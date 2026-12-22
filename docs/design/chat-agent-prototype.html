@@ -1,0 +1,1177 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light" data-viewport="desktop" data-reduce="off">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Chat Agent 原型 v1 · Lumia</title>
+<style>
+/* ===== 原型外壳 ===== */
+:root{
+  --bg:#f7f6f2; --surface:#fffdf9; --raised:#fdfbf5; --sunken:#efede5;
+  --line:#e7e4db; --line-strong:#d5d1c6; --ctrl:#8f8d86;
+  --fg:#2c2e2b; --muted:#5f615a; --faint:#6b6c66;
+  --accent:#5c6b58; --accent-soft:#e2e9e0; --brand:#243b32; --on-brand:#f7f6f2;
+  --danger:#8f5d55; --danger-strong:#8f5d55; --success-strong:#4a6b56; --warning-strong:#8a6420;
+  --stage:#e6e3da;
+  --r-sm:8px; --r-ctrl:12px; --r-card:20px; --r-sheet:26px; --r-pill:999px;
+  --fs-meta:12px; --fs-sub:13px; --fs-body:15px; --fs-title-sm:19px; --fs-title:23px;
+  --dur-hover:75ms; --dur-quick:160ms; --dur-base:240ms; --dur-slow:360ms; --dur-panel:440ms;
+  --press-in:90ms; --press-out:230ms;
+  --ease:cubic-bezier(.22,1,.36,1); --ease-exit:cubic-bezier(.4,0,1,1);
+  --shadow-soft:0 1px 2px rgba(31,58,45,.04),0 10px 30px -18px rgba(31,58,45,.22);
+  --shadow-card:0 2px 4px rgba(31,58,45,.03),0 18px 44px -28px rgba(31,58,45,.35);
+  --shadow-float:0 24px 70px -34px rgba(31,58,45,.45),0 2px 6px rgba(31,58,45,.04);
+  --font:"Manrope","Inter",ui-sans-serif,system-ui,-apple-system,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,monospace;
+}
+html[data-theme="dark"]{
+  --bg:#1c211e; --surface:#232926; --raised:#262d29; --sunken:#2a312c;
+  --line:#333b35; --line-strong:#46514a; --ctrl:#7a7c72;
+  --fg:#efeee8; --muted:#b4bcb4; --faint:#a3aba3;
+  --accent:#a8b8a0; --accent-soft:#303a33; --brand:#2e4339; --on-brand:#f3f1ea;
+  --danger:#d09a91; --danger-strong:#d09a91; --success-strong:#9dc4a8; --warning-strong:#e0bd85;
+  --stage:#151917;
+  --shadow-soft:0 1px 2px rgba(0,0,0,.24),0 12px 32px -20px rgba(0,0,0,.55);
+  --shadow-card:0 2px 4px rgba(0,0,0,.28),0 20px 48px -28px rgba(0,0,0,.7);
+  --shadow-float:0 28px 80px -34px rgba(0,0,0,.8),0 2px 8px rgba(0,0,0,.35);
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;font-family:var(--font);background:var(--bg);color:var(--fg);font-size:var(--fs-body);-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+button:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+ul{margin:0;padding:0;list-style:none}
+p{margin:0}
+h1,h2,h3,h4{margin:0;font-weight:600}
+svg{display:block}
+
+/* 降级：reduced-motion 为真 0ms，而非缩短 */
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{transition-duration:0ms !important;animation-duration:0ms !important;animation-iteration-count:1 !important}
+}
+html[data-reduce="on"] *,html[data-reduce="on"] *::before,html[data-reduce="on"] *::after{
+  transition-duration:0ms !important;animation-duration:0ms !important;animation-iteration-count:1 !important
+}
+
+/* ===== 工具条（原型外壳，不属于产品界面） ===== */
+.shell{height:100%;display:flex;flex-direction:column}
+.toolbar{
+  flex:0 0 auto;display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;
+  padding:8px 14px;border-bottom:1px solid var(--line);background:var(--surface);
+  font-size:var(--fs-meta);color:var(--muted);z-index:20
+}
+.toolbar .brandmark{display:flex;align-items:center;gap:8px;color:var(--fg);font-weight:600;font-size:var(--fs-sub)}
+.toolbar .brandmark .dot{width:18px;height:18px;border-radius:6px;background:var(--brand);color:var(--on-brand);display:grid;place-items:center;font-size:10px}
+.toolbar .tag{border:1px solid var(--line);border-radius:var(--r-pill);padding:2px 8px;color:var(--faint);white-space:nowrap}
+.seg{display:flex;align-items:center;gap:2px;padding:2px;border:1px solid var(--line);border-radius:var(--r-pill);background:var(--bg)}
+.seg > span{padding:0 6px;color:var(--faint)}
+.seg button{
+  padding:4px 10px;border-radius:var(--r-pill);color:var(--muted);font-size:var(--fs-meta)
+}
+.seg button:hover{color:var(--fg);background:var(--sunken)}
+.seg button[aria-pressed="true"]{background:var(--brand);color:var(--on-brand)}
+.toolbar .spacer{flex:1}
+.hint{display:flex;gap:10px;align-items:center;color:var(--faint);white-space:nowrap}
+kbd{font-family:var(--mono);font-size:11px;border:1px solid var(--line-strong);border-bottom-width:2px;border-radius:5px;padding:0 4px;color:var(--muted)}
+
+/* ===== 设备框 ===== */
+.frame{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;background:var(--stage);padding:16px;overflow:hidden}
+.device{
+  width:100%;height:100%;background:var(--bg);position:relative;overflow:hidden;
+  transition:width var(--dur-panel) var(--ease),height var(--dur-panel) var(--ease),border-radius var(--dur-panel) var(--ease),transform 0ms
+}
+html[data-viewport="mobile"] .device{
+  width:390px;height:844px;border-radius:40px;border:9px solid #202622;box-shadow:var(--shadow-float)
+}
+html[data-viewport="mobile"] .frame{background:var(--stage);background-image:radial-gradient(circle at 50% 40%,rgba(255,255,255,.35),transparent 60%)}
+
+/* ===== 应用骨架 ===== */
+.app{height:100%;display:flex;background:var(--bg);position:relative;overflow:hidden}
+.sidebar{
+  width:280px;flex:0 0 280px;display:flex;flex-direction:column;gap:2px;
+  background:var(--surface);border-right:1px solid var(--line);padding:10px 10px 8px;
+  transition:transform var(--dur-panel) var(--ease),opacity var(--dur-base) var(--ease)
+}
+.sidebar .brand{display:flex;align-items:center;gap:8px;padding:6px 6px 10px}
+.sidebar .brand .logo{width:28px;height:28px;border-radius:9px;background:var(--brand);color:var(--on-brand);display:grid;place-items:center;font-weight:600;font-size:13px}
+.sidebar .brand .name{font-weight:600;font-size:var(--fs-sub);letter-spacing:.01em}
+.sidebar .brand .ver{font-size:11px;color:var(--faint);margin-left:auto}
+.newchat{
+  display:flex;align-items:center;gap:8px;height:38px;padding:0 10px;margin:0 2px 8px;
+  border:1px solid var(--line);border-radius:var(--r-ctrl);background:var(--raised);color:var(--fg);
+  font-size:var(--fs-sub);font-weight:500;box-shadow:var(--shadow-soft);
+  transition:border-color var(--dur-hover) var(--ease),transform var(--press-in) var(--ease),background-color var(--dur-hover) var(--ease)
+}
+.newchat:hover{border-color:var(--line-strong);background:var(--surface)}
+.newchat:active{transform:scale(.98)}
+.nav{display:flex;flex-direction:column;gap:2px;padding:2px}
+.nav button{
+  display:flex;align-items:center;gap:9px;height:36px;padding:0 10px;border-radius:var(--r-sm);
+  color:var(--muted);font-size:var(--fs-sub);text-align:left;position:relative;
+  transition:background-color var(--dur-hover) var(--ease),color var(--dur-hover) var(--ease)
+}
+.nav button:hover{background:var(--sunken);color:var(--fg)}
+.nav button[aria-current="page"]{background:var(--accent-soft);color:var(--fg);font-weight:500}
+.nav button .badge{
+  margin-left:auto;font-size:11px;color:var(--warning-strong);
+  border:1px solid currentColor;border-radius:var(--r-pill);padding:0 6px;line-height:16px
+}
+.side-label{padding:14px 10px 6px;font-size:11px;letter-spacing:.06em;color:var(--faint)}
+.sessions{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:2px;padding:0 2px}
+.sessions button{
+  display:flex;flex-direction:column;gap:2px;padding:8px 10px;border-radius:var(--r-sm);text-align:left;
+  color:var(--muted);font-size:var(--fs-sub);
+  transition:background-color var(--dur-hover) var(--ease)
+}
+.sessions button:hover{background:var(--sunken)}
+.sessions button[aria-current="true"]{background:var(--sunken);color:var(--fg)}
+.sessions .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:230px}
+.sessions .d{font-size:11px;color:var(--faint)}
+.side-foot{border-top:1px solid var(--line);padding-top:6px;display:flex;flex-direction:column;gap:2px}
+.side-foot button{
+  display:flex;align-items:center;gap:9px;height:34px;padding:0 10px;border-radius:var(--r-sm);
+  color:var(--muted);font-size:var(--fs-sub);
+  transition:background-color var(--dur-hover) var(--ease),color var(--dur-hover) var(--ease)
+}
+.side-foot button:hover{background:var(--sunken);color:var(--fg)}
+
+.main{flex:1;min-width:0;display:flex;flex-direction:column;position:relative}
+.topbar{
+  flex:0 0 auto;height:52px;display:flex;align-items:center;gap:8px;padding:0 12px;
+  border-bottom:1px solid transparent;background:color-mix(in srgb,var(--bg) 86%,transparent);
+  backdrop-filter:blur(8px);z-index:10
+}
+.iconbtn{
+  width:30px;height:30px;border-radius:var(--r-sm);display:grid;place-items:center;color:var(--muted);
+  transition:background-color var(--dur-hover) var(--ease),color var(--dur-hover) var(--ease),transform var(--press-in) var(--ease)
+}
+.iconbtn:hover{background:var(--sunken);color:var(--fg)}
+.iconbtn:active{transform:scale(.95)}
+.hamburger{display:none}
+.topbar .title{font-size:var(--fs-sub);font-weight:500;color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.topbar .crumb{font-size:11px;color:var(--faint)}
+.topbar .right{margin-left:auto;display:flex;align-items:center;gap:6px}
+.pill-btn{
+  display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:var(--r-pill);
+  border:1px solid var(--line);background:var(--surface);font-size:var(--fs-meta);color:var(--muted);
+  transition:border-color var(--dur-hover) var(--ease),color var(--dur-hover) var(--ease),transform var(--press-in) var(--ease)
+}
+.pill-btn:hover{border-color:var(--line-strong);color:var(--fg)}
+.pill-btn:active{transform:scale(.98)}
+
+/* 视图 */
+.view{flex:1;min-height:0;display:none;flex-direction:column}
+.view.active{display:flex}
+.view.enter{animation:vfade var(--dur-base) var(--ease)}
+@keyframes vfade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+
+/* 标注 */
+.note{
+  position:absolute;top:8px;right:8px;z-index:9;display:inline-flex;align-items:center;gap:5px;
+  padding:2px 8px;border-radius:var(--r-pill);background:var(--surface);border:1px solid var(--line);
+  font-size:11px;color:var(--faint);box-shadow:var(--shadow-soft);pointer-events:none;white-space:nowrap;max-width:88%
+}
+.note b{font-weight:600;color:var(--muted)}
+.note.t-now b{color:var(--success-strong)}
+.note.t-proposal b{color:var(--warning-strong)}
+.note.t-none b{color:var(--danger-strong)}
+html[data-annotate="off"] .note{display:none}
+.rel{position:relative}
+.card > .note{top:-10px;right:12px}
+
+/* ===== 对话 ===== */
+.chat-scroll{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden}
+.chat-col{max-width:768px;margin:0 auto;padding:24px 32px 8px;display:flex;flex-direction:column;gap:22px}
+
+.empty{padding-top:13vh;display:flex;flex-direction:column;align-items:center;text-align:center;position:relative}
+.empty .ava{
+  width:72px;height:72px;border-radius:50%;display:grid;place-items:center;margin-bottom:22px;
+  background:linear-gradient(160deg,var(--accent-soft),var(--sunken));color:var(--brand);
+  font-size:var(--fs-title);font-weight:600;box-shadow:var(--shadow-soft);border:1px solid var(--line)
+}
+html[data-theme="dark"] .empty .ava{color:var(--accent)}
+.empty h1{font-size:var(--fs-title);letter-spacing:-.02em}
+.empty .sub{margin-top:8px;color:var(--muted);font-size:var(--fs-sub);max-width:38ch;line-height:1.6}
+.chips{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin-top:32px;max-width:512px}
+.chip{
+  display:inline-flex;align-items:center;gap:8px;padding:10px 16px;border-radius:var(--r-pill);
+  border:1px solid var(--line);background:var(--surface);color:var(--muted);font-size:var(--fs-sub);
+  box-shadow:var(--shadow-soft);
+  transition:transform var(--dur-hover) var(--ease),border-color var(--dur-hover) var(--ease),color var(--dur-hover) var(--ease),box-shadow var(--dur-base) var(--ease)
+}
+.chip:hover{transform:translateY(-1px);border-color:var(--line-strong);color:var(--fg)}
+.chip:active{transform:scale(.99)}
+.chip svg{color:var(--faint);transition:transform var(--dur-hover) var(--ease),color var(--dur-hover) var(--ease)}
+.chip:hover svg{transform:translateX(2px);color:var(--accent)}
+
+.msg{display:flex;gap:12px;align-items:flex-start}
+.msg .avatar{
+  flex:0 0 28px;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;
+  background:var(--accent-soft);color:var(--brand);font-size:12px;font-weight:600;margin-top:2px
+}
+html[data-theme="dark"] .msg .avatar{color:var(--accent)}
+.msg .body{min-width:0;flex:1;max-width:72ch}
+.msg .who{font-size:var(--fs-sub);font-weight:500;margin-bottom:4px;color:var(--fg)}
+.msg .text{font-size:var(--fs-body);line-height:1.72;color:var(--fg)}
+.msg .text p + p{margin-top:10px}
+.msg .text ul + p{margin-top:10px}
+.msg .text ul{margin:8px 0 0;padding-left:18px;list-style:disc}
+.msg .text li{margin:4px 0}
+.msg .text li::marker{color:var(--faint)}
+.msg .text strong{font-weight:600}
+.msg.user{justify-content:flex-end}
+.msg.user .bubble{
+  max-width:min(72ch,78%);background:var(--sunken);border:1px solid var(--line);
+  border-radius:var(--r-card);border-bottom-right-radius:var(--r-sm);padding:10px 14px;
+  font-size:var(--fs-body);line-height:1.66
+}
+.thinking{border:1px solid var(--line);border-radius:var(--r-ctrl);background:var(--surface);margin-bottom:10px}
+.thinking summary{
+  list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;padding:8px 12px;
+  font-size:var(--fs-meta);color:var(--muted);
+  transition:color var(--dur-hover) var(--ease)
+}
+.thinking summary::-webkit-details-marker{display:none}
+.thinking summary:hover{color:var(--fg)}
+.thinking .pulse{width:6px;height:6px;border-radius:50%;background:var(--accent);animation:pulse 1.4s var(--ease) infinite}
+.thinking .steps{padding:0 12px 10px 26px;font-size:var(--fs-meta);color:var(--faint);line-height:1.7}
+.thinking .steps div{display:flex;gap:8px}
+.thinking .steps .ok{color:var(--success-strong)}
+@keyframes pulse{0%,100%{opacity:.35;transform:scale(.9)}50%{opacity:1;transform:scale(1)}}
+.spinner{width:12px;height:12px;border-radius:50%;border:1.5px solid var(--line-strong);border-top-color:var(--accent);animation:spin .9s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.cursor{display:inline-block;width:1px;height:1.05em;background:var(--accent);vertical-align:-.16em;margin-left:2px;animation:blink 1.2s steps(1,end) infinite}
+@keyframes blink{0%,49%{opacity:1}50%,100%{opacity:0}}
+.sources{
+  display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;margin-top:8px;padding-top:7px;
+  border-top:1px solid var(--line);font-size:var(--fs-meta);color:var(--faint)
+}
+.sources .k{color:var(--muted)}
+.sources a{color:var(--faint);text-decoration:none;border-bottom:1px solid transparent;transition:color var(--dur-hover) var(--ease),border-color var(--dur-hover) var(--ease)}
+.sources a:hover{color:var(--accent);border-color:currentColor}
+.actions{display:flex;gap:4px;margin-top:8px;opacity:0;transition:opacity var(--dur-quick) var(--ease)}
+.msg:hover .actions,.actions.force{opacity:1}
+.actions button{
+  height:26px;padding:0 8px;border-radius:var(--r-sm);display:inline-flex;align-items:center;gap:5px;
+  font-size:11px;color:var(--faint);
+  transition:background-color var(--dur-hover) var(--ease),color var(--dur-hover) var(--ease)
+}
+.actions button:hover{background:var(--sunken);color:var(--fg)}
+
+.err{
+  display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px;padding:9px 12px;
+  border:1px solid color-mix(in srgb,var(--danger) 26%,transparent);
+  background:color-mix(in srgb,var(--danger) 6%,transparent);border-radius:var(--r-ctrl)
+}
+.err .ic{margin-top:3px;color:var(--danger)}
+.err .txt{min-width:0;flex:1}
+.err .fact{font-size:var(--fs-sub);line-height:1.6;color:var(--fg)}
+.err .tip{margin-top:2px;font-size:var(--fs-meta);line-height:1.6;color:var(--faint)}
+.err .btns{display:flex;gap:6px;justify-content:flex-end;width:100%}
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;height:28px;padding:0 10px;
+  border-radius:var(--r-ctrl);font-size:var(--fs-meta);font-weight:500;
+  transition:background-color var(--dur-hover) var(--ease),opacity var(--dur-hover) var(--ease),transform var(--press-in) var(--ease)
+}
+.btn:active{transform:scale(.98)}
+.btn.ghost{border:1px solid var(--ctrl);background:var(--surface);color:var(--fg)}
+.btn.ghost:hover{background:var(--sunken)}
+.btn.primary{background:var(--brand);color:var(--on-brand)}
+.btn.primary:hover{opacity:.9}
+.btn[disabled]{opacity:.5;cursor:not-allowed}
+
+/* composer */
+.composer-wrap{flex:0 0 auto;padding:10px 24px 18px;background:linear-gradient(to top,var(--bg) 70%,transparent)}
+.composer{max-width:768px;margin:0 auto}
+.composer .box{
+  display:flex;align-items:flex-end;gap:4px;padding:6px 6px 6px 8px;border:1px solid var(--line);
+  border-radius:var(--r-sheet);background:var(--raised);box-shadow:var(--shadow-soft);
+  transition:border-color var(--dur-quick) var(--ease),box-shadow var(--dur-quick) var(--ease)
+}
+.composer .box:focus-within{border-color:color-mix(in srgb,var(--accent) 45%,transparent);box-shadow:var(--shadow-card)}
+.composer textarea{
+  flex:1;min-height:38px;max-height:132px;resize:none;border:0;outline:0;background:transparent;
+  padding:9px 4px;font:inherit;font-size:var(--fs-body);line-height:1.5;color:var(--fg)
+}
+.composer textarea::placeholder{color:var(--faint)}
+.send{
+  width:34px;height:34px;flex:0 0 34px;border-radius:var(--r-pill);display:grid;place-items:center;
+  background:var(--brand);color:var(--on-brand);
+  transition:opacity var(--dur-hover) var(--ease),transform var(--press-in) var(--ease)
+}
+.send:hover{opacity:.9}
+.send:active{transform:scale(.95)}
+.send[disabled]{opacity:.4;cursor:not-allowed}
+.composer .meta{display:flex;align-items:center;gap:8px;padding:7px 4px 0;font-size:11px;color:var(--faint)}
+.composer .meta .kbdline{margin-left:auto}
+.composer .meta .model{
+  display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:var(--r-pill);
+  border:1px solid var(--line);background:var(--surface);color:var(--muted)
+}
+.disclaimer{max-width:768px;margin:6px auto 0;text-align:center;font-size:11px;color:var(--faint)}
+
+/* ===== 角色 ===== */
+.page{flex:1;min-height:0;overflow:auto}
+.page-inner{max-width:1060px;margin:0 auto;padding:26px 32px 40px}
+.page-head{margin-bottom:18px}
+.page-head h2{font-size:var(--fs-title-sm);letter-spacing:-.01em}
+.page-head .desc{margin-top:5px;font-size:var(--fs-sub);color:var(--muted);line-height:1.6;max-width:64ch}
+.split{display:grid;grid-template-columns:1.35fr .9fr;gap:16px;align-items:start}
+.card{
+  position:relative;border:1px solid var(--line);border-radius:var(--r-card);background:var(--surface);
+  box-shadow:var(--shadow-soft)
+}
+.card .pad{padding:16px}
+.stage{
+  aspect-ratio:16/10;border-radius:var(--r-card) var(--r-card) 0 0;position:relative;overflow:hidden;
+  background:radial-gradient(120% 100% at 50% 0%,var(--accent-soft),var(--sunken) 55%,var(--bg));
+  display:grid;place-items:center;text-align:center
+}
+.stage .figure{
+  width:132px;height:170px;border-radius:66px 66px 40px 40px;background:var(--surface);
+  border:1px solid var(--line);box-shadow:var(--shadow-card);display:grid;place-items:center;color:var(--faint);font-size:11px
+}
+.stage .safe{
+  position:absolute;left:8%;right:8%;top:6%;height:36%;border:1px dashed color-mix(in srgb,var(--accent) 45%,transparent);
+  border-radius:var(--r-ctrl);pointer-events:none
+}
+.stage .safe span{
+  position:absolute;left:8px;top:6px;font-size:10px;color:var(--accent);background:var(--surface);
+  padding:0 5px;border-radius:4px
+}
+.stage .off{
+  position:absolute;inset:auto 0 0 0;padding:10px;display:flex;align-items:center;justify-content:space-between;
+  gap:10px;background:color-mix(in srgb,var(--surface) 88%,transparent)
+}
+.stage .off span{font-size:var(--fs-meta);color:var(--muted)}
+.rows{display:flex;flex-direction:column}
+.row{display:flex;align-items:center;gap:12px;padding:11px 16px;border-top:1px solid var(--line);font-size:var(--fs-sub)}
+.row:first-child{border-top:0}
+.row .k{color:var(--muted);min-width:76px}
+.row .v{color:var(--fg);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .v.dim{color:var(--faint)}
+.switch{width:40px;height:22px;border-radius:var(--r-pill);background:var(--line-strong);position:relative;flex:0 0 40px;transition:background-color var(--dur-quick) var(--ease)}
+.switch::after{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:var(--surface);box-shadow:var(--shadow-soft);transition:transform var(--dur-quick) var(--ease)}
+.switch[aria-checked="true"]{background:var(--accent)}
+.switch[aria-checked="true"]::after{transform:translateX(18px)}
+.tagline{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.tag{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:var(--r-pill);padding:2px 9px;background:var(--bg)}
+
+/* ===== 技能 ===== */
+.banner{
+  display:flex;gap:10px;align-items:flex-start;padding:11px 14px;border-radius:var(--r-ctrl);
+  border:1px solid color-mix(in srgb,var(--warning-strong) 30%,transparent);
+  background:color-mix(in srgb,var(--warning-strong) 7%,transparent);margin-bottom:14px
+}
+.banner .ic{color:var(--warning-strong);margin-top:2px}
+.banner .h{font-size:var(--fs-sub);font-weight:600;color:var(--fg)}
+.banner .p{margin-top:3px;font-size:var(--fs-meta);line-height:1.65;color:var(--muted)}
+.skill-list{display:flex;flex-direction:column;gap:8px}
+.skill{
+  display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid var(--line);
+  border-radius:var(--r-ctrl);background:var(--surface);
+  transition:border-color var(--dur-hover) var(--ease)
+}
+.skill:hover{border-color:var(--line-strong)}
+.skill .sicon{width:34px;height:34px;flex:0 0 34px;border-radius:10px;display:grid;place-items:center;background:var(--sunken);color:var(--muted)}
+.skill .info{min-width:0;flex:1}
+.skill .n{display:flex;align-items:center;gap:8px;font-size:var(--fs-sub);font-weight:500}
+.skill .n .src{font-size:11px;color:var(--faint);font-weight:400}
+.skill .d{margin-top:2px;font-size:var(--fs-meta);color:var(--faint);line-height:1.5}
+.badge-s{font-size:11px;border-radius:var(--r-pill);padding:1px 8px;border:1px solid var(--line-strong);color:var(--muted);white-space:nowrap}
+.badge-s.ok{border-color:color-mix(in srgb,var(--success-strong) 45%,transparent);color:var(--success-strong)}
+.badge-s.warn{border-color:color-mix(in srgb,var(--warning-strong) 45%,transparent);color:var(--warning-strong)}
+.badge-s.err{border-color:color-mix(in srgb,var(--danger) 45%,transparent);color:var(--danger-strong)}
+.skill .go{flex:0 0 auto}
+.emptyskill{
+  border:1px dashed var(--line-strong);border-radius:var(--r-card);padding:34px 20px;text-align:center;
+  color:var(--faint);font-size:var(--fs-sub);display:flex;flex-direction:column;align-items:center;gap:8px
+}
+
+/* ===== 设置 ===== */
+.settings{
+  flex:1;min-height:0;overflow:auto;background:var(--bg)
+}
+.settings-inner{max-width:940px;margin:0 auto;padding:22px 32px 48px;display:grid;grid-template-columns:168px 1fr;gap:28px;align-items:start;position:relative}
+.anchors{position:sticky;top:0;display:flex;flex-direction:column;gap:1px;font-size:var(--fs-meta);padding-top:2px}
+.anchors a{color:var(--muted);text-decoration:none;padding:6px 8px;border-radius:var(--r-sm);transition:background-color var(--dur-hover) var(--ease),color var(--dur-hover) var(--ease)}
+.anchors a:hover{background:var(--sunken);color:var(--fg)}
+.anchors .grp{padding:10px 8px 4px;font-size:11px;color:var(--faint);letter-spacing:.06em}
+.sections{display:flex;flex-direction:column;gap:24px;min-width:0}
+.sec{border:1px solid var(--line);border-radius:var(--r-card);background:var(--surface);box-shadow:var(--shadow-soft);position:relative}
+.sec > h3{display:flex;align-items:center;gap:8px;padding:13px 16px;font-size:var(--fs-sub);font-weight:600;border-bottom:1px solid var(--line)}
+.sec > h3 svg{color:var(--faint)}
+.sec .body{padding:4px 0}
+.field{display:flex;align-items:center;gap:12px;padding:10px 16px;font-size:var(--fs-sub)}
+.field + .field{border-top:1px solid var(--line)}
+.field .label{width:96px;flex:0 0 96px;color:var(--muted)}
+.field .ctl{flex:1;min-width:0}
+.field .hint{display:block;margin-top:2px;font-size:11px;color:var(--faint);line-height:1.5}
+.input{
+  width:100%;height:34px;padding:0 10px;border-radius:var(--r-ctrl);border:1px solid var(--line);
+  background:var(--bg);color:var(--fg);font:inherit;font-size:var(--fs-sub);outline:0;
+  transition:border-color var(--dur-quick) var(--ease),box-shadow var(--dur-quick) var(--ease)
+}
+.input:focus{border-color:color-mix(in srgb,var(--accent) 55%,transparent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 14%,transparent)}
+.selectbox{display:flex;align-items:center;gap:8px}
+.selectbox .input{flex:1}
+.segment{display:inline-flex;padding:2px;border:1px solid var(--line);border-radius:var(--r-ctrl);background:var(--bg)}
+.segment button{padding:4px 12px;border-radius:8px;font-size:var(--fs-meta);color:var(--muted);transition:background-color var(--dur-hover) var(--ease),color var(--dur-hover) var(--ease)}
+.segment button[aria-pressed="true"]{background:var(--surface);color:var(--fg);box-shadow:var(--shadow-soft)}
+.hidden-sec{
+  border:1px dashed var(--line-strong);border-radius:var(--r-ctrl);padding:11px 14px;
+  font-size:var(--fs-meta);color:var(--faint);display:flex;gap:8px;align-items:center;background:transparent
+}
+.code{font-family:var(--mono);font-size:11px;background:var(--sunken);border-radius:5px;padding:1px 5px;color:var(--muted)}
+
+/* 移动端 */
+html[data-viewport="mobile"] .hamburger{display:grid}
+html[data-viewport="mobile"] .sidebar{
+  position:absolute;left:0;top:0;bottom:0;z-index:41;transform:translateX(-102%);
+  box-shadow:var(--shadow-float);border-right:1px solid var(--line)
+}
+html[data-viewport="mobile"] .app[data-drawer="open"] .sidebar{transform:none}
+.scrim{position:absolute;inset:0;background:rgba(20,26,22,.32);opacity:0;pointer-events:none;transition:opacity var(--dur-base) var(--ease);z-index:40}
+html[data-viewport="mobile"] .app[data-drawer="open"] .scrim{opacity:1;pointer-events:auto}
+html[data-viewport="mobile"] .topbar{height:48px;padding:0 8px}
+html[data-viewport="mobile"] .topbar .crumb{display:none}
+html[data-viewport="mobile"] .empty{padding-top:9vh}
+html[data-viewport="mobile"] .empty .ava{width:64px;height:64px;margin-bottom:16px;font-size:var(--fs-title-sm)}
+html[data-viewport="mobile"] .empty h1{font-size:var(--fs-title-sm)}
+html[data-viewport="mobile"] .chips{margin-top:22px;gap:8px;flex-direction:column;align-items:stretch}
+html[data-viewport="mobile"] .chip{justify-content:space-between;font-size:var(--fs-sub);padding:10px 14px}
+html[data-viewport="mobile"] .composer-wrap{padding:6px 10px max(12px,env(safe-area-inset-bottom))}
+html[data-viewport="mobile"] .composer .meta .kbdline{display:none}
+html[data-viewport="mobile"] .page-inner{padding:16px 14px 28px}
+html[data-viewport="mobile"] .chat-col{padding:16px 16px 6px;gap:18px}
+html[data-viewport="mobile"] .split{grid-template-columns:1fr}
+html[data-viewport="mobile"] .field{flex-direction:column;align-items:stretch;gap:6px}
+html[data-viewport="mobile"] .field .label{width:auto;flex:none}
+html[data-viewport="mobile"] .settings-inner{grid-template-columns:1fr;gap:14px;padding:14px 12px 32px}
+html[data-viewport="mobile"] .anchors{display:none}
+html[data-viewport="mobile"] .note{display:none}
+html[data-viewport="mobile"] .skill{display:grid;grid-template-columns:34px 1fr;gap:8px 12px}
+html[data-viewport="mobile"] .skill .info{grid-column:2}
+html[data-viewport="mobile"] .skill .badge-s{grid-column:2;justify-self:start}
+html[data-viewport="mobile"] .skill .go{grid-column:1 / -1;width:100%}
+html[data-viewport="mobile"] .skill .go .btn{width:100%}
+
+/* 图例 */
+.legend-inline{display:flex;gap:10px;align-items:center;font-size:11px;color:var(--faint);white-space:nowrap}
+.legend-inline i{width:6px;height:6px;border-radius:50%;display:inline-block;margin-right:4px}
+</style>
+</head>
+<body>
+<div class="shell">
+  <!-- 原型外壳工具条：不属于产品界面 -->
+  <div class="toolbar" role="toolbar" aria-label="原型控制">
+    <div class="brandmark"><span class="dot">L</span>Lumia · Chat Agent 原型 v1</div>
+    <span class="tag">静态原型 · 不接业务数据</span>
+    <div class="legend-inline" aria-hidden="true">
+      <span><i style="background:#4a6b56"></i>已实现</span>
+      <span><i style="background:#8a6420"></i>提议</span>
+      <span><i style="background:#8f5d55"></i>未实现</span>
+    </div>
+    <div class="seg">
+      <span>视口</span>
+      <button data-vp="desktop" aria-pressed="true">桌面 1440</button>
+      <button data-vp="mobile" aria-pressed="false">移动 390</button>
+    </div>
+    <div class="seg">
+      <span>主题</span>
+      <button data-theme-btn="light" aria-pressed="true">亮</button>
+      <button data-theme-btn="dark" aria-pressed="false">暗</button>
+    </div>
+    <div class="seg">
+      <span>对话状态</span>
+      <button data-state="empty" aria-pressed="true">空态</button>
+      <button data-state="loading" aria-pressed="false">加载</button>
+      <button data-state="streaming" aria-pressed="false">流式</button>
+      <button data-state="error" aria-pressed="false">错误</button>
+      <button data-state="normal" aria-pressed="false">正常</button>
+    </div>
+    <div class="spacer"></div>
+    <button class="pill-btn" id="annotateBtn" aria-pressed="true">标注</button>
+    <button class="pill-btn" id="reduceBtn" aria-pressed="false">reduced-motion</button>
+  </div>
+
+  <div class="frame" id="frame">
+    <div class="device" id="device">
+      <div class="app" id="app" data-drawer="closed">
+        <aside class="sidebar" aria-label="侧栏">
+          <div class="brand">
+            <div class="logo">L</div>
+            <div class="name">Lumia</div>
+            <div class="ver">原型</div>
+          </div>
+          <button class="newchat" id="newChat">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+            新对话
+          </button>
+          <nav class="nav" aria-label="主导航">
+            <button data-view="chat" aria-current="page">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a7.5 7.5 0 0 1-7.5 7.5H7l-4 3v-3.6A7.5 7.5 0 0 1 3 11.5 7.5 7.5 0 0 1 10.5 4h3A7.5 7.5 0 0 1 21 11.5Z"/></svg>
+              对话
+            </button>
+            <button data-view="character">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3Z"/><path d="M18 15l.9 2.1L21 18l-2.1.9L18 21l-.9-2.1L15 18l2.1-.9L18 15Z"/></svg>
+              角色
+              <span class="badge">提议</span>
+            </button>
+            <button data-view="skills">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4H5v5M14 4h5v5M20 15v5h-5M4 15v5h5"/><path d="M9 9h6v6H9z"/></svg>
+              技能
+              <span class="badge">未实现</span>
+            </button>
+            <button data-view="settings">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1Z"/></svg>
+              设置
+            </button>
+          </nav>
+          <div class="side-label">最近</div>
+          <div class="sessions">
+            <button aria-current="true"><span class="t">会议记录整理</span><span class="d">今天 · 3 条消息</span></button>
+            <button><span class="t">知识库双链结构</span><span class="d">昨天 · 12 条消息</span></button>
+            <button><span class="t">Live2D 角色设定</span><span class="d">12 月 14 日 · 6 条消息</span></button>
+          </div>
+          <div class="side-foot">
+            <button>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H19v18H6.5A2.5 2.5 0 0 1 4 18.5v-13Z"/><path d="M8 3v18"/></svg>
+              知识库
+            </button>
+            <button id="themeInSide">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.5 6.5 0 0 0 9.8 9.8Z"/></svg>
+              切换主题
+            </button>
+          </div>
+        </aside>
+        <div class="scrim" id="scrim"></div>
+
+        <main class="main">
+          <header class="topbar">
+            <button class="iconbtn hamburger" id="hamburger" aria-label="打开侧栏">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+            </button>
+            <div class="title" id="pageTitle">会议记录整理</div>
+            <div class="crumb">· 原型演示</div>
+            <div class="right">
+              <button class="pill-btn">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3Z"/></svg>
+                Agent
+              </button>
+              <button class="iconbtn" aria-label="更多">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 12h.01M12 12h.01M18 12h.01"/></svg>
+              </button>
+            </div>
+          </header>
+
+          <!-- ===== 对话 ===== -->
+          <section class="view active" id="view-chat" aria-label="对话">
+            <div class="chat-scroll" id="chatScroll">
+              <div class="chat-col" id="msgList"></div>
+            </div>
+            <div class="composer-wrap">
+              <form class="composer" id="composer" autocomplete="off">
+                <div class="box">
+                  <button type="button" class="iconbtn" aria-label="添加附件" style="margin-bottom:2px">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.5V7a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v10a4 4 0 0 0 4 4h5"/><path d="M8 8h8M8 12h5"/><path d="M18 15v6M15 18h6"/></svg>
+                  </button>
+                  <textarea id="input" rows="1" placeholder="发消息，或输入 / 打开命令…"></textarea>
+                  <button class="send" id="sendBtn" type="submit" aria-label="发送">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+                  </button>
+                </div>
+                <div class="meta">
+                  <span class="model">
+                    <span class="dot" style="width:5px;height:5px;border-radius:50%;background:var(--success-strong)"></span>
+                    演示模型
+                  </span>
+                  <span>Shift + Enter 换行</span>
+                  <span class="kbdline"><kbd>/</kbd> 命令</span>
+                </div>
+                <p class="disclaimer">原型界面：发送只播放本地假流式，不产生任何网络请求。</p>
+              </form>
+            </div>
+          </section>
+
+          <!-- ===== 角色 ===== -->
+          <section class="view" id="view-character" aria-label="角色">
+            <div class="page">
+              <div class="page-inner">
+                <div class="page-head rel">
+                  <div class="note t-proposal"><b>提议</b>由 Agent 面板 live2d tab 提升为一级</div>
+                  <h2>角色</h2>
+                  <p class="desc">角色只在对话里作为"在场者"出现：舞台、声音、设定三件事。本页不新造角色编辑器，设定沿用现有 persona / lore 流程。</p>
+                </div>
+                <div class="split">
+                  <div class="card rel">
+                    <div class="note t-now"><b>现状</b>Live2DStage.tsx:274</div>
+                    <div class="stage">
+                      <div class="safe"><span>人脸安全区 · 消息上限 36dvh</span></div>
+                      <div class="figure">Live2D 舞台<br />未加载</div>
+                      <div class="off">
+                        <span>Live2D 未开启</span>
+                        <button class="btn primary" style="height:26px">开启角色</button>
+                      </div>
+                    </div>
+                    <div class="pad" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                      <div style="min-width:0;flex:1">
+                        <div style="font-size:var(--fs-sub);font-weight:600">Lumia</div>
+                        <div style="font-size:var(--fs-meta);color:var(--faint);margin-top:2px">默认角色 · 未选择模型</div>
+                      </div>
+                      <div class="tagline" style="margin:0">
+                        <span class="tag">语音：后端 TTS</span>
+                        <span class="tag">情绪标记</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="card rel">
+                    <div class="note t-now"><b>现状</b>AgentPanel.tsx tab / Live2DStage</div>
+                    <div class="rows">
+                      <div class="row"><span class="k">模型</span><span class="v dim">未选择（自动匹配）</span></div>
+                      <div class="row"><span class="k">角色设定</span><span class="v">已生成 · 可编辑</span><button class="btn ghost">编辑</button></div>
+                      <div class="row"><span class="k">语音</span><span class="v">后端 TTS（502 时转浏览器）</span></div>
+                      <div class="row"><span class="k">沉浸模式</span><span class="v dim">仅在移动端可用</span><button class="switch" role="switch" aria-checked="false" aria-label="沉浸模式"></button></div>
+                      <div class="row"><span class="k">自动选角</span><span class="v dim">跟随对话情绪</span><button class="switch" role="switch" aria-checked="true" aria-label="自动选角"></button></div>
+                    </div>
+                    <div class="pad" style="border-top:1px solid var(--line);font-size:var(--fs-meta);color:var(--faint);line-height:1.6">
+                      原型说明：舞台为空态占位，不加载任何 Live2D 资源；开关不可用，仅示意状态。
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ===== 技能 ===== -->
+          <section class="view" id="view-skills" aria-label="技能">
+            <div class="page">
+              <div class="page-inner">
+                <div class="page-head rel">
+                  <div class="note t-none"><b>未实现</b>无 Agent 宿主接口</div>
+                  <h2>技能</h2>
+                  <p class="desc">只读展示技能状态与调用入口。安装、更新、卸载由桌面 Agent 宿主执行，Web 端不调 Shell、不承担生命周期。</p>
+                </div>
+                <div class="banner">
+                  <span class="ic">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9 2.6 17a2 2 0 0 0 1.7 3h15.4a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg>
+                  </span>
+                  <div>
+                    <div class="h">此页为提议，接口未实现</div>
+                    <p class="p">
+                      当前 <span class="code">SHOW_INTEGRATIONS = false</span>（SettingsTab.tsx:31），插件与集成入口在界面上不可见。
+                      Web 端也未接入 Agent 宿主的技能状态接口；技能能力归 <strong>Lumia-agent</strong>，Web 只做展示与调用。
+                      本页所有技能条目均为演示数据。
+                    </p>
+                  </div>
+                </div>
+                <div class="skill-list">
+                  <div class="skill">
+                    <div class="sicon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h10M4 17h7"/></svg></div>
+                    <div class="info">
+                      <div class="n">文档整理 <span class="src">SkillHub</span></div>
+                      <div class="d">把长文整理为要点与待办，输出到产物面板。</div>
+                    </div>
+                    <span class="badge-s ok">已安装 · 0.4.1</span>
+                    <div class="go"><button class="btn ghost">在 Agent 中打开</button></div>
+                  </div>
+                  <div class="skill">
+                    <div class="sicon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg></div>
+                    <div class="info">
+                      <div class="n">网页检索 <span class="src">内置</span></div>
+                      <div class="d">搜索并用来源行回链，已存在于当前对话能力。</div>
+                    </div>
+                    <span class="badge-s ok">已安装</span>
+                    <div class="go"><button class="btn ghost">在 Agent 中打开</button></div>
+                  </div>
+                  <div class="skill">
+                    <div class="sicon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v6M12 21v-6M3 12h6M21 12h-6"/><circle cx="12" cy="12" r="2.5"/></svg></div>
+                    <div class="info">
+                      <div class="n">知识库写入 <span class="src">ClawHub</span></div>
+                      <div class="d">把对话结论写回知识库页面。</div>
+                    </div>
+                    <span class="badge-s warn">需更新 · 0.2.0 → 0.3.2</span>
+                    <div class="go"><button class="btn ghost">在 Agent 中打开</button></div>
+                  </div>
+                  <div class="skill">
+                    <div class="sicon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4v5c0 4.4-3.4 8.2-8 9-4.6-.8-8-4.6-8-9V7l8-4Z"/><path d="M9 12l2 2 4-4"/></svg></div>
+                    <div class="info">
+                      <div class="n">数据导出 <span class="src">第三方 Provider</span></div>
+                      <div class="d">需要额外文件权限，宿主未授予。</div>
+                    </div>
+                    <span class="badge-s err">权限不足</span>
+                    <div class="go"><button class="btn ghost" disabled>在 Agent 中打开</button></div>
+                  </div>
+                </div>
+                <div class="emptyskill" style="margin-top:14px">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M12 8v8M8 12h8"/><circle cx="12" cy="12" r="9"/></svg>
+                  空态文案示例：还没有可展示的技能。技能由桌面 Agent 安装与管理。
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ===== 设置 ===== -->
+          <section class="view" id="view-settings" aria-label="设置">
+            <div class="settings">
+              <div class="settings-inner">
+                <nav class="anchors" aria-label="设置分区">
+                  <div class="grp">模型与数据</div>
+                  <a href="#s-api">模型 API</a>
+                  <a href="#s-notion">Notion</a>
+                  <a href="#s-view">统一知识视图</a>
+                  <div class="grp">外观</div>
+                  <a href="#s-avatar">头像</a>
+                  <a href="#s-general">通用</a>
+                  <div class="grp">能力</div>
+                  <a href="#s-search">搜索数据源</a>
+                  <a href="#s-mcp">MCP 服务</a>
+                  <a href="#s-tts">音频 TTS</a>
+                </nav>
+                <div class="sections">
+                  <div class="page-head rel" style="margin-bottom:0">
+                    <div class="note t-now"><b>现状</b>SettingsTab.tsx · 全屏页</div>
+                    <h2 style="font-size:var(--fs-title-sm)">设置</h2>
+                    <p class="desc" style="font-size:var(--fs-sub);color:var(--muted);margin-top:4px">当前设置是全屏页，由 Agent 面板复用 <span class="code">initTab="settings"</span> 打开；原型保持该结构，不做浮层化。</p>
+                  </div>
+
+                  <section class="sec" id="s-api">
+                    <h3><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 7h16M4 12h10M4 17h7"/></svg>模型 API</h3>
+                    <div class="body">
+                      <div class="field"><span class="label">服务商</span><div class="ctl">
+                        <div class="selectbox">
+                          <input class="input" value="DeepSeek（演示）" readonly />
+                          <button class="btn ghost">更换</button>
+                        </div>
+                        <span class="hint">切换服务商会重置模型名与参数预设。</span>
+                      </div></div>
+                      <div class="field"><span class="label">API Key</span><div class="ctl">
+                        <input class="input" type="password" value="sk-demo-not-a-real-key" readonly />
+                        <span class="hint">仅保存在本机浏览器；原型不发起请求。</span>
+                      </div></div>
+                      <div class="field"><span class="label">模型</span><div class="ctl">
+                        <input class="input" value="deepseek-chat" readonly />
+                        <span class="hint">错误时对话内会出现结构化错误块，并提供「打开设置」。</span>
+                      </div></div>
+                    </div>
+                  </section>
+
+                  <section class="sec" id="s-notion">
+                    <h3><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M5 4h14v16H5z"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>Notion</h3>
+                    <div class="body">
+                      <div class="field"><span class="label">集成 Token</span><div class="ctl">
+                        <input class="input" type="password" value="ntn_demo" readonly />
+                        <span class="hint">未配置时知识库走本地存储模式。</span>
+                      </div></div>
+                      <div class="field"><span class="label">数据库</span><div class="ctl"><input class="input" value="未选择" readonly /></div></div>
+                    </div>
+                  </section>
+
+                  <section class="sec" id="s-view">
+                    <h3><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h10"/></svg>统一知识视图<span class="badge-s" style="margin-left:2px">实验</span></h3>
+                    <div class="body">
+                      <div class="field"><span class="label">本地 + 远端</span><div class="ctl">
+                        <div class="segment"><button aria-pressed="true">合并视图</button><button aria-pressed="false">仅本地</button></div>
+                        <span class="hint">实验功能：可能出现重复条目，可在知识库内手动合并。</span>
+                      </div></div>
+                    </div>
+                  </section>
+
+                  <section class="sec" id="s-avatar">
+                    <h3><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>头像</h3>
+                    <div class="body">
+                      <div class="field"><span class="label">当前头像</span><div class="ctl" style="display:flex;align-items:center;gap:12px">
+                        <div style="width:44px;height:44px;border-radius:50%;background:var(--accent-soft);color:var(--brand);display:grid;place-items:center;font-weight:600;border:1px solid var(--line)">L</div>
+                        <button class="btn ghost">上传</button>
+                        <button class="btn ghost">移除</button>
+                      </div></div>
+                      <div class="field"><span class="label">名称</span><div class="ctl"><input class="input" value="Lumia" readonly /></div></div>
+                    </div>
+                  </section>
+
+                  <section class="sec" id="s-general">
+                    <h3><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8.5"/></svg>通用</h3>
+                    <div class="body">
+                      <div class="field"><span class="label">对话字号</span><div class="ctl">
+                        <div class="segment"><button aria-pressed="false">小</button><button aria-pressed="true">中</button><button aria-pressed="false">大</button></div>
+                      </div></div>
+                      <div class="field"><span class="label">主题</span><div class="ctl">
+                        <div class="segment"><button data-theme-btn="light" aria-pressed="true">亮</button><button data-theme-btn="dark" aria-pressed="false">暗</button></div>
+                      </div></div>
+                    </div>
+                  </section>
+
+                  <section class="sec" id="s-search">
+                    <h3><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg>搜索数据源</h3>
+                    <div class="body">
+                      <div class="field"><span class="label">搜索 Key</span><div class="ctl"><input class="input" type="password" value="demo" readonly /></div></div>
+                      <div class="field"><span class="label">深度</span><div class="ctl">
+                        <div class="segment"><button aria-pressed="true">标准</button><button aria-pressed="false">深度</button></div>
+                      </div></div>
+                    </div>
+                  </section>
+
+                  <section class="sec" id="s-mcp">
+                    <h3><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 4h8v6H8zM4 14h6v6H4zM14 14h6v6h-6z"/></svg>MCP 服务</h3>
+                    <div class="body">
+                      <div class="field"><span class="label">已连接</span><div class="ctl"><span style="color:var(--faint)">暂无（stdio 桥接为可选增强）</span></div></div>
+                    </div>
+                  </section>
+
+                  <section class="sec" id="s-tts">
+                    <h3><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/></svg>音频 TTS</h3>
+                    <div class="body">
+                      <div class="field"><span class="label">音源</span><div class="ctl">
+                        <div class="segment"><button aria-pressed="true">内置后端</button><button aria-pressed="false">第三方地址</button></div>
+                        <span class="hint">后端不可用时自动回落浏览器语音。</span>
+                      </div></div>
+                      <div class="field"><span class="label">音量</span><div class="ctl"><input class="input" value="80%" readonly /></div></div>
+                    </div>
+                  </section>
+
+                  <div class="hidden-sec">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3 3l18 18"/><path d="M10.6 10.6A2 2 0 0 0 13.4 13.4"/><path d="M9.9 5.2A9 9 0 0 1 21 12a9 9 0 0 1-2 2.8M6.6 6.6A9 9 0 0 0 3 12a9 9 0 0 0 11 8.6"/></svg>
+                    「插件与集成」分区当前被 <span class="code">SHOW_INTEGRATIONS = false</span> 隐藏（SettingsTab.tsx:31），原型不展示、不假装可用。
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </main>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  var html = document.documentElement;
+  var app = document.getElementById('app');
+  var msgList = document.getElementById('msgList');
+  var chatScroll = document.getElementById('chatScroll');
+  var input = document.getElementById('input');
+  var pageTitle = document.getElementById('pageTitle');
+  var chatState = 'empty';
+  var streamTimer = null;
+  var currentView = 'chat';
+
+  var TITLES = {chat:'会议记录整理', character:'角色', skills:'技能', settings:'设置'};
+
+  /* ---------- 标注 ---------- */
+  var annotateBtn = document.getElementById('annotateBtn');
+  annotateBtn.addEventListener('click', function(){
+    var on = html.getAttribute('data-annotate') !== 'off';
+    html.setAttribute('data-annotate', on ? 'off' : 'on');
+    annotateBtn.setAttribute('aria-pressed', String(!on));
+  });
+  html.setAttribute('data-annotate','on');
+
+  /* ---------- 主题 ---------- */
+  function setTheme(t){
+    html.setAttribute('data-theme', t);
+    document.querySelectorAll('[data-theme-btn]').forEach(function(b){
+      b.setAttribute('aria-pressed', String(b.getAttribute('data-theme-btn') === t));
+    });
+  }
+  document.querySelectorAll('[data-theme-btn]').forEach(function(b){
+    b.addEventListener('click', function(){ setTheme(b.getAttribute('data-theme-btn')); });
+  });
+  document.getElementById('themeInSide').addEventListener('click', function(){
+    setTheme(html.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+  });
+
+  /* ---------- 视口 ---------- */
+  var device = document.getElementById('device');
+  var frame = document.getElementById('frame');
+  function setViewport(vp){
+    html.setAttribute('data-viewport', vp);
+    document.querySelectorAll('[data-vp]').forEach(function(b){
+      b.setAttribute('aria-pressed', String(b.getAttribute('data-vp') === vp));
+    });
+    if (vp !== 'mobile') app.setAttribute('data-drawer','closed');
+    fit();
+  }
+  function fit(){
+    device.style.transform = 'none';
+    if (html.getAttribute('data-viewport') === 'mobile'){
+      var pad = 34;
+      var s = Math.min(1, (frame.clientWidth - pad) / 390, (frame.clientHeight - pad) / 844);
+      device.style.transform = 'scale(' + Math.max(0.5, s).toFixed(4) + ')';
+    }
+  }
+  document.querySelectorAll('[data-vp]').forEach(function(b){
+    b.addEventListener('click', function(){ setViewport(b.getAttribute('data-vp')); });
+  });
+  window.addEventListener('resize', fit);
+
+  /* ---------- reduced motion ---------- */
+  var reduceBtn = document.getElementById('reduceBtn');
+  reduceBtn.addEventListener('click', function(){
+    var on = html.getAttribute('data-reduce') === 'on';
+    html.setAttribute('data-reduce', on ? 'off' : 'on');
+    reduceBtn.setAttribute('aria-pressed', String(!on));
+  });
+
+  /* ---------- 导航 ---------- */
+  function setView(v, animate){
+    currentView = v;
+    document.querySelectorAll('.view').forEach(function(x){
+      var on = x.id === 'view-' + v;
+      x.classList.toggle('active', on);
+      x.classList.toggle('enter', on && !!animate);
+    });
+    document.querySelectorAll('.nav button').forEach(function(b){
+      if (b.getAttribute('data-view') === v) b.setAttribute('aria-current','page');
+      else b.removeAttribute('aria-current');
+    });
+    pageTitle.textContent = TITLES[v] || '';
+    app.setAttribute('data-drawer','closed');
+    if (v === 'chat') chatScroll.scrollTop = chatScroll.scrollHeight;
+  }
+  document.querySelectorAll('.nav button').forEach(function(b){
+    b.addEventListener('click', function(){ setView(b.getAttribute('data-view'), true); });
+  });
+  document.getElementById('hamburger').addEventListener('click', function(){
+    app.setAttribute('data-drawer', app.getAttribute('data-drawer') === 'open' ? 'closed' : 'open');
+  });
+  document.getElementById('scrim').addEventListener('click', function(){
+    app.setAttribute('data-drawer','closed');
+  });
+  document.getElementById('newChat').addEventListener('click', function(){
+    setChatState('empty');
+    setView('chat');
+  });
+
+  /* ---------- 对话渲染 ---------- */
+  var ICON_COPY = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>';
+  var ICON_RETRY = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 9.3h5V4.4"/><path d="M19.5 14.8a7.5 7.5 0 1 1-2-5.2"/></svg>';
+  var ICON_SPEAK = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v4h3l4 3V7L7 10H4Z"/><path d="M15 9a4 4 0 0 1 0 6"/><path d="M17.5 6.5a7.5 7.5 0 0 1 0 11"/></svg>';
+
+  function emptyHTML(){
+    return '' +
+    '<div class="empty">' +
+      '<div class="note t-now"><b>现状</b>AIChat.tsx:5332 空态</div>' +
+      '<div class="ava">L</div>' +
+      '<h1>Lumia</h1>' +
+      '<p class="sub">今天想聊点什么？也可以直接让我整理知识或生成内容。</p>' +
+      '<div class="chips">' +
+        chip('介绍一下你的 Live2D 角色') +
+        chip('看看我的知识库里有什么') +
+        chip('介绍一下这个站点的使用文档') +
+      '</div>' +
+      '<div class="note t-now" style="top:auto;bottom:-46px;right:auto;left:50%;transform:translateX(-50%)"><b>现状</b>AIChat.tsx:949 · 3 个建议胶囊</div>' +
+    '</div>';
+  }
+  function chip(t){
+    return '<button class="chip" type="button" data-prompt="' + t + '"><span>' + t + '</span>' +
+      '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>';
+  }
+  function userMsg(text){
+    return '<div class="msg user"><div class="bubble">' + escapeHtml(text) + '</div></div>';
+  }
+  function assistantHead(){
+    return '<div class="msg"><div class="avatar">L</div><div class="body">' +
+      '<div class="who">Lumia</div>';
+  }
+  function thinkingBlock(label, steps, open){
+    var id = 'th' + Math.random().toString(36).slice(2,7);
+    var inner = '';
+    if (steps && steps.length){
+      inner = '<div class="steps">' + steps.map(function(s){
+        return '<div><span class="' + (s.ok ? 'ok' : '') + '">' + (s.ok ? '✓' : '·') + '</span><span>' + s.t + '</span></div>';
+      }).join('') + '</div>';
+    }
+    return '<details class="thinking"' + (open ? ' open' : '') + '><summary>' +
+      '<span class="pulse"></span><span>' + label + '</span>' +
+      '<svg style="margin-left:auto;color:var(--faint)" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg>' +
+      '</summary>' + inner + '</details>';
+  }
+  function sources(){
+    return '<div class="sources"><span class="k">参考</span>' +
+      '<a href="#" onclick="return false">example.com</a>' +
+      '<a href="#" onclick="return false">docs.example.org</a></div>';
+  }
+  function actions(){
+    return '<div class="actions"><button>' + ICON_COPY + '复制</button><button>' + ICON_RETRY + '重试</button><button>' + ICON_SPEAK + '朗读</button></div>';
+  }
+  function normalHTML(userText){
+    return userMsg(userText || '帮我把上周的会议记录整理成三条结论') +
+      assistantHead() +
+      thinkingBlock('思考 2.1s · 已收起', null, false) +
+      '<div class="text">' +
+        '<p>我按"结论 / 依据 / 下一步"整理成三条，原文里的重复讨论已合并：</p>' +
+        '<ul>' +
+          '<li><strong>检索链路先修。</strong>知识库命中率下降的主因是分块过大，不是嵌入模型。</li>' +
+          '<li><strong>错误提示要可恢复。</strong>鉴权失败直接给"打开设置"，不要只报错。</li>' +
+          '<li><strong>技能入口暂缓。</strong>宿主接口未就绪前不投入前端工期。</li>' +
+        '</ul>' +
+        '<p>需要我把这三条写进知识库的「周会」页面吗？</p>' +
+      '</div>' +
+      sources() + actions() +
+      '</div></div>';
+  }
+  function loadingHTML(){
+    return userMsg('把这份会议记录整理成三条结论') +
+      assistantHead() +
+      thinkingBlock('正在理解你的问题…', [
+        {t:'读取附件 3 段', ok:true},
+        {t:'检索知识库「周会」', ok:true},
+        {t:'整理结论…'}
+      ], true) +
+      '<div class="text" style="color:var(--faint);font-size:var(--fs-sub);display:flex;align-items:center;gap:8px"><span class="spinner"></span>等待首个 token</div>' +
+      '</div></div>';
+  }
+  function streamingHTML(text){
+    return userMsg('把这份会议记录整理成三条结论') +
+      assistantHead() +
+      thinkingBlock('思考 1.4s · 已收起', null, false) +
+      '<div class="text" id="streamText">' + escapeHtml(text) + '<span class="cursor"></span></div>' +
+      '</div></div>';
+  }
+  function errorHTML(kind){
+    var fact, tip, settings;
+    if (kind === 'network'){
+      fact = '网络请求失败，未能连接到模型服务。';
+      tip = '检查网络或代理后重试';
+      settings = false;
+    } else {
+      fact = '模型服务鉴权失败，API Key 可能已失效。';
+      tip = '到设置里重新填写 Key，或改用其他模型服务商';
+      settings = true;
+    }
+    return userMsg('把这份会议记录整理成三条结论') +
+      '<div class="msg"><div class="avatar">L</div><div class="body rel">' +
+      '<div class="note t-now" style="top:-22px"><b>现状</b>AIChat.tsx:740 结构化错误块</div>' +
+      '<div class="err" role="alert">' +
+        '<svg class="ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>' +
+        '<div class="txt"><p class="fact">' + fact + '</p><p class="tip">' + tip + '</p></div>' +
+        '<div class="btns">' +
+          (settings ? '<button class="btn ghost">打开设置</button>' : '') +
+          '<button class="btn primary">' + ICON_RETRY + '重试</button>' +
+        '</div>' +
+      '</div></div></div>';
+  }
+
+  function escapeHtml(s){
+    return String(s).replace(/[&<>"']/g, function(c){
+      return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+    });
+  }
+
+  function bindChips(){
+    msgList.querySelectorAll('[data-prompt]').forEach(function(b){
+      b.addEventListener('click', function(){
+        input.value = b.getAttribute('data-prompt');
+        input.focus();
+      });
+    });
+  }
+
+  function setChatState(s, opts){
+    chatState = s;
+    if (streamTimer) { clearInterval(streamTimer); streamTimer = null; }
+    if (!msgList) return;
+    if (s === 'empty'){
+      msgList.innerHTML = emptyHTML();
+      bindChips();
+    } else if (s === 'loading'){
+      msgList.innerHTML = loadingHTML();
+    } else if (s === 'streaming'){
+      var full = '我按"结论 / 依据 / 下一步"整理成三条：先修检索链路，再把错误提示做成可恢复的，最后把技能入口放到宿主接口就绪之后。';
+      var i = (opts && opts.from) || 0;
+      msgList.innerHTML = streamingHTML(full.slice(0, i));
+      streamTimer = setInterval(function(){
+        i += 2;
+        var t = document.getElementById('streamText');
+        if (!t || i >= full.length){
+          clearInterval(streamTimer); streamTimer = null;
+          if (t) t.innerHTML = escapeHtml(full) + sources() + actions();
+          chatScroll.scrollTop = chatScroll.scrollHeight;
+          return;
+        }
+        t.innerHTML = escapeHtml(full.slice(0, i)) + '<span class="cursor"></span>';
+        chatScroll.scrollTop = chatScroll.scrollHeight;
+      }, 60);
+    } else if (s === 'error'){
+      msgList.innerHTML = errorHTML('auth');
+    } else {
+      msgList.innerHTML = normalHTML(opts && opts.user);
+    }
+    document.querySelectorAll('[data-state]').forEach(function(b){
+      b.setAttribute('aria-pressed', String(b.getAttribute('data-state') === s));
+    });
+    if (currentView === 'chat') chatScroll.scrollTop = chatScroll.scrollHeight;
+  }
+
+  document.querySelectorAll('[data-state]').forEach(function(b){
+    b.addEventListener('click', function(){
+      setView('chat');
+      setChatState(b.getAttribute('data-state'));
+    });
+  });
+
+  /* ---------- 发送（本地假流式） ---------- */
+  document.getElementById('composer').addEventListener('submit', function(e){
+    e.preventDefault();
+    var text = input.value.trim();
+    if (!text) return;
+    input.value = '';
+    input.style.height = 'auto';
+    if (streamTimer) { clearInterval(streamTimer); streamTimer = null; }
+    var reply = '收到。这是原型内的本地演示回复，不会请求任何模型接口。真实产品里这里会走流式输出、思考块与来源行。';
+    msgList.innerHTML = userMsg(text) + assistantHead() +
+      thinkingBlock('思考 0.6s · 已收起', null, false) +
+      '<div class="text" id="streamText"></div></div></div>';
+    chatScroll.scrollTop = chatScroll.scrollHeight;
+    var i = 0;
+    streamTimer = setInterval(function(){
+      i += 2;
+      var t = document.getElementById('streamText');
+      if (!t || i >= reply.length){
+        clearInterval(streamTimer); streamTimer = null;
+        if (t) t.innerHTML = escapeHtml(reply) + sources() + actions();
+        chatScroll.scrollTop = chatScroll.scrollHeight;
+        return;
+      }
+      t.innerHTML = escapeHtml(reply.slice(0, i)) + '<span class="cursor"></span>';
+      chatScroll.scrollTop = chatScroll.scrollHeight;
+    }, 45);
+    chatState = 'demo';
+  });
+
+  input.addEventListener('keydown', function(e){
+    if (e.key === 'Enter' && !e.shiftKey){
+      e.preventDefault();
+      document.getElementById('composer').requestSubmit();
+    }
+  });
+  input.addEventListener('input', function(){
+    input.style.height = 'auto';
+    input.style.height = Math.min(132, input.scrollHeight) + 'px';
+  });
+
+  /* ---------- 键盘 ---------- */
+  document.addEventListener('keydown', function(e){
+    if (e.target && /INPUT|TEXTAREA/.test(e.target.tagName)) return;
+    var k = e.key.toLowerCase();
+    if (k === 'd') setViewport('desktop');
+    if (k === 'm') setViewport('mobile');
+    if (k === 'r') reduceBtn.click();
+    if (k === 'a') annotateBtn.click();
+    if (k === '1') setView('chat', true);
+    if (k === '2') setView('character', true);
+    if (k === '3') setView('skills', true);
+    if (k === '4') setView('settings', true);
+  });
+
+  /* ---------- 初始化 ---------- */
+  var params = new URLSearchParams(location.search);
+  setViewport(params.get('vp') === 'mobile' ? 'mobile' : 'desktop');
+  setTheme(params.get('theme') === 'dark' ? 'dark' : 'light');
+  setView(['chat','character','skills','settings'].indexOf(params.get('view')) >= 0 ? params.get('view') : 'chat');
+  setChatState(['empty','loading','streaming','error','normal'].indexOf(params.get('state')) >= 0 ? params.get('state') : 'empty');
+  fit();
+})();
+</script>
+</body>
+</html>
