@@ -151,14 +151,9 @@ const LazyGenerativeUI = lazy(() => import("./GenerativeUIBlock"));
 const LazyStudyWorkspace = lazy(() =>
   import("./StudyWorkspace").then((m) => ({ default: m.StudyWorkspace })),
 );
-// 统一工作区与「会话导图」浮层：同样按需加载（进入工作区才下载）
+// 统一工作区：按需加载（进入工作区才下载）
 const LazyWorkspaceView = lazy(() =>
   import("./workspace/WorkspaceView").then((m) => ({ default: m.WorkspaceView })),
-);
-const LazySessionMindmapDock = lazy(() =>
-  import("./workspace/SessionMindmapDock").then((m) => ({
-    default: m.SessionMindmapDock,
-  })),
 );
 import {
   clearSessionArtifacts,
@@ -6959,19 +6954,6 @@ export function AIChat({
       {desktopSidebar}
       <div className="relative z-[var(--z-sticky)] flex min-h-0 min-w-0 flex-1 flex-col">
         {chatBody}
-        {/* 会话导图浮层：默认收成角落入口，不占聊天主区域；按当前会话隔离 */}
-        {mainView === "chat" && (
-          <Suspense fallback={null}>
-            <LazySessionMindmapDock
-              pageId={pageId}
-              sessionId={activeId}
-              sessionTitle={sessions.find((s) => s.id === activeId)?.title || "新对话"}
-              messages={messages}
-              onAsk={askAgent}
-              onOpenWorkspace={() => setMainView("workspace")}
-            />
-          </Suspense>
-        )}
         {/* 全屏子页：工作区 / 知识库 / 学习库 / 设置（从顶栏下方开始，不遮侧边栏与顶栏） */}
         {mainView !== "chat" && (
           <div
@@ -6983,18 +6965,7 @@ export function AIChat({
                 <LazyWorkspaceView
                   pageId={pageId}
                   sessionId={activeId}
-                  sessionTitle={
-                    sessions.find((s) => s.id === activeId)?.title || "新对话"
-                  }
-                  messages={messages}
-                  busy={loading}
-                  // 工作区提问必须回到主对话：回复要出现在真实会话里，而不是被全屏子页遮住
-                  onAsk={(t) => {
-                    setMainView("chat");
-                    window.setTimeout(() => void sendRef.current(t), 50);
-                  }}
                   onOpenItem={handleOpenWorkspaceItem}
-                  onBack={() => setMainView("chat")}
                 />
               </Suspense>
             ) : mainView === "study" ? (
