@@ -6988,8 +6988,13 @@ export function AIChat({
                   }
                   messages={messages}
                   busy={loading}
-                  onAsk={askAgent}
+                  // 工作区提问必须回到主对话：回复要出现在真实会话里，而不是被全屏子页遮住
+                  onAsk={(t) => {
+                    setMainView("chat");
+                    window.setTimeout(() => void sendRef.current(t), 50);
+                  }}
                   onOpenItem={handleOpenWorkspaceItem}
+                  onBack={() => setMainView("chat")}
                 />
               </Suspense>
             ) : mainView === "study" ? (
