@@ -19,6 +19,7 @@ import {
 import { kbSections } from "./kbSkill";
 import { live2dSections } from "./live2dSkill";
 import { agentToolsSection, artifactsSection } from "./agentSkill";
+import { genuiSection } from "./genuiSkill";
 import { pluginSystemSections } from "../agent/plugins";
 
 /**
@@ -47,6 +48,7 @@ export function assembleSkillSections(ctx: SkillContext): SkillSection[] {
     modeSection(ctx),
     ctx.agentNative ? agentToolsSection(ctx) : toolUsageSection(ctx),
     answerQualitySection(ctx),
+    genuiSection(ctx),
     knowledgeFusionSection(ctx),
     artifactsSection(ctx),
     ...kbSections(ctx),

@@ -69,4 +69,6 @@ export interface SkillContext {
   characterName?: string;
   /** 角色人格版本（内部定位用；回复中禁止出现） */
   characterVersion?: string;
+  /** 生成式 UI：注入 OpenUI Lang 输出协议（默认开启，false 时只输出 Markdown） */
+  genui?: boolean;
 }

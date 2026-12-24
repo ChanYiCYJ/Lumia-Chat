@@ -47,11 +47,22 @@ describe("skills · assembleSystem 段注入", () => {
 
   it("知识库在最前，且按 6000 截断", () => {
     const kb = "K".repeat(9000);
-    const s = sys({ knowledge: kb, systemPrompt: "你是一般助手" });
+    // genui:false → 只测知识库 clamp，不受生成式 UI 固定指令影响
+    const s = sys({ knowledge: kb, systemPrompt: "你是一般助手", genui: false });
     expect(s.startsWith("【重要】你必须优先基于以下用户知识库回答")).toBe(true);
     expect(s).toContain("你是一般助手");
     // 6000 字符 + 省略号，未超
     expect(s.length).toBeLessThan(8000);
+  });
+
+  it("生成式 UI：默认注入 OpenUI 协议，genui:false 时完全关闭", () => {
+    expect(sys({})).toContain("【生成式界面｜OpenUI Lang】");
+    expect(sys({ genui: false })).not.toContain("【生成式界面｜OpenUI Lang】");
+    // 必须明确禁止脚本注入与说明真实动作，避免模型输出任意 JS
+    const s = sys({});
+    expect(s).toContain("禁止 HTML/JS/CSS/iframe");
+    expect(s).toContain("@SaveAnkiCards");
+    expect(s).toContain("@ReviewAnkiCard");
   });
 
   it("pureRole：跳过记忆与人格笔记，但保留人格主体", () => {

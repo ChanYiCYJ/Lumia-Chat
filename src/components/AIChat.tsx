@@ -146,6 +146,8 @@ const LazyAgentPanel = lazy(() =>
   import("./AgentPanel").then((m) => ({ default: m.AgentPanel })),
 );
 const MemoAgentPanel = memo(LazyAgentPanel);
+/** 生成式 UI 渲染器按需加载：主包不为 OpenUI 运行时付出首屏成本 */
+const LazyGenerativeUI = lazy(() => import("./GenerativeUIBlock"));
 const LazyStudyWorkspace = lazy(() =>
   import("./StudyWorkspace").then((m) => ({ default: m.StudyWorkspace })),
 );
@@ -305,6 +307,13 @@ import {
   selectRelevantMemory,
 } from "../lib/context/memory";
 import { completeTurn, createTurn, newId } from "../lib/context/turns";
+import {
+  compactGenUIForContext,
+  splitGenUIMessage,
+  stripGenUIBlocks,
+} from "../lib/genui/protocol";
+import type { GenUIActionEvent } from "../lib/genui/types";
+import { runGenUIAction } from "../lib/genui/actionRunner";
 
 interface Message {
   role: "user" | "assistant";
@@ -571,6 +580,8 @@ const MessageItem = memo(function MessageItem({
   thinkingStreaming,
   choiceOptions,
   onChooseOption,
+  conversationId,
+  onGenUIAction,
 }: {
   m: Message;
   index: number;
@@ -604,6 +615,9 @@ const MessageItem = memo(function MessageItem({
   /** 最近一条助手消息给出的结构化选项（点击等同发送选项字母） */
   choiceOptions?: ChoiceOption[];
   onChooseOption?: (id: string) => void;
+  /** 生成式 UI 动作（保存 Anki / 评分 / 打开学习资料） */
+  conversationId: number;
+  onGenUIAction?: (event: GenUIActionEvent) => void;
 }) {
   /** 回复中的链接（≥2 时渲染「参考来源」卡；流式中不解析，避免每帧扫描） */
   const sourceLinks = useMemo(
@@ -612,6 +626,11 @@ const MessageItem = memo(function MessageItem({
         ? extractSourceLinks(stripToolCmds(stripEmotionTag(m.content)), 4)
         : [],
     [m.role, isStreamingMsg, m.content],
+  );
+  /** 生成式 UI：按 \`\`\`openui 代码块切分「文字 + 交互界面」 */
+  const bodyParts = useMemo(
+    () => splitGenUIMessage(m.content),
+    [m.content],
   );
   return (
     <div
@@ -648,17 +667,55 @@ const MessageItem = memo(function MessageItem({
         {m.role === "assistant" ? (
           m.error ? null : (
             <CollapsibleBody enabled={!!collapsible} streaming={isStreamingMsg}>
-              <div className="chat-md">
-                {isStreamingMsg ? (
-                  /* 流式进行中：纯文本渲染（跳过 Markdown 解析/语法高亮），完成后切回 Markdown */
-                  <span className="whitespace-pre-wrap">
-                    {stripToolCmds(stripEmotionTag(m.content))}
-                    <span className="stream-caret" aria-hidden="true" />
-                  </span>
-                ) : (
-                  <MarkdownContent content={m.content} fallback="" />
-                )}
-              </div>
+              {bodyParts.hasGenUI ? (
+                <div className="space-y-3">
+                  {bodyParts.segments.map((segment, si) =>
+                    segment.kind === "text" ? (
+                      <div className="chat-md" key={`text-${si}`}>
+                        {isStreamingMsg ? (
+                          <span className="whitespace-pre-wrap">
+                            {stripToolCmds(stripEmotionTag(segment.text))}
+                            {si === bodyParts.segments.length - 1 && (
+                              <span className="stream-caret" aria-hidden="true" />
+                            )}
+                          </span>
+                        ) : (
+                          <MarkdownContent content={segment.text} fallback="" />
+                        )}
+                      </div>
+                    ) : (
+                      <Suspense
+                        key={`genui-${si}`}
+                        fallback={
+                          <div className="my-1 rounded-lg border border-line/70 bg-surface px-3 py-2 text-xs text-fg-muted">
+                            正在渲染交互界面…
+                          </div>
+                        }
+                      >
+                        <LazyGenerativeUI
+                          code={segment.code}
+                          streaming={segment.streaming && isStreamingMsg}
+                          conversationId={conversationId}
+                          messageKey={`${m.id || `i${index}`}-${si}`}
+                          onAction={onGenUIAction}
+                        />
+                      </Suspense>
+                    ),
+                  )}
+                </div>
+              ) : (
+                <div className="chat-md">
+                  {isStreamingMsg ? (
+                    /* 流式进行中：纯文本渲染（跳过 Markdown 解析/语法高亮），完成后切回 Markdown */
+                    <span className="whitespace-pre-wrap">
+                      {stripToolCmds(stripEmotionTag(m.content))}
+                      <span className="stream-caret" aria-hidden="true" />
+                    </span>
+                  ) : (
+                    <MarkdownContent content={m.content} fallback="" />
+                  )}
+                </div>
+              )}
             </CollapsibleBody>
           )
         ) : (
@@ -2471,6 +2528,35 @@ export function AIChat({
     setAgentOpen(false);
   }, []);
 
+  /**
+   * 生成式 UI 动作入口：按钮 / 表单最终都走这里。
+   * 保存卡片、评分等写操作全部调用原有 srs/study 业务函数；
+   * 表单提交则把内容作为下一条用户消息回传，继续同一会话。
+   */
+  const handleGenUIAction = useCallback(
+    (event: GenUIActionEvent) => {
+      void (async () => {
+        if (l2dEnabled) applyL2dEmotion("thinking");
+        const result = await runGenUIAction(event, {
+          conversationId: pageId,
+          sessionId: activeId,
+          openStudy: (subjectId) => handleOpenStudy(subjectId),
+        });
+        if (result.kind === "message" && result.relay) {
+          void sendRef.current(result.relay);
+          return;
+        }
+        if (result.message) {
+          toast(result.message, result.ok ? "success" : "error");
+        }
+        if (l2dEnabled) {
+          applyL2dEmotion(result.ok ? "happy" : "sad");
+        }
+      })();
+    },
+    [pageId, activeId, handleOpenStudy, toast, l2dEnabled, applyL2dEmotion],
+  );
+
   // Agent 面板宽度拖拽：拖拽期间直接改 DOM 宽度（不触发 React 重渲染），松手才提交 state
   const onResizeDown = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
@@ -3653,12 +3739,15 @@ export function AIChat({
     const injectAttachments = (msgs: Message[]) =>
       msgs.map((m, idx) => {
         const suffix = idx === msgs.length - 1 ? kbInstr : "";
+        // 历史里的 OpenUI 代码对下一轮推理无价值：压缩成一句标记，避免反复占 token
+        const base =
+          m.role === "assistant" ? compactGenUIForContext(m.content) : m.content;
         return m.role === "user" && m.attachments?.length
           ? {
               role: m.role,
               content:
-                m.content +
-                (m.content.trim()
+                base +
+                (base.trim()
                   ? "\n\n【附加知识条目】\n"
                   : "【附加知识条目】\n") +
                 m.attachments
@@ -3666,7 +3755,7 @@ export function AIChat({
                   .join("\n") +
                 suffix,
             }
-          : { role: m.role, content: m.content + suffix };
+          : { role: m.role, content: base + suffix };
       });
     // 分层记忆：只注入与当前问题相关的「用户本人陈述」的长期记忆。
     // 不再拼接「其他会话的消息摘要」——切换/新建会话必须彻底隔离上下文。
@@ -4158,6 +4247,8 @@ export function AIChat({
                   : tc,
               ),
             );
+            // Live2D 订阅统一的工具事件：失败时做一次异常反馈，成功不打断当前表演
+            if (info.isError && l2dEnabled) applyL2dEmotion("sad");
             if (!isStudyCardTool(info.toolName)) return;
             if (info.isError) {
               settleStudyCard(null, errorFromToolResult(info.result));
@@ -4326,6 +4417,8 @@ export function AIChat({
       applyL2dEmotion(tagEmotion || detectReplyEmotion(cleanReply));
     }
     reply = cleanReply;
+    // 展示文本（去掉 OpenUI 代码块）：朗读 / 记忆学习 / 选项解析只使用自然语言部分
+    const replyText = stripGenUIBlocks(reply);
     // 先让节流器把 latest 固化为最终文本（防止残留帧写入半截内容），
     // 再统一补写失败标记，确保错误状态与最终文本一致。
     upsertAssistant(reply);
@@ -4430,7 +4523,7 @@ export function AIChat({
     // 维护结构化交互状态：本轮回复若给出 A/B/… 选项则记录待选项，否则清理旧状态。
     // 失败回复不改变交互状态，避免错误信息覆盖真实待选项。
     if (!failed) {
-      const nextOptions = parseChoicesFromText(reply);
+      const nextOptions = parseChoicesFromText(replyText);
       if (nextOptions.length >= 2) {
         savePendingChoice(pageId, {
           conversationId: pageId,
@@ -4449,7 +4542,7 @@ export function AIChat({
     // 回复完成后立即后台预合成 TTS（fire-and-forget 写缓存）：自动朗读/手动点朗读时
     // getTtsAudio 命中 in-flight 去重或缓存 → 几乎立即返回，口型从点击那一刻就动
     if (ttsOn && (ttsSource === "backend" || !!loadTtsAudioUrl())) {
-      const clean = cleanTtsText(reply);
+      const clean = cleanTtsText(replyText);
       if (clean) {
         getTtsAudio({
           text: clean,
@@ -4466,7 +4559,7 @@ export function AIChat({
     if (ttsOn && (ttsSource === "backend" || !!loadTtsAudioUrl())) {
       // AI 回复在消息列表中的索引（messages 为发送前快照，assistant 回复在末尾 +1）
       const autoIdx = messages.length + 1;
-      playTTS(reply, autoIdx);
+      playTTS(replyText, autoIdx);
     }
 
     // AI→Agent 工具调用：解析 [BROWSE:url] / [SEARCH:query] / [EDIT:content] / [VIEW:文章] / [KB:指令]
@@ -5020,7 +5113,7 @@ export function AIChat({
     }
     // 网络资料不再以卡片展示（浏览结果由浏览面板自动呈现），避免刷屏
 
-    if (!reply.startsWith("错误")) learn(t, reply);
+    if (!reply.startsWith("错误") && replyText) learn(t, replyText);
     // Token 优化：简短回复（如"好的，我帮你查一下"）或仅含工具指令（[SEARCH:]/[VIEW:] 等）的
     // 引导性回复不触发人格学习——避免对每次搜索/浏览请求都白耗一次 AI 提炼调用
     const trivialReply =
@@ -5828,6 +5921,8 @@ export function AIChat({
                                 ? (optionId) => void send(optionId)
                                 : undefined
                             }
+                            conversationId={pageId}
+                            onGenUIAction={handleGenUIAction}
                           />
                         );
                       }))}
