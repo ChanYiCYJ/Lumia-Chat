@@ -429,7 +429,8 @@ export function WorkspaceView({
         }
       >
         {activeItem ? (
-          <article className="flex min-h-full flex-col">
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            <article className="flex min-h-full flex-col">
             <header className="sticky top-0 z-[var(--z-content)] flex h-11 shrink-0 items-center gap-1 border-b border-line/50 bg-surface px-2">
               <IconButton label="返回列表" onClick={() => setActiveKey(null)}>
                 <path d="M15 18l-6-6 6-6" />
@@ -512,6 +513,7 @@ export function WorkspaceView({
               </footer>
             </div>
           </article>
+          </div>
         ) : (
           <div className="flex h-full items-center justify-center px-8">
             <p className="text-xs text-fg-muted">选择左侧内容查看</p>
