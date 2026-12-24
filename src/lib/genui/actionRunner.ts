@@ -81,7 +81,14 @@ export function saveCardsToSubject(
   nodeTitle: string,
   rawCards: unknown,
   ctx: GenUIActionContext,
-): { ok: boolean; added: number; skipped: number; message: string } {
+): {
+  ok: boolean;
+  added: number;
+  skipped: number;
+  message: string;
+  subjectId?: string;
+  nodeId?: string;
+} {
   const subject = pickSubject(subjectKey);
   if (!subject) {
     return {
@@ -126,6 +133,8 @@ export function saveCardsToSubject(
     ok: added > 0,
     added,
     skipped,
+    subjectId: subject.id,
+    nodeId: node.id,
     message: added
       ? `已保存 ${added} 张卡片到「${subject.name} · ${node.title}」${skipped ? `，跳过 ${skipped} 张重复` : ""}。`
       : "这些题目已经在复习队列里了，没有重复写入。",
@@ -172,9 +181,19 @@ export async function runGenUIAction(
 ): Promise<GenUIActionResult> {
   try {
     const type = String(event.type || "");
+    const typeLower = type.toLowerCase();
     const params = (event.params || {}) as Record<string, unknown>;
 
-    if (type === "continue_conversation") {
+    // 模型可能使用内建动作名或近似写法：统一按「继续对话」处理，保证按钮永远有反馈
+    if (
+      typeLower === "continue_conversation" ||
+      typeLower === "continue" ||
+      typeLower === "toassistant" ||
+      typeLower === "to_assistant" ||
+      typeLower === "submit" ||
+      typeLower === "send" ||
+      typeLower === "reply"
+    ) {
       return {
         ok: true,
         kind: "message",
@@ -183,8 +202,8 @@ export async function runGenUIAction(
       };
     }
 
-    if (type === "open_url") {
-      const url = safeExternalUrl(params.url);
+    if (typeLower === "open_url" || typeLower === "openurl") {
+      const url = safeExternalUrl(params.url ?? params.href);
       if (!url) return fail("链接不合法或不是 http(s) 地址。");
       try {
         window.open(url, "_blank", "noopener,noreferrer");
@@ -203,6 +222,14 @@ export async function runGenUIAction(
         ok: result.ok,
         kind: result.ok ? "saved" : "error",
         message: result.message,
+        card:
+          result.ok && result.subjectId && result.nodeId
+            ? {
+                kind: "review",
+                subjectId: result.subjectId,
+                nodeId: result.nodeId,
+              }
+            : undefined,
       };
     }
 
@@ -223,7 +250,21 @@ export async function runGenUIAction(
       return { ok: true, kind: "nav", message: "已打开学习资料。" };
     }
 
-    return { ok: false, kind: "ignored", message: `未识别的动作：${type}` };
+    // 兜底：未登记的动作名只要带了按钮文案或表单内容，就当作用户消息回传，
+    // 避免「点了没反应」；否则给出明确提示。
+    if (event.humanFriendlyMessage || event.formState) {
+      return {
+        ok: true,
+        kind: "message",
+        message: "",
+        relay: relayFormMessage(event),
+      };
+    }
+    return {
+      ok: false,
+      kind: "ignored",
+      message: type ? `按钮动作未定义（${type}），请重试或换个按钮。` : "按钮缺少动作定义。",
+    };
   } catch (error) {
     return fail(error instanceof Error ? error.message : "动作执行失败");
   }

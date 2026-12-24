@@ -24,5 +24,5 @@ LumiaChat 动作（放进 Button 的 action 参数）：
 - @OpenLearningMaterial(subject, node)：打开学习库对应资料。
 - @ToAssistant("...") 点击后继续对话；@OpenUrl("https://...") 打开网页。
 
-场景：生成卡片时先展示 Card/List/Flashcard，再放「保存到 Anki」按钮 = @SaveAnkiCards；不要声称已保存，以系统回执为准。复习卡展示题面/答案翻面，并放四个评分按钮。引用学习资料要标注来源，并附「打开学习资料」按钮。表单用 Form + 输入组件，提交按钮用 @ToAssistant 把内容交回对话。
+场景：生成 Anki 卡片时，优先调用 create_anki_cards 工具——系统会显示统一的卡片界面（可保存/复习），不要在界面里手绘一套 Anki 卡片；只有在没有工具时才用 Card/List 展示，并放一个「保存到 Anki」按钮 = @SaveAnkiCards(...)。不要声称已保存，以系统回执为准。复习卡同样优先用 review_anki_card 工具，不要自行评级或计算间隔。引用学习资料要标注来源，并附「打开学习资料」按钮。表单用 Form + 输入组件，提交按钮必须用 @ToAssistant("提交表单") 把内容交回对话；所有按钮的 action 只能是上面列出的动作，自造动作名会导致点击无效。
 `;

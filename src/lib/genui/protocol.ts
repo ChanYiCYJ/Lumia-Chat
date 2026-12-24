@@ -28,6 +28,14 @@ const OPEN_FENCE = /```[ \t]*(?:openui(?:-lang)?|oui)[ \t]*\r?\n/gi;
  */
 export function splitGenUIMessage(raw: string): SplitGenUIResult {
   const content = raw || "";
+  // 快路径：绝大多数消息没有代码块，避免每个流式 token 都跑一次正则扫描
+  if (!content.includes("```")) {
+    return {
+      segments: content.trim() ? [{ kind: "text", text: content }] : [],
+      hasGenUI: false,
+      incomplete: false,
+    };
+  }
   const segments: GenUISegment[] = [];
   let cursor = 0;
   let incomplete = false;

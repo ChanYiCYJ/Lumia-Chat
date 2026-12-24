@@ -9,6 +9,7 @@
  */
 import {
   Component,
+  memo,
   useEffect,
   useMemo,
   useRef,
@@ -61,7 +62,7 @@ class GenUIErrorBoundary extends Component<
   }
 }
 
-export function GenerativeUIBlock({
+export const GenerativeUIBlock = memo(function GenerativeUIBlock({
   code,
   streaming,
   conversationId,
@@ -115,6 +116,6 @@ export function GenerativeUIBlock({
       </ThemeProvider>
     </GenUIErrorBoundary>
   );
-}
+});
 
 export default GenerativeUIBlock;

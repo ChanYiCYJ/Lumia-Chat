@@ -6,8 +6,11 @@
  * 回复完成后会话导图自动更新。
  */
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { downloadText } from "../../lib/kb";
+import { listArtifacts, removeArtifact, type Artifact } from "../../lib/artifacts";
+import { ArtifactDetail } from "../ArtifactDetail";
+import { ArtifactList, type ArtifactCategory } from "../ArtifactList";
 import {
   loadItemDetail,
   workspaceKindLabel,
@@ -70,11 +73,25 @@ export function WorkspaceView({
 }: WorkspaceViewProps) {
   const ws = useWorkspace(pageId);
   const mm = useSessionMindmap(pageId, sessionId);
-  const [tab, setTab] = useState<"items" | "mindmap">("items");
+  const [tab, setTab] = useState<"items" | "artifacts" | "mindmap">("items");
   const [intent, setIntent] = useState<WorkspaceIntentId>("find");
   const [text, setText] = useState("");
   const [sent, setSent] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  // 产物页：直接复用原产物列表/详情，工作区内不再另起一套交互
+  const [artifacts, setArtifacts] = useState<Artifact[]>([]);
+  const [artifactId, setArtifactId] = useState<string>();
+  const [artifactOpen, setArtifactOpen] = useState(false);
+  const [artifactCategory, setArtifactCategory] =
+    useState<ArtifactCategory>("all");
+  const [artifactQuery, setArtifactQuery] = useState("");
+  const [artifactSearchOpen, setArtifactSearchOpen] = useState(false);
+  const artifactScrollTop = useRef(0);
+  useEffect(() => {
+    if (tab === "artifacts") setArtifacts(listArtifacts(pageId, sessionId));
+  }, [tab, pageId, sessionId]);
+  const currentArtifact =
+    artifacts.find((item) => item.id === artifactId) || artifacts[0];
 
   const detail = useMemo(
     () => (ws.selected ? loadItemDetail(ws.selected, pageId) : null),
@@ -128,6 +145,22 @@ export function WorkspaceView({
                 }`}
               >
                 内容
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "artifacts"}
+                onClick={() => setTab("artifacts")}
+                className={`flex h-8 cursor-pointer items-center rounded-[8px] px-3 text-sub transition-colors ${
+                  tab === "artifacts" ? "bg-surface text-fg shadow-soft" : "text-fg-muted hover:text-fg"
+                }`}
+              >
+                产物
+                {ws.counts.artifact ? (
+                  <span className="ml-1.5 text-[11px] tabular-nums text-fg-faint">
+                    {ws.counts.artifact}
+                  </span>
+                ) : null}
               </button>
               <button
                 type="button"
@@ -213,7 +246,44 @@ export function WorkspaceView({
         </section>
       </div>
 
-      {tab === "items" ? (
+      {tab === "artifacts" ? (
+        <div className="flex min-h-0 flex-1 flex-col px-5 pb-5 pt-3">
+          {artifactOpen && currentArtifact ? (
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <ArtifactDetail
+                artifact={currentArtifact}
+                onBack={() => setArtifactOpen(false)}
+                onAsk={onAsk}
+                onDelete={() => {
+                  removeArtifact(pageId, sessionId, currentArtifact.id);
+                  setArtifacts(listArtifacts(pageId, sessionId));
+                  setArtifactOpen(false);
+                }}
+              />
+            </div>
+          ) : (
+            <ArtifactList
+              items={artifacts}
+              activeId={currentArtifact?.id}
+              onSelect={(id) => {
+                setArtifactId(id);
+                setArtifactOpen(true);
+              }}
+              onDelete={(id) => {
+                removeArtifact(pageId, sessionId, id);
+                setArtifacts(listArtifacts(pageId, sessionId));
+              }}
+              category={artifactCategory}
+              onCategoryChange={setArtifactCategory}
+              query={artifactQuery}
+              onQueryChange={setArtifactQuery}
+              searchOpen={artifactSearchOpen}
+              onSearchOpenChange={setArtifactSearchOpen}
+              scrollTopRef={artifactScrollTop}
+            />
+          )}
+        </div>
+      ) : tab === "items" ? (
         <div className="flex min-h-0 flex-1 flex-col px-5 pb-5 pt-3">
           <div className="flex flex-wrap items-center gap-2">
             <input

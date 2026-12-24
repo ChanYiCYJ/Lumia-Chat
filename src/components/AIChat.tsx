@@ -2528,35 +2528,6 @@ export function AIChat({
     setAgentOpen(false);
   }, []);
 
-  /**
-   * 生成式 UI 动作入口：按钮 / 表单最终都走这里。
-   * 保存卡片、评分等写操作全部调用原有 srs/study 业务函数；
-   * 表单提交则把内容作为下一条用户消息回传，继续同一会话。
-   */
-  const handleGenUIAction = useCallback(
-    (event: GenUIActionEvent) => {
-      void (async () => {
-        if (l2dEnabled) applyL2dEmotion("thinking");
-        const result = await runGenUIAction(event, {
-          conversationId: pageId,
-          sessionId: activeId,
-          openStudy: (subjectId) => handleOpenStudy(subjectId),
-        });
-        if (result.kind === "message" && result.relay) {
-          void sendRef.current(result.relay);
-          return;
-        }
-        if (result.message) {
-          toast(result.message, result.ok ? "success" : "error");
-        }
-        if (l2dEnabled) {
-          applyL2dEmotion(result.ok ? "happy" : "sad");
-        }
-      })();
-    },
-    [pageId, activeId, handleOpenStudy, toast, l2dEnabled, applyL2dEmotion],
-  );
-
   // Agent 面板宽度拖拽：拖拽期间直接改 DOM 宽度（不触发 React 重渲染），松手才提交 state
   const onResizeDown = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
@@ -2910,6 +2881,67 @@ export function AIChat({
       updateSession(activeId, mut);
     },
     [activeId, updateSession],
+  );
+
+  /**
+   * 生成式 UI 动作入口：按钮 / 表单最终都走这里。
+   * 保存卡片、评分等写操作全部调用原有 srs/study 业务函数；
+   * 表单提交则把内容作为下一条用户消息回传，继续同一会话。
+   */
+  const handleGenUIAction = useCallback(
+    (event: GenUIActionEvent) => {
+      void (async () => {
+        if (l2dEnabled) applyL2dEmotion("thinking");
+        const result = await runGenUIAction(event, {
+          conversationId: pageId,
+          sessionId: activeId,
+          openStudy: (subjectId) => handleOpenStudy(subjectId),
+        });
+        if (result.kind === "message" && result.relay) {
+          void sendRef.current(result.relay);
+          return;
+        }
+        // 生成式 UI 保存成功后，把标准学习卡补进当前消息：
+        // 卡片样式与工具生成的卡片一致，也直接带可用的复习入口。
+        if (result.card) {
+          const card = result.card;
+          updateActive((prev) => {
+            const last = prev[prev.length - 1];
+            if (!last || last.role !== "assistant") return prev;
+            const cards = last.studyCards || [];
+            if (
+              cards.some(
+                (item) =>
+                  item.kind === card.kind &&
+                  item.subjectId === card.subjectId &&
+                  item.nodeId === card.nodeId,
+              )
+            ) {
+              return prev;
+            }
+            return [
+              ...prev.slice(0, -1),
+              { ...last, studyCards: [...cards, card] },
+            ];
+          });
+        }
+        if (result.message) {
+          toast(result.message, result.ok ? "success" : "error");
+        }
+        if (l2dEnabled) {
+          applyL2dEmotion(result.ok ? "happy" : "sad");
+        }
+      })();
+    },
+    [
+      pageId,
+      activeId,
+      handleOpenStudy,
+      toast,
+      l2dEnabled,
+      applyL2dEmotion,
+      updateActive,
+    ],
   );
 
   /** 打开设置页：错误块、状态栏等处的统一入口（设置已迁到侧边栏独立页面） */

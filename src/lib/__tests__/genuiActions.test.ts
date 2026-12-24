@@ -160,6 +160,11 @@ describe("runGenUIAction", () => {
     );
     expect(saved.ok).toBe(true);
     expect(loadCards()).toHaveLength(1);
+    // 保存成功后返回统一学习卡引用，聊天里可直接接续复习
+    expect(saved.card).toMatchObject({
+      kind: "review",
+      subjectId: subject.id,
+    });
 
     const graded = await runGenUIAction(
       {
@@ -186,5 +191,29 @@ describe("runGenUIAction", () => {
     const result = await runGenUIAction({ type: "Hack" }, ctx());
     expect(result.ok).toBe(false);
     expect(result.kind).toBe("ignored");
+  });
+
+  it("未知动作只要带按钮文案就回传对话，避免点击无反应", async () => {
+    const result = await runGenUIAction(
+      {
+        type: "SubmitAnswer",
+        humanFriendlyMessage: "我的答案是 O(1)",
+        formState: { quiz: { q1: "O(1)" } },
+      },
+      ctx(),
+    );
+    expect(result.kind).toBe("message");
+    expect(result.relay).toContain("O(1)");
+  });
+
+  it("内建动作名的大小写/别名都能继续对话", async () => {
+    for (const type of ["ToAssistant", "submit", "send"]) {
+      const result = await runGenUIAction(
+        { type, humanFriendlyMessage: "继续" },
+        ctx(),
+      );
+      expect(result.kind).toBe("message");
+      expect(result.relay).toContain("继续");
+    }
   });
 });
