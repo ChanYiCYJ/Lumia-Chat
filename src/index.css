@@ -807,6 +807,24 @@ body {
   word-wrap: break-word;
   color: var(--color-fg);
 }
+/* 生成式 UI：与正文同宽，移动端允许横向滚动，不撑破气泡 */
+.genui-block {
+  max-width: 100%;
+  font-size: 0.925rem;
+  line-height: 1.6;
+  -webkit-overflow-scrolling: touch;
+}
+.genui-block > * {
+  max-width: 100%;
+}
+@media (max-width: 640px) {
+  .genui-block {
+    font-size: 0.9rem;
+  }
+  .genui-block table {
+    min-width: 300px;
+  }
+}
 .chat-md > *:first-child {
   margin-top: 0;
 }
