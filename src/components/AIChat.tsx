@@ -5911,13 +5911,15 @@ export function AIChat({
                 {messages.length === 0 ? (
                   live2dImmersive ? (
                     learning.status === "idle" ? (
-                      <div className="flex animate-[kfade_0.3s_ease-out] flex-col items-center gap-1 pb-3 text-center">
-                        <p className="text-sub text-fg-muted">
-                          和 {config.botName || "Lumia"} 说点什么
-                        </p>
-                        <p className="text-xs text-fg-faint">
-                          角色已经在这里了，随时可以开始
-                        </p>
+                      <div className="animate-[kfade_0.3s_ease-out] pb-3">
+                        <div className="live2d-welcome-card">
+                          <p className="live2d-welcome-card__title">
+                            和 {config.botName || "Lumia Chat"} 说点什么
+                          </p>
+                          <p className="live2d-welcome-card__sub">
+                            角色已经在这里了，随时可以开始
+                          </p>
+                        </div>
                       </div>
                     ) : null
                   ) : (
