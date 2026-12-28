@@ -56,6 +56,19 @@ export function assembleSkillSections(ctx: SkillContext): SkillSection[] {
     ...pluginSystemSections(ctx),
   ];
   if (ctx.l2dEnabled) sections.push(...live2dSections());
+  // Live2D 面对面模式：像真人一样交流（在输出策略层约束表达方式，不改写/截断既有回复）
+  if (ctx.live2dChat) {
+    sections.push({
+      id: "live2dChat",
+      text:
+        "\n\n【Live2D 面对面对话模式】你现在是站在用户面前的角色，用自然口语直接回应。" +
+        "普通交流控制在 1~3 句，先给结论再补充；简单问题直接回答，不要铺垫、不要复述问题、不要每次都用固定问候语。" +
+        "语气随上下文带上适当的情绪和角色个性，可以简短反问或接话。" +
+        "复杂问题先给一句简短结论，用户要求详细解释时再完整展开。" +
+        "需要展示结构化内容（表格、图表、表单、学习卡等交互界面）时，照常使用生成式 UI，不受短句限制；" +
+        "正文仍然完整输出，不要为了简短而截断或省略信息。",
+    });
+  }
   // 音频 TTS 模式：AI 回复像真人说话一样自然口语化（便于语音朗读），禁止动作描写/旁白；仍可附 Live2D 指令
   if (ctx.ttsMode) {
     sections.push({

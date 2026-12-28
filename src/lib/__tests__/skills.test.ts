@@ -31,6 +31,16 @@ describe("skills · assembleSystem 段注入", () => {
     expect(s).toContain("[表情:开心]"); // Live2D 指令照常可附
   });
 
+  it("Live2D 面对面模式：注入自然短句策略，且不关闭生成式 UI", () => {
+    const s = sys({ live2dChat: true });
+    expect(s).toContain("【Live2D 面对面对话模式】");
+    expect(s).toContain("1~3 句");
+    expect(s).toContain("不要为了简短而截断");
+    expect(s).toContain("【生成式界面｜OpenUI Lang】");
+    // 未开启时不应出现该段，普通聊天不受影响
+    expect(sys({})).not.toContain("【Live2D 面对面对话模式】");
+  });
+
   it("人格：lorePrompt 优先于 systemPrompt，前面带回复规范与身份边界", () => {
     const s = sys({
       lorePrompt: "你是「户山 香澄」。",

@@ -5,6 +5,7 @@ import {
   compactGenUIForContext,
   loadGenUIState,
   safeExternalUrl,
+  sanitizeGenUIText,
   saveGenUIState,
   splitGenUIMessage,
   stripGenUIBlocks,
@@ -80,6 +81,49 @@ describe("stripGenUIBlocks / compactGenUIForContext", () => {
 
   it("纯文本原样返回，避免无意义改写", () => {
     expect(compactGenUIForContext("普通回复")).toBe("普通回复");
+  });
+});
+
+describe("裸露 DSL（漏写围栏）", () => {
+  it("行首 `root = Col(` 也识别为 UI 程序，不当普通文字", () => {
+    const result = splitGenUIMessage(
+      `给你做了个界面：\nopenui root = Col([Title("路线"), Caption("两天")])\n玩得开心`,
+    );
+    expect(result.segments.map((s) => s.kind)).toEqual([
+      "text",
+      "genui",
+      "text",
+    ]);
+    const code = (result.segments[1] as { code: string }).code;
+    expect(code.startsWith("root = Col(")).toBe(true);
+    expect(stripGenUIBlocks(
+      `给你做了个界面：\nopenui root = Col([Title("路线")])\n玩得开心`,
+    )).not.toContain("Col(");
+  });
+
+  it("流式未闭合的 DSL 标记 streaming，不展示源码", () => {
+    const result = splitGenUIMessage(`openui root = Col([Title("进行中"`);
+    expect(result.hasGenUI).toBe(true);
+    expect(result.incomplete).toBe(true);
+    expect(result.segments.every((s) => s.kind === "genui")).toBe(true);
+  });
+
+  it("普通代码块里的赋值语句不会被当成 DSL", () => {
+    const raw = "示例：\n```js\nroot = Col([1])\n```\n就这样";
+    const result = splitGenUIMessage(raw);
+    expect(result.hasGenUI).toBe(false);
+    expect(sanitizeGenUIText(raw)).toContain("root = Col([1])");
+  });
+
+  it("sanitizeGenUIText 去掉截断中的 OpenUI 围栏，保留正常代码块", () => {
+    expect(sanitizeGenUIText("我在想```openui\nroot = Col([")).toBe("我在想");
+    expect(sanitizeGenUIText("```js\nconst a = 1;\n```")).toContain("const a = 1;");
+  });
+
+  it("历史压缩对裸露 DSL 同样生效", () => {
+    expect(
+      compactGenUIForContext(`前文\nroot = Col([Title("x")])\n后文`),
+    ).toContain("此处曾渲染交互式界面");
   });
 });
 

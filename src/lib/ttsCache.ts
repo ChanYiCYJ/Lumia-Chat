@@ -9,6 +9,7 @@
 
 import { stripEmotionTag } from "./live2d";
 import { stripToolCmds } from "./toolCmds";
+import { stripGenUIBlocks } from "./genui/protocol";
 import { resolveTtsAudioUrl, type TtsSource } from "./chatSettings";
 
 /** 默认缓存上限（条数） */
@@ -22,7 +23,7 @@ export const TTS_CACHE_MAX_BYTES = 10 * 1024 * 1024;
  * 避免把"表情冒号 happy"这类指令词或前导空格读出来。
  */
 export function cleanTtsText(text: string, maxLen = 600): string {
-  return stripToolCmds(stripEmotionTag(text))
+  return stripGenUIBlocks(stripToolCmds(stripEmotionTag(text)))
     .replace(/[*_`#~>\[\]\(\)]/g, "")
     .replace(/\s+/g, " ")
     .trim()

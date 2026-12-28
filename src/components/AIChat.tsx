@@ -275,6 +275,7 @@ import type { AgentSettingsProps } from "./SettingsTab";
 import { useToast } from "../lib/toast";
 import { Live2DBackground } from "./Live2DBackground";
 import { Live2DInteractionCapsules } from "./Live2DInteractionCapsules";
+import { Live2DMessageComposer } from "./Live2DMessageComposer";
 import {
   createCharacterAgentInteractionSource,
   createCharacterInteractionMachine,
@@ -304,6 +305,7 @@ import {
 import { completeTurn, createTurn, newId } from "../lib/context/turns";
 import {
   compactGenUIForContext,
+  sanitizeGenUIText,
   splitGenUIMessage,
   stripGenUIBlocks,
 } from "../lib/genui/protocol";
@@ -553,6 +555,15 @@ function CollapsibleBody({
   );
 }
 
+/** 命中 OpenUI 围栏 / 裸 DSL 才需要改写；普通聊天文本原样返回，避免无谓的格式变化 */
+const GENUI_ARTIFACT_HINT =
+  /```[ \t]*(?:openui(?:-lang)?|oui)|(^|\n)[ \t]*(?:openui[ \t]+)?[A-Za-z_][\w.]*[ \t]*=[ \t]*[A-Z][\w.]*[ \t]*\(/;
+
+/** 生成式 UI：正文只保留人话（围栏 / 裸 DSL / 截断围栏都不能上屏） */
+function textOnly(raw: string): string {
+  return GENUI_ARTIFACT_HINT.test(raw) ? sanitizeGenUIText(raw) : raw;
+}
+
 const MessageItem = memo(function MessageItem({
   m,
   index,
@@ -577,6 +588,7 @@ const MessageItem = memo(function MessageItem({
   onChooseOption,
   conversationId,
   onGenUIAction,
+  inCard,
 }: {
   m: Message;
   index: number;
@@ -613,12 +625,17 @@ const MessageItem = memo(function MessageItem({
   /** 生成式 UI 动作（保存 Anki / 评分 / 打开学习资料） */
   conversationId: number;
   onGenUIAction?: (event: GenUIActionEvent) => void;
+  /** Live2D 悬浮消息卡内展示：不重复头像，交给容器控制留白 */
+  inCard?: boolean;
 }) {
   /** 回复中的链接（≥2 时渲染「参考来源」卡；流式中不解析，避免每帧扫描） */
   const sourceLinks = useMemo(
     () =>
       m.role === "assistant" && !isStreamingMsg
-        ? extractSourceLinks(stripToolCmds(stripEmotionTag(m.content)), 4)
+        ? extractSourceLinks(
+            stripGenUIBlocks(stripToolCmds(stripEmotionTag(m.content))),
+            4,
+          )
         : [],
     [m.role, isStreamingMsg, m.content],
   );
@@ -631,10 +648,10 @@ const MessageItem = memo(function MessageItem({
     <div
       data-message-id={m.id || undefined}
       className={`group flex chat-message-enter gap-3 ${
-        bubble ? "py-2" : "py-4 sm:py-5"
+        inCard ? "py-0" : bubble ? "py-2" : "py-4 sm:py-5"
       } ${m.role === "user" ? "justify-end" : ""}`}
     >
-      {m.role === "assistant" && avatar && (
+      {m.role === "assistant" && avatar && !inCard && (
         <img
           src={avatar}
           alt={botName}
@@ -646,7 +663,7 @@ const MessageItem = memo(function MessageItem({
           m.role === "user"
             ? `max-w-[85%] break-words rounded-[20px] rounded-br-md bg-accent-soft px-4 py-2.5 leading-[1.75] text-fg sm:max-w-[68%] ${fontSizeCls}`
             : `min-w-0 max-w-[72ch] flex-1 break-words leading-[1.75] text-fg ${fontSizeCls} ${
-                bubble
+                bubble && !inCard
                   ? "rounded-[18px] rounded-tl-md border border-line/60 bg-surface px-4 py-3 shadow-[0_1px_2px_rgba(15,23,42,0.04)]"
                   : ""
               }`
@@ -669,13 +686,13 @@ const MessageItem = memo(function MessageItem({
                       <div className="chat-md" key={`text-${si}`}>
                         {isStreamingMsg ? (
                           <span className="whitespace-pre-wrap">
-                            {stripToolCmds(stripEmotionTag(segment.text))}
+                            {stripToolCmds(stripEmotionTag(textOnly(segment.text)))}
                             {si === bodyParts.segments.length - 1 && (
                               <span className="stream-caret" aria-hidden="true" />
                             )}
                           </span>
                         ) : (
-                          <MarkdownContent content={segment.text} fallback="" />
+                          <MarkdownContent content={textOnly(segment.text)} fallback="" />
                         )}
                       </div>
                     ) : (
@@ -703,11 +720,11 @@ const MessageItem = memo(function MessageItem({
                   {isStreamingMsg ? (
                     /* 流式进行中：纯文本渲染（跳过 Markdown 解析/语法高亮），完成后切回 Markdown */
                     <span className="whitespace-pre-wrap">
-                      {stripToolCmds(stripEmotionTag(m.content))}
+                      {stripToolCmds(stripEmotionTag(textOnly(m.content)))}
                       <span className="stream-caret" aria-hidden="true" />
                     </span>
                   ) : (
-                    <MarkdownContent content={m.content} fallback="" />
+                    <MarkdownContent content={textOnly(m.content)} fallback="" />
                   )}
                 </div>
               )}
@@ -1246,6 +1263,8 @@ async function streamChat(
   onReasoning?: (text: string) => void,
   /** 当前会话绑定的角色（显式注入，避免只依赖界面显示名称） */
   character?: { id: string; name: string; version: string },
+  /** Live2D 面对面模式：注入自然短句表达策略（完整回复仍会写入历史） */
+  live2dChat = false,
 ) {
   // skill 模块化：按轮次上下文与开关「just-in-time」组装 system 提示词。
   // 每个功能一个独立 skill 段（搜索/知识库/View/人格/记忆/Live2D），只注入相关段，
@@ -1272,6 +1291,7 @@ async function streamChat(
     fastMode,
     l2dEnabled,
     ttsMode,
+    live2dChat,
     characterId: character?.id,
     characterName: character?.name,
     characterVersion: character?.version,
@@ -2681,10 +2701,7 @@ export function AIChat({
   const [currentModel, setCurrentModel] = useState<string>(
     () => getState().modelName || resolveLive2dModel(settings.live2d_model),
   );
-  /** 切换角色后旧的说话胶囊立即丢弃，等新角色的新回复到达再显示 */
-  const [speechDismissed, setSpeechDismissed] = useState(false);
   const prevSpeechModel = useRef(currentModel);
-  const lastMessageId = messages[messages.length - 1]?.id || "";
   useEffect(() => {
     const unsub = subscribe(() => {
       const st = getState();
@@ -2693,16 +2710,8 @@ export function AIChat({
     return unsub;
   }, []);
   useEffect(() => {
-    const prev = prevSpeechModel.current;
-    if (prev && currentModel && prev !== currentModel) {
-      setSpeechDismissed(true);
-    }
     if (currentModel) prevSpeechModel.current = currentModel;
   }, [currentModel]);
-  useEffect(() => {
-    // 新一轮消息（用户发送或 AI 回复）到达后恢复显示
-    setSpeechDismissed(false);
-  }, [lastMessageId]);
   /** 当前角色设定档案（role 模式作为人格来源；无档案/非 role 为 null） */
   const lore = useMemo(
     () =>
@@ -4139,6 +4148,7 @@ export function AIChat({
           fastMode: isQuickRun,
           l2dEnabled,
           ttsMode: ttsOn && (ttsSource === "backend" || !!loadTtsAudioUrl()),
+          live2dChat: live2dImmersive,
           agentNative: true,
           artifactsBrief: formatArtifactsBrief(listArtifacts(pageId, activeId)),
           characterId: chatCharacter?.characterId,
@@ -4388,6 +4398,7 @@ export function AIChat({
                 version: chatCharacter.personaVersion,
               }
             : undefined,
+          live2dImmersive,
         );
         reply = result.content;
       }
@@ -4861,6 +4872,7 @@ export function AIChat({
                     version: chatCharacter.personaVersion,
                   }
                 : undefined,
+              live2dImmersive,
             );
             newReply = result.content;
             upsertAssistant(newReply);
@@ -5454,37 +5466,90 @@ export function AIChat({
       messages[messages.length - 1].role === "assistant" &&
       messages[messages.length - 1].content.trim()
     );
-  /** 说话胶囊：当前 AI 文本（流式中随消息增长；结束后保持可见） */
-  const speechMessage = (() => {
+  /**
+   * 沉浸态悬浮卡：最新一条 AI 消息（Markdown / 生成式 UI / 学习卡片都在里面）。
+   * 输入栏与它在同一个容器里，展开向上生长，输入栏始终可用。
+   */
+  const composerTarget = (() => {
     for (let i = messages.length - 1; i >= 0; i--) {
       const m = messages[i];
-      // 失败消息由原位错误卡承载，不占用角色说话胶囊
-      if (m.role === "assistant" && !m.error && m.content.trim()) return m;
+      if (m.role === "assistant") return { message: m, index: i };
     }
     return undefined;
   })();
-  const speechText = speechMessage ? stripToolCmds(speechMessage.content) : "";
-  /** 工作态淡出旧回复，首个正文 token 到达后淡入新回复 */
-  const speechWorking =
-    interactionSnapshot.state === "listening" ||
-    interactionSnapshot.state === "thinking" ||
-    interactionSnapshot.state === "searching" ||
-    interactionSnapshot.state === "retrieving" ||
-    interactionSnapshot.state === "tool_executing";
-  const speechVisible =
-    !!speechText.trim() && !speechWorking && !speechDismissed;
+  const composerPreview = composerTarget
+    ? sanitizeGenUIText(
+        stripToolCmds(stripEmotionTag(composerTarget.message.content)),
+      ).slice(0, 180)
+    : "";
+  const composerKey = composerTarget
+    ? `${composerTarget.message.id || `i${composerTarget.index}`}`
+    : "empty";
   /**
-   * 沉浸态消息卡：AI 正文由说话胶囊承载，不再渲染大消息卡。
-   * 仅保留用户消息与需要原位交互的特殊状态（失败重试 / 学习卡 / 待选选项）。
+   * 沉浸态消息列表只保留用户刚发出的那条；AI 正文由悬浮卡承载，
+   * 失败/学习卡/待选选项也都在悬浮卡内，避免同一条内容出现两次。
    */
   const immersiveMessageCards = (() => {
     const last = messages[messages.length - 1];
     if (!last) return [] as Message[];
-    if (last.role === "user") return [last];
-    if (last.error || last.studyCards?.length) return [last];
-    if (pendingChoiceForUi) return [last];
-    return [] as Message[];
+    return last.role === "user" ? [last] : ([] as Message[]);
   })();
+  /** 悬浮卡内容：最新 AI 消息（Markdown / GenUI / 学习卡 / 失败重试都在原组件里复用） */
+  const composerStreamingThis =
+    !!composerTarget &&
+    streaming &&
+    composerTarget.index === messages.length - 1 &&
+    composerTarget.message.role === "assistant";
+  const composerCard = (
+    <>
+      {composerTarget && (
+        <MessageItem
+          key={composerKey}
+          m={composerTarget.message}
+          index={composerTarget.index}
+          isStreamingMsg={composerStreamingThis}
+          avatar={avatar}
+          botName={config.botName || "AI"}
+          fontSizeCls={fontSizeCls}
+          onOpenAgent={handleOpenAgent}
+          feedbackRating={feedbackRatingMap[composerTarget.index] || 0}
+          onFeedback={handleMessageFeedback}
+          busy={busyHere}
+          onStudyAsk={handleStudyAsk}
+          onOpenStudy={handleOpenStudy}
+          collapsible={false}
+          bubble={false}
+          inCard
+          onRetry={retryAssistant}
+          onOpenSettings={openSettingsPage}
+          thinkingMs={
+            !composerStreamingThis ? loadThinkingMs(composerTarget.message.id) : undefined
+          }
+          thinkingStreaming={
+            composerStreamingThis && liveThinking && busyHere
+          }
+          sessionId={activeId}
+          choiceOptions={
+            pendingChoiceForUi &&
+            composerTarget.index === messages.length - 1
+              ? pendingChoiceForUi.options
+              : undefined
+          }
+          onChooseOption={
+            pendingChoiceForUi && composerTarget.index === messages.length - 1
+              ? (optionId) => void send(optionId)
+              : undefined
+          }
+          conversationId={pageId}
+          onGenUIAction={handleGenUIAction}
+        />
+      )}
+      {/* Anki 复习：直接在悬浮卡里进行，不再另开面板 */}
+      {learning.status !== "idle" && (
+        <LearningCard conversationId={activeId} />
+      )}
+    </>
+  );
 
   const chatBody = (
     <div
@@ -5499,15 +5564,9 @@ export function AIChat({
           <Live2DBackground />
         </div>
       )}
-      {/* 手机沉浸：思考/说话胶囊挂在角色头部锚点，状态由交互状态机推进 */}
+      {/* 手机沉浸：思考/检索状态胶囊挂在角色头顶锚点；正文交给底部悬浮消息卡 */}
       {live2dImmersive && (
-        <Live2DInteractionCapsules
-          snapshot={interactionSnapshot}
-          speechText={speechText}
-          speechStreaming={streaming && speechVisible}
-          speechVisible={speechVisible}
-          speechMessageId={speechMessage?.id || `speech-${messages.length - 1}`}
-        />
+        <Live2DInteractionCapsules snapshot={interactionSnapshot} />
       )}
       {/* 顶栏：菜单 / 品牌 / Agent 入口（无硬边框，随内容自然过渡） */}
       <div
@@ -6008,14 +6067,9 @@ export function AIChat({
                     )}
                   </>
                 )}
-                {/* Anki 学习：作为消息流里的一种特殊消息，原地更新，不另起面板/弹窗 */}
-                {learning.status !== "idle" && (
-                  <div
-                    className={
-                      "group flex chat-message-enter gap-3 " +
-                      (live2dImmersive ? "py-1" : "py-3 sm:py-4")
-                    }
-                  >
+                {/* Anki 学习：桌面在消息流里原地更新；沉浸态由底部悬浮卡承载 */}
+                {learning.status !== "idle" && !live2dImmersive && (
+                  <div className="group flex chat-message-enter gap-3 py-3 sm:py-4">
                     {avatar && (
                       <img
                         src={avatar}
@@ -6190,7 +6244,32 @@ export function AIChat({
               )}
             </div>
           )}
-          <div className="flex items-end gap-1.5 rounded-sheet border border-line bg-surface-raised p-1.5 pl-2 shadow-soft transition duration-[var(--dur-quick)] ease-out focus-within:border-accent/45 focus-within:shadow-card">
+          {/* 沉浸态：消息卡 + 输入栏合成一个悬浮容器（卡片在上、输入栏在下，共享圆角/边框/阴影） */}
+          <div
+            className={
+              live2dImmersive
+                ? "overflow-hidden rounded-[24px] border border-line/60 bg-surface/95 shadow-float backdrop-blur-md"
+                : ""
+            }
+          >
+            {live2dImmersive &&
+              (composerTarget || learning.status !== "idle") && (
+                <Live2DMessageComposer
+                  preview={composerPreview}
+                  content={composerCard}
+                  messageKey={`${composerKey}-${learning.status}`}
+                  streaming={composerStreamingThis}
+                  hint={config.botName || "AI"}
+                />
+              )}
+          <div
+            className={
+              "flex items-end gap-1.5 p-1.5 pl-2 transition duration-[var(--dur-quick)] ease-out " +
+              (live2dImmersive
+                ? "bg-transparent"
+                : "rounded-sheet border border-line bg-surface-raised shadow-soft focus-within:border-accent/45 focus-within:shadow-card")
+            }
+          >
             {/* 原有收缩菜单：模式 / Live2D / 知识库入口 */}
             <div className="relative">
               <button
@@ -6300,6 +6379,7 @@ export function AIChat({
                 </svg>
               )}
             </button>
+          </div>
           </div>
           {/* 手机沉浸不展示键盘快捷键提示，把垂直空间留给角色与消息 */}
           {!live2dImmersive && (

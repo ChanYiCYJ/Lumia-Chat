@@ -57,6 +57,8 @@ export interface SkillContext {
   fastMode?: boolean;
   /** Live2D 开启：注入表情标签 + 动作指令 */
   l2dEnabled?: boolean;
+  /** Live2D 面对面聊天（手机沉浸）：注入自然短句表达模式（不截断原文，只改输出策略） */
+  live2dChat?: boolean;
   /** 音频 TTS 模式：注入「回复简短口语化」提示（更适合语音朗读） */
   ttsMode?: boolean;
   /** 原生工具调用（pi-agent-core）：开启后用工具说明替代 [TAG:] 指令 */
