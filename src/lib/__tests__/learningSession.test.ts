@@ -4,8 +4,10 @@ import type { StudyCard } from "../srs";
 import {
   currentLearningCard,
   endLearning,
+  formatLearningSummary,
   getLearningState,
   learningBrief,
+  learningSummary,
   rateCurrent,
   revealAnswer,
   setLearningConversation,
@@ -198,5 +200,36 @@ describe("评分 → 角色反馈映射", () => {  it("四档各有独立情绪�
   it("显示答案与完成使用温和的既有情绪", () => {
     expect(REVEAL_FEEDBACK.emotion).toBe("thinking");
     expect(COMPLETE_FEEDBACK.emotion).toBe("happy");
+  });
+});
+
+describe("背诵成果快照", () => {
+  it("按档累计评分，并生成可读的一句话摘要", () => {
+    const cards = seed();
+    startLearning({ cards, title: "核心词汇 · 成果" });
+    revealAnswer();
+    rateCurrent("good");
+    revealAnswer();
+    rateCurrent("again");
+
+    const sum = learningSummary();
+    expect(sum).not.toBeNull();
+    expect(sum!.title).toBe("核心词汇 · 成果");
+    expect(sum!.total).toBe(3);
+    expect(sum!.rated).toBe(2);
+    expect(sum!.counts).toEqual({ again: 1, hard: 0, good: 1, easy: 0 });
+
+    const line = formatLearningSummary(sum!);
+    expect(line).toContain("核心词汇 · 成果");
+    expect(line).toContain("已评 2 张");
+    expect(line).toContain("忘记 1");
+
+    // 结束会话后评分仍保留在 SRS，但快照不再可用
+    endLearning();
+    expect(learningSummary()).toBeNull();
+  });
+
+  it("没有会话时不产生成果记录", () => {
+    expect(learningSummary()).toBeNull();
   });
 });

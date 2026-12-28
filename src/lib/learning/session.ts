@@ -28,6 +28,8 @@ export interface LearningState {
   revealed: boolean;
   /** 本轮已评价数量 */
   ratings: number;
+  /** 本轮各档评分次数（结束时的成果记录用） */
+  counts: Record<Grade, number>;
   lastGrade?: Grade;
   /** 最近一次角色/文案反馈，下一张卡片上轻量展示 */
   feedback?: string;
@@ -51,6 +53,13 @@ const STORE_KEY = "kimo_learning_sessions_v2";
 const LEGACY_KEY = "kimo_learning_session_v1";
 const DEFAULT_CONVERSATION = "__default__";
 
+const ZERO_COUNTS: Record<Grade, number> = {
+  again: 0,
+  hard: 0,
+  good: 0,
+  easy: 0,
+};
+
 const IDLE: LearningState = {
   status: "idle",
   mode: "compact",
@@ -59,6 +68,7 @@ const IDLE: LearningState = {
   index: 0,
   revealed: false,
   ratings: 0,
+  counts: { ...ZERO_COUNTS },
   startedAt: 0,
 };
 
@@ -116,6 +126,7 @@ function serialize(state: LearningState): Record<string, unknown> {
     index: state.index,
     revealed: state.revealed,
     ratings: state.ratings,
+    counts: state.counts,
     lastGrade: state.lastGrade,
     feedback: state.feedback,
     startedAt: state.startedAt,
@@ -145,6 +156,12 @@ function hydrate(raw: unknown): LearningState | null {
     index,
     revealed: r.revealed === true && index < cardIds.length,
     ratings: Math.max(0, Number(r.ratings) || 0),
+    counts: {
+      again: Math.max(0, Number((r.counts as Record<string, number> | undefined)?.again) || 0),
+      hard: Math.max(0, Number((r.counts as Record<string, number> | undefined)?.hard) || 0),
+      good: Math.max(0, Number((r.counts as Record<string, number> | undefined)?.good) || 0),
+      easy: Math.max(0, Number((r.counts as Record<string, number> | undefined)?.easy) || 0),
+    },
     lastGrade: r.lastGrade as Grade | undefined,
     feedback: typeof r.feedback === "string" ? r.feedback : undefined,
     startedAt: Number(r.startedAt) || Date.now(),
@@ -303,6 +320,7 @@ export function startLearning(input: StartLearningInput): boolean {
     index: 0,
     revealed: false,
     ratings: 0,
+    counts: { ...ZERO_COUNTS },
     startedAt: Date.now(),
   };
   persist();
@@ -353,6 +371,7 @@ export function rateCurrent(grade: Grade, conversationId?: string): RateResult {
     index,
     revealed: false,
     ratings: state.ratings + 1,
+    counts: { ...state.counts, [grade]: (state.counts[grade] || 0) + 1 },
     lastGrade: grade,
     feedback,
     status: completed ? "completed" : "active",
@@ -438,6 +457,42 @@ export const FEEDBACK_TEXT: Record<Grade, string> = {
   good: "不错，这次记住了！",
   easy: "太棒了，这个单词已经很熟悉了！",
 };
+
+export interface LearningSummary {
+  title: string;
+  /** 本轮卡片总数 */
+  total: number;
+  /** 已评分数量 */
+  rated: number;
+  counts: Record<Grade, number>;
+  /** 本轮用时（分钟，向上取整至少 1） */
+  minutes: number;
+}
+
+/**
+ * 结束时的成果快照：必须在 endLearning 之前读取（结束会清空会话状态，
+ * 但评分早已落库，卡片调度不受影响）。
+ */
+export function learningSummary(
+  conversationId?: string,
+): LearningSummary | null {
+  const s = getLearningState(conversationId);
+  if (s.status === "idle") return null;
+  return {
+    title: s.title,
+    total: s.cardIds.length,
+    rated: s.ratings,
+    counts: { ...ZERO_COUNTS, ...s.counts },
+    minutes: Math.max(1, Math.round((Date.now() - s.startedAt) / 60000)),
+  };
+}
+
+/** 给 AI 的一句话成果摘要（只描述事实，评价交给模型） */
+export function formatLearningSummary(s: LearningSummary): string {
+  const c = s.counts;
+  const detail = `忘记 ${c.again}、模糊 ${c.hard}、认识 ${c.good}、熟练 ${c.easy}`;
+  return `《${s.title}》共 ${s.total} 张，已评 ${s.rated} 张（${detail}），用时约 ${s.minutes} 分钟`;
+}
 
 /** 给 Agent 工具返回的简短上下文（不把整库塞进提示词） */
 export function learningBrief(conversationId?: string): string {

@@ -126,6 +126,9 @@ import { StudyChatCard } from "./StudyChatCard";
 import { LearningCard } from "./LearningCard";
 import {
   adoptLegacyLearning,
+  endLearning,
+  formatLearningSummary,
+  learningSummary,
   setLearningConversation,
   useLearningState,
 } from "../lib/learning/session";
@@ -276,6 +279,7 @@ import { useToast } from "../lib/toast";
 import { Live2DBackground } from "./Live2DBackground";
 import { Live2DInteractionCapsules } from "./Live2DInteractionCapsules";
 import { Live2DMessageComposer } from "./Live2DMessageComposer";
+import { Live2DReviewPanel } from "./Live2DReviewPanel";
 import {
   createCharacterAgentInteractionSource,
   createCharacterInteractionMachine,
@@ -5551,12 +5555,37 @@ export function AIChat({
           onGenUIAction={handleGenUIAction}
         />
       )}
-      {/* Anki 复习：直接在悬浮卡里进行，不再另开面板 */}
-      {learning.status !== "idle" && (
-        <LearningCard conversationId={activeId} />
-      )}
     </>
   );
+
+  /**
+   * 沉浸态背诵：起点消息里带着复习卡（AI 开始背诵的那条），
+   * 复习期间隐藏它，避免整张消息卡挡在角色前面；
+   * 之后的解释回复（不含复习卡的新消息）仍显示在背诵面板上方。
+   */
+  const hideComposerCard =
+    live2dImmersive &&
+    learning.status !== "idle" &&
+    !!composerTarget?.message.studyCards?.some((c) => c.kind === "review");
+
+  /** 解释当前单词：交给 AI，但不打断本轮复习 */
+  const handleReviewExplain = (front: string) => {
+    if (busyHere || !front.trim()) return;
+    void send(
+      `我在背诵这张卡片：「${front}」。请用一两句话解释它的意思和记忆点，不要提前说答案。`,
+    );
+  };
+
+  /** 结束背诵：先取成果快照再清空会话，然后让 AI 输出成果记录 */
+  const handleReviewFinish = () => {
+    if (busyHere) return;
+    const summary = learningSummary(activeId);
+    endLearning(activeId);
+    if (!summary) return;
+    void send(
+      `我结束了这轮背诵：${formatLearningSummary(summary)}。请用简洁的成果记录告诉我：整体掌握情况、需要再巩固的卡片、下一步建议。`,
+    );
+  };
 
   const chatBody = (
     <div
@@ -6261,16 +6290,24 @@ export function AIChat({
                 : ""
             }
           >
-            {live2dImmersive &&
-              (composerTarget || learning.status !== "idle") && (
-                <Live2DMessageComposer
-                  preview={composerPreview}
-                  content={composerCard}
-                  messageKey={`${composerKey}-${learning.status}`}
-                  streaming={composerStreamingThis}
-                  hint={config.botName || "AI"}
-                />
-              )}
+            {live2dImmersive && composerTarget && !hideComposerCard && (
+              <Live2DMessageComposer
+                preview={composerPreview}
+                content={composerCard}
+                messageKey={`${composerKey}-${learning.status}`}
+                streaming={composerStreamingThis}
+                hint={config.botName || "AI"}
+              />
+            )}
+            {/* 背诵进行中：只留必要的卡片要素，不再显示整张 AI 消息卡 */}
+            {live2dImmersive && learning.status !== "idle" && (
+              <Live2DReviewPanel
+                conversationId={activeId}
+                busy={busyHere}
+                onExplain={handleReviewExplain}
+                onFinish={handleReviewFinish}
+              />
+            )}
           <div
             className={
               "flex items-end gap-1.5 p-1.5 pl-2 transition duration-[var(--dur-quick)] ease-out " +
