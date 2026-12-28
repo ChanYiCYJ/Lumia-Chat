@@ -71,6 +71,9 @@ export const GenerativeUIBlock = memo(function GenerativeUIBlock({
 }: Props) {
   const { theme } = useTheme();
   const timer = useRef<number | null>(null);
+  /** 最近一次动作派发时间：用于识别「点了但没接线」的死按钮 */
+  const lastActionAt = useRef(0);
+  const clickTimer = useRef<number | null>(null);
   // 只在挂载 / 消息变化时读取一次，避免每次渲染同步读 localStorage
   const initialState = useMemo(
     () => loadGenUIState(conversationId, messageKey),
@@ -79,9 +82,38 @@ export const GenerativeUIBlock = memo(function GenerativeUIBlock({
   useEffect(
     () => () => {
       if (timer.current !== null) window.clearTimeout(timer.current);
+      if (clickTimer.current !== null) window.clearTimeout(clickTimer.current);
     },
     [],
   );
+
+  /**
+   * 兜底：模型偶尔生成没有接线的按钮（或动作名不在白名单里），
+   * 点击后既没有动作事件也没有任何反馈。这里在点击后短窗口内校验，
+   * 若确实没派发动作，就把「点了哪个按钮」回传给助手，保证一定有响应。
+   */
+  const watchDeadClick = (event: React.MouseEvent) => {
+    if (streaming || !onAction) return;
+    const target = event.target as HTMLElement | null;
+    const el = target?.closest("button, [role='button']") as
+      | HTMLButtonElement
+      | null;
+    if (!el || el.disabled || el.getAttribute("aria-disabled") === "true") return;
+    if (el.closest("a[href]")) return;
+    const before = lastActionAt.current;
+    const label = (el.textContent || "").trim().replace(/\s+/g, " ").slice(0, 40);
+    if (clickTimer.current !== null) window.clearTimeout(clickTimer.current);
+    clickTimer.current = window.setTimeout(() => {
+      clickTimer.current = null;
+      if (lastActionAt.current !== before) return;
+      onAction({
+        type: "continue_conversation",
+        humanFriendlyMessage: label
+          ? `我点了卡片上的「${label}」`
+          : "我点了卡片上的按钮",
+      });
+    }, 400);
+  };
 
   return (
     <GenUIErrorBoundary>
@@ -89,6 +121,7 @@ export const GenerativeUIBlock = memo(function GenerativeUIBlock({
         <div
           className="genui-block my-1 max-w-full overflow-x-auto"
           data-genui-message={messageKey}
+          onClickCapture={watchDeadClick}
         >
           <Renderer
             response={code}
@@ -102,6 +135,11 @@ export const GenerativeUIBlock = memo(function GenerativeUIBlock({
               }, 250);
             }}
             onAction={(event) => {
+              lastActionAt.current = Date.now();
+              if (clickTimer.current !== null) {
+                window.clearTimeout(clickTimer.current);
+                clickTimer.current = null;
+              }
               onAction?.(event as unknown as GenUIActionEvent);
             }}
             onError={(errors) => {

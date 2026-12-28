@@ -636,6 +636,18 @@ body {
   }
 }
 
+/* 悬浮消息卡里的生成式 UI：整体略缩小，避免卡片过大挤占角色空间 */
+[data-live2d-composer] .genui-block {
+  zoom: 0.9;
+  margin-block: 2px;
+}
+
+@media (max-width: 420px) {
+  [data-live2d-composer] .genui-block {
+    zoom: 0.86;
+  }
+}
+
 /* ===== 卡片（surface + hairline + 极轻阴影） ===== */
 .card {
   background: var(--color-surface);

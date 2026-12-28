@@ -2902,6 +2902,13 @@ export function AIChat({
           openStudy: (subjectId) => handleOpenStudy(subjectId),
         });
         if (result.kind === "message" && result.relay) {
+          // 上一条还在生成：明确告知，避免点了像没反应
+          if (sendLockRef.current) {
+            toast("AI 正在回复上一条消息，稍后再点这个按钮", "info");
+            if (l2dEnabled) applyL2dEmotion("thinking");
+            return;
+          }
+          toast("已交给 AI 继续", "success");
           void sendRef.current(result.relay);
           return;
         }
@@ -6268,7 +6275,7 @@ export function AIChat({
             className={
               "flex items-end gap-1.5 p-1.5 pl-2 transition duration-[var(--dur-quick)] ease-out " +
               (live2dImmersive
-                ? "bg-transparent"
+                ? "bg-transparent pt-2"
                 : "rounded-sheet border border-line bg-surface-raised shadow-soft focus-within:border-accent/45 focus-within:shadow-card")
             }
           >
